@@ -11,6 +11,7 @@ export type AccountStatus =
 export interface GamePlaytime {
   appId: number;
   minutes: number;
+  name: string | null;
 }
 
 export interface DailyPlaytime {

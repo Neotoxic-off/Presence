@@ -26,7 +26,7 @@ public sealed record AccountDto(
         account.Username,
         snapshot.PersonaName,
         account.AppId,
-        account.GameName,
+        account.GameName ?? snapshot.ResolvedGameName,
         !string.IsNullOrEmpty(account.Password),
         account.AutoStart,
         account.HumanizeHoursPerDay,

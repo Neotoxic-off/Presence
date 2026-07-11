@@ -56,15 +56,18 @@ export default function Home() {
     accounts?.reduce((sum, account) => sum + account.emulatedMinutes, 0) ?? 0;
 
   const gameTotals = new Map<number, number>();
+  const gameNames = new Map<number, string>();
   accounts?.forEach((account) =>
-    account.emulatedByGame.forEach((game) =>
-      gameTotals.set(game.appId, (gameTotals.get(game.appId) ?? 0) + game.minutes),
-    ),
+    account.emulatedByGame.forEach((game) => {
+      gameTotals.set(game.appId, (gameTotals.get(game.appId) ?? 0) + game.minutes);
+      if (game.name) {
+        gameNames.set(game.appId, game.name);
+      }
+    }),
   );
   const topGame = [...gameTotals.entries()].sort((a, b) => b[1] - a[1])[0];
   const topGameName = topGame
-    ? (accounts?.find((account) => account.appId === topGame[0])?.gameName ??
-      `App ${topGame[0]}`)
+    ? (gameNames.get(topGame[0]) ?? `App ${topGame[0]}`)
     : null;
 
   const globalDaily = new Map<string, number>();

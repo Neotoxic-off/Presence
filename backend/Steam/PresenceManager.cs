@@ -8,7 +8,7 @@ using SteamKit2.Authentication;
 
 namespace Presence.Steam;
 
-public sealed record GamePlaytime(uint AppId, long Minutes);
+public sealed record GamePlaytime(uint AppId, long Minutes, string? Name);
 
 public sealed record DailyPlaytime(string Date, long Minutes);
 
@@ -22,6 +22,7 @@ public sealed record AccountSnapshot(
     WorkerStatus Status,
     string? LastError,
     string? PersonaName,
+    string? ResolvedGameName,
     long EmulatedMinutes,
     long? SteamPlaytimeMinutes,
     IReadOnlyList<GamePlaytime> EmulatedByGame,
@@ -50,9 +51,13 @@ public sealed class PresenceManager
         _logger = logger;
         _stats = new PlaytimeStatsStore(options.StatsPath, logger);
         _notifier = new DiscordNotifier(options.DiscordWebhookUrl, logger);
+        _gameNames = new GameNameResolver(
+            Path.Combine(Path.GetDirectoryName(options.StatsPath) ?? "/data", "gamenames.json"),
+            logger);
     }
 
     private readonly DiscordNotifier _notifier;
+    private readonly GameNameResolver _gameNames;
 
     public AccountSnapshot GetSnapshot(AccountRecord account)
     {
@@ -89,10 +94,16 @@ public sealed class PresenceManager
             worker?.Status ?? WorkerStatus.Stopped,
             worker?.LastError,
             worker?.PersonaName,
+            _gameNames.GetName(account.AppId),
             byGame.GetValueOrDefault(account.AppId) / 60,
             worker?.SteamPlaytimeMinutes,
             byGame.OrderByDescending(pair => pair.Value)
-                .Select(pair => new GamePlaytime(pair.Key, pair.Value / 60))
+                .Select(pair => new GamePlaytime(
+                    pair.Key,
+                    pair.Value / 60,
+                    pair.Key == account.AppId
+                        ? (account.GameName ?? _gameNames.GetName(pair.Key))
+                        : _gameNames.GetName(pair.Key)))
                 .ToList(),
             daily,
             new ConnectionCounters(

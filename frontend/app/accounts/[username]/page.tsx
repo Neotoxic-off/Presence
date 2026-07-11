@@ -395,9 +395,7 @@ export default function AccountDashboard() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-baseline justify-between gap-3">
                             <p className="truncate text-sm">
-                              {game.appId === account.appId
-                                ? (account.gameName ?? `App ${game.appId}`)
-                                : `App ${game.appId}`}
+                              {game.name ?? `App ${game.appId}`}
                             </p>
                             <p className="text-xs tabular-nums text-muted-foreground">
                               {formatHours(game.minutes)}
