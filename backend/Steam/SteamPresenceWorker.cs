@@ -121,6 +121,7 @@ public sealed class SteamPresenceWorker
         }
 
         _ = FlushStatsLoopAsync(cancellationToken);
+        _ = PersonaVariationLoopAsync(cancellationToken);
 
         while (_running)
         {
@@ -433,27 +434,23 @@ public sealed class SteamPresenceWorker
         double sleepHours = totalHours * 0.75;
         double breakHours = totalHours - sleepHours;
 
-        Random today = new(DailySeed(day));
-        double sleepStart = 22 + today.NextDouble() * 4; // 22:00-02:00
-
-        if (InWindow(hoursNow, sleepStart, sleepHours))
+        if (InWindow(hoursNow, SleepStartFor(day), sleepHours))
         {
             return true;
         }
 
         // Yesterday's sleep window can spill past midnight into today.
-        Random yesterday = new(DailySeed(day.AddDays(-1)));
-        double yesterdaySleepStart = 22 + yesterday.NextDouble() * 4;
-
-        if (InWindow(hoursNow + 24, yesterdaySleepStart, sleepHours))
+        if (InWindow(hoursNow + 24, SleepStartFor(day.AddDays(-1)), sleepHours))
         {
             return true;
         }
 
         if (breakHours > 0)
         {
-            double firstBreak = 9 + today.NextDouble() * 6;   // 09:00-15:00
-            double secondBreak = 16 + today.NextDouble() * 5; // 16:00-21:00
+            double phase = AccountPhase();
+            Random breakRandom = new(DailySeed(day) ^ 0x5EED);
+            double firstBreak = 9 + phase * 3 + breakRandom.NextDouble() * 3;   // ~09:00-15:00
+            double secondBreak = 16 + phase * 2 + breakRandom.NextDouble() * 3; // ~16:00-21:00
             double half = breakHours / 2;
 
             if (InWindow(hoursNow, firstBreak, half) || InWindow(hoursNow, secondBreak, half))
@@ -463,6 +460,62 @@ public sealed class SteamPresenceWorker
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Occasionally shifts the online state (Online → Away → Snooze) while in-game,
+    /// on an independent per-account timer, so presence looks like a real player
+    /// idling rather than a bot that is always "Online".
+    /// </summary>
+    private async Task PersonaVariationLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && _running)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(Random.Shared.Next(20, 75)), cancellationToken);
+
+                if (Status != WorkerStatus.InGame || _manualPaused || _client.SteamID is null)
+                {
+                    continue;
+                }
+
+                int roll = Random.Shared.Next(100);
+                EPersonaState state = roll < 68
+                    ? EPersonaState.Online
+                    : roll < 90
+                        ? EPersonaState.Away
+                        : EPersonaState.Snooze;
+
+                _friends.SetPersonaState(state);
+                _logger.Debug("Persona micro-variation: {State}", state);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopping
+        }
+    }
+
+    /// <summary>Stable 0..1 "personality" per account, so accounts never move in lockstep.</summary>
+    private double AccountPhase()
+    {
+        int hash = 17;
+
+        foreach (char character in _account.Username.ToLowerInvariant())
+        {
+            hash = unchecked(hash * 31 + character);
+        }
+
+        return (Math.Abs(hash) % 1000) / 1000.0;
+    }
+
+    /// <summary>Per-account bedtime (21:30–01:30) plus ±30 min of daily jitter.</summary>
+    private double SleepStartFor(DateTime day)
+    {
+        double baseBedtime = 21.5 + AccountPhase() * 4.0;
+        Random daily = new(DailySeed(day));
+        return baseBedtime + (daily.NextDouble() - 0.5);
     }
 
     private int DailySeed(DateTime day)
