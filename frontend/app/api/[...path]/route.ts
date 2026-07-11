@@ -35,7 +35,8 @@ async function proxy(
       return new Response(null, { status: response.status });
     }
 
-    return new Response(await response.arrayBuffer(), {
+    // Stream the body through (required for the SSE status stream).
+    return new Response(response.body, {
       status: response.status,
       headers: {
         "Content-Type":

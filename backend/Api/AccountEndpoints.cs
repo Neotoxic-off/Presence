@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Presence.Accounts;
 using Presence.Steam;
 
@@ -5,9 +6,57 @@ namespace Presence.Api;
 
 public static class AccountEndpoints
 {
+    private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
+
     public static void MapAccountEndpoints(this WebApplication app)
     {
         RouteGroupBuilder group = app.MapGroup("/api/accounts");
+
+        // Server-sent events: pushes the account list on change (1s scan) and
+        // resends it every 15s as a keepalive, so the UI needs no polling.
+        group.MapGet("/stream", async (
+            HttpContext context,
+            IAccountRepository repository,
+            PresenceManager manager) =>
+        {
+            context.Response.Headers.Append("Content-Type", "text/event-stream");
+            context.Response.Headers.Append("Cache-Control", "no-cache");
+
+            string? previous = null;
+            int ticksSinceWrite = 0;
+
+            try
+            {
+                while (!context.RequestAborted.IsCancellationRequested)
+                {
+                    List<AccountDto> accounts = repository.GetAll().Select(account =>
+                    {
+                        (WorkerStatus status, string? lastError) = manager.GetStatus(account.Username);
+                        return AccountDto.From(account, status, lastError);
+                    }).ToList();
+
+                    string json = JsonSerializer.Serialize(accounts, StreamJsonOptions);
+
+                    if (json != previous || ticksSinceWrite >= 15)
+                    {
+                        previous = json;
+                        ticksSinceWrite = 0;
+                        await context.Response.WriteAsync($"data: {json}\n\n", context.RequestAborted);
+                        await context.Response.Body.FlushAsync(context.RequestAborted);
+                    }
+                    else
+                    {
+                        ticksSinceWrite++;
+                    }
+
+                    await Task.Delay(TimeSpan.FromSeconds(1), context.RequestAborted);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // client disconnected
+            }
+        });
 
         group.MapGet("/", (IAccountRepository repository, PresenceManager manager) =>
         {

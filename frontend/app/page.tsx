@@ -1,34 +1,50 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 
-import { listAccounts, type Account } from "@/lib/api";
+import { type Account } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { AccountForm } from "@/components/account-form";
 import { AccountsTable } from "@/components/accounts-table";
 
-const POLL_INTERVAL_MS = 3000;
+const RETRY_DELAY_MS = 5000;
 
 export default function Home() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [editing, setEditing] = useState<Account | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    try {
-      setAccounts(await listAccounts());
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Backend unreachable");
-    }
-  }, []);
-
+  // Live status over server-sent events; the backend pushes on every change.
   useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [refresh]);
+    let source: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+
+    function connect() {
+      source = new EventSource("/api/accounts/stream");
+      source.onmessage = (event) => {
+        setAccounts(JSON.parse(event.data) as Account[]);
+        setError(null);
+      };
+      source.onerror = () => {
+        source?.close();
+        if (!closed) {
+          setError("Connection lost — reconnecting…");
+          retryTimer = setTimeout(connect, RETRY_DELAY_MS);
+        }
+      };
+    }
+
+    connect();
+    return () => {
+      closed = true;
+      source?.close();
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
+    };
+  }, []);
 
   const inGame = accounts.filter((account) => account.status === "InGame").length;
 
@@ -76,16 +92,12 @@ export default function Home() {
 
         <AccountForm
           editing={editing}
-          onSaved={() => {
-            setEditing(null);
-            void refresh();
-          }}
+          onSaved={() => setEditing(null)}
           onCancelEdit={() => setEditing(null)}
         />
 
         <AccountsTable
           accounts={accounts}
-          onChanged={() => void refresh()}
           onEdit={setEditing}
           onError={setError}
         />

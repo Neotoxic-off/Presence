@@ -43,21 +43,15 @@ const STATUS_DOTS: Record<AccountStatus, string> = {
 
 interface AccountsTableProps {
   accounts: Account[];
-  onChanged: () => void;
   onEdit: (account: Account) => void;
   onError: (message: string) => void;
 }
 
-export function AccountsTable({
-  accounts,
-  onChanged,
-  onEdit,
-  onError,
-}: AccountsTableProps) {
+export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps) {
+  // The SSE stream picks up the state change; nothing to refresh here.
   async function run(action: () => Promise<void>) {
     try {
       await action();
-      onChanged();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     }
