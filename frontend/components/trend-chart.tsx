@@ -7,14 +7,21 @@ import { Card, CardContent } from "@/components/ui/card";
 
 interface TrendChartProps {
   data: { date: string; minutes: number }[];
+  title?: string;
 }
 
 const WIDTH = 720;
 const HEIGHT = 160;
 const PAD = 8;
 
+function dayLabel(iso: string): string {
+  if (!iso) return "";
+  const date = new Date(`${iso}T00:00:00`);
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 /** Smooth area+line curve of emulated hours per day, with a hover crosshair. */
-export function TrendChart({ data }: TrendChartProps) {
+export function TrendChart({ data, title = "Emulated trend — last 14 days" }: TrendChartProps) {
   const gradientId = useId();
   const [hover, setHover] = useState<number | null>(null);
 
@@ -53,33 +60,65 @@ export function TrendChart({ data }: TrendChartProps) {
     : "";
 
   const active = hover !== null ? points[hover] : null;
+  const total = data.reduce((sum, point) => sum + point.minutes, 0);
+  const avg = data.length ? total / data.length : 0;
 
   return (
     <Card className="rise-in col-span-2 sm:col-span-4">
       <CardContent className="p-5">
-        <div className="flex items-baseline justify-between">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            Emulated trend — last 14 days
+            {title}
           </p>
-          {active && (
-            <p className="text-xs text-muted-foreground">
-              {active.date.slice(5)} · {formatHours(active.minutes)}
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">
+            {active ? (
+              <>
+                <span className="text-foreground">{dayLabel(active.date)}</span> ·{" "}
+                {formatHours(active.minutes)}
+              </>
+            ) : (
+              <>
+                {formatHours(total)} total · {formatHours(avg)}/day avg
+              </>
+            )}
+          </p>
         </div>
 
-        <svg
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="mt-3 h-40 w-full"
-          preserveAspectRatio="none"
-          onMouseLeave={() => setHover(null)}
-        >
+        <div className="mt-3 flex gap-2">
+          {/* Y-axis labels, aligned to the gridlines (PAD-inset top/bottom). */}
+          <div className="flex h-40 w-12 shrink-0 flex-col justify-between py-[7px] text-right text-[10px] tabular-nums text-muted-foreground/70">
+            <span>{formatHours(max)}</span>
+            <span>{formatHours(max / 2)}</span>
+            <span>0</span>
+          </div>
+
+          <div className="min-w-0 flex-1">
+          <svg
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            className="block h-40 w-full"
+            preserveAspectRatio="none"
+            onMouseLeave={() => setHover(null)}
+          >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.35" />
               <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
             </linearGradient>
           </defs>
+
+          {[PAD, HEIGHT / 2, HEIGHT - PAD].map((y) => (
+            <line
+              key={y}
+              x1={PAD}
+              y1={y}
+              x2={WIDTH - PAD}
+              y2={y}
+              stroke="var(--border)"
+              strokeOpacity="0.4"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
 
           {area && <path d={area} fill={`url(#${gradientId})`} />}
           {line && (
@@ -108,22 +147,24 @@ export function TrendChart({ data }: TrendChartProps) {
             </>
           )}
 
-          {points.map((point, index) => (
-            <rect
-              key={point.date}
-              x={point.x - stepX / 2}
-              y={0}
-              width={stepX || WIDTH}
-              height={HEIGHT}
-              fill="transparent"
-              onMouseEnter={() => setHover(index)}
-            />
-          ))}
-        </svg>
+            {points.map((point, index) => (
+              <rect
+                key={point.date}
+                x={point.x - stepX / 2}
+                y={0}
+                width={stepX || WIDTH}
+                height={HEIGHT}
+                fill="transparent"
+                onMouseEnter={() => setHover(index)}
+              />
+            ))}
+          </svg>
+          </div>
+        </div>
 
-        <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
-          <span>{data[0]?.date.slice(5)}</span>
-          <span>{data[data.length - 1]?.date.slice(5)}</span>
+        <div className="ml-14 mt-1 flex justify-between text-[10px] text-muted-foreground">
+          <span>{dayLabel(data[0]?.date ?? "")}</span>
+          <span>{dayLabel(data[data.length - 1]?.date ?? "")}</span>
         </div>
       </CardContent>
     </Card>

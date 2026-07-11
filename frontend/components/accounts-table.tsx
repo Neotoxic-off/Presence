@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Pencil, Play, Square, Trash2 } from "lucide-react";
+import { Pause, Pencil, Play, Square, Trash2 } from "lucide-react";
 
 import {
   deleteAccount,
+  pauseAccount,
+  resumeAccount,
   startAccount,
   stopAccount,
   type Account,
@@ -194,6 +196,27 @@ export function AccountsTable({
                           <Play />
                         </Button>
                       )}
+                      {running &&
+                        (account.manuallyPaused ? (
+                          <Button
+                            size="icon"
+                            aria-label={`Resume ${account.username}`}
+                            title="Resume presence"
+                            onClick={() => void run(() => resumeAccount(account.username))}
+                          >
+                            <Play />
+                          </Button>
+                        ) : (
+                          <Button
+                            size="icon"
+                            variant="secondary"
+                            aria-label={`Pause ${account.username}`}
+                            title="Pause presence (lets you launch the real game)"
+                            onClick={() => void run(() => pauseAccount(account.username))}
+                          >
+                            <Pause />
+                          </Button>
+                        ))}
                       <Button
                         size="icon"
                         variant="ghost"

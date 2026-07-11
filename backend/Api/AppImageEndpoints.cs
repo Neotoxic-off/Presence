@@ -119,12 +119,14 @@ public static class AppImageEndpoints
         long appId,
         CancellationToken cancellationToken)
     {
-        // capsule first (matches the thumbnail ratio); header.jpg as fallback
-        // since it exists for nearly every app.
+        // Try several artwork sizes: some newer/unreleased apps miss
+        // capsule_231x87 or header.jpg but still ship the larger capsules.
         string[] urls =
         [
             $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_231x87.jpg",
             $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg",
+            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_616x353.jpg",
+            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
         ];
 
         foreach (string url in urls)

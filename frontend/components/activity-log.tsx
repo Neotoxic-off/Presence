@@ -66,11 +66,11 @@ export function ActivityLog({ refreshKey }: ActivityLogProps) {
         ) : events.length === 0 ? (
           <p className="px-6 pb-6 text-sm text-muted-foreground">No activity yet.</p>
         ) : (
-          <ul className="max-h-96 divide-y divide-border/70 overflow-y-auto border-t border-border/70">
+          <ul className="max-h-96 divide-y divide-border/70 overflow-y-auto border-t border-border/70 py-1">
             {events.map((event, index) => (
               <li
                 key={`${event.timestamp}-${index}`}
-                className="flex items-center gap-3 px-6 py-3 text-sm"
+                className="flex items-center gap-3 px-6 py-3.5 text-sm"
               >
                 <span
                   className={cn(

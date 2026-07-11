@@ -37,6 +37,7 @@ export interface Account {
   weeklySchedule: string | null;
   hasSharedSecret: boolean;
   goalHours: number;
+  manuallyPaused: boolean;
   status: AccountStatus;
   lastError: string | null;
   emulatedMinutes: number;
@@ -159,6 +160,22 @@ export async function startAccount(username: string): Promise<void> {
 export async function stopAccount(username: string): Promise<void> {
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/stop`, {
+      method: "POST",
+    }),
+  );
+}
+
+export async function pauseAccount(username: string): Promise<void> {
+  await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}/pause`, {
+      method: "POST",
+    }),
+  );
+}
+
+export async function resumeAccount(username: string): Promise<void> {
+  await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}/resume`, {
       method: "POST",
     }),
   );

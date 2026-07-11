@@ -36,6 +36,7 @@ public sealed class SteamPresenceWorker
     private DateTimeOffset _lastConnectNotification = DateTimeOffset.MinValue;
     private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
     private bool _conflictNotified;
+    private volatile bool _manualPaused;
 
     public WorkerStatus Status { get; private set; } = WorkerStatus.Stopped;
 
@@ -140,9 +141,9 @@ public sealed class SteamPresenceWorker
         {
             LastError = "Authentication failed — check password/Steam Guard code";
             _events.Add(_account.Username, "error", "Authentication failed");
-            _notifier.Notify(
+            NotifyEvent(
                 "Authentication failed",
-                $"**{_account.Username}** — check password / Steam Guard",
+                "Check password / Steam Guard",
                 DiscordNotifier.Red);
             _stopping = true;
             _client.Disconnect();
@@ -163,9 +164,9 @@ public sealed class SteamPresenceWorker
         {
             LastError = $"Logon failed: {callback.Result}";
             _events.Add(_account.Username, "error", $"Logon failed: {callback.Result}");
-            _notifier.Notify(
+            NotifyEvent(
                 "Logon failed",
-                $"**{_account.Username}** — {callback.Result}",
+                $"{callback.Result}",
                 DiscordNotifier.Red);
             _logger.Error(
                 "Logon failed: {Result} / {ExtendedResult}",
@@ -187,11 +188,27 @@ public sealed class SteamPresenceWorker
         _logger.Information("Logged on");
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterAuths);
         _announcer.Announce(_client, _friends);
-        Status = WorkerStatus.InGame;
-        InGameSince = DateTimeOffset.UtcNow;
         _lastLogonAt = DateTimeOffset.UtcNow;
         _ = FetchSteamPlaytimeAsync();
         RefreshProfile();
+
+        // Honour a manual pause across reconnects: don't re-announce.
+        if (_manualPaused)
+        {
+            _announcer.ClearPresence(_client, _friends);
+            Status = WorkerStatus.Paused;
+            return;
+        }
+
+        Status = WorkerStatus.InGame;
+        InGameSince = DateTimeOffset.UtcNow;
+
+        // Recovering from a conflict: confirm the session held ~90s, then send a
+        // single "Reconnected" (avoids flap spam without a 15-minute silence).
+        if (_conflictNotified)
+        {
+            _ = ConfirmRecoveryAsync();
+        }
 
         // Rate-limited, and silent during a conflict episode (the kick/relogon
         // cycle would otherwise flood the webhook).
@@ -200,17 +217,55 @@ public sealed class SteamPresenceWorker
         {
             _lastConnectNotification = DateTimeOffset.UtcNow;
             _events.Add(_account.Username, "success", "Connected and shown in-game");
-            _notifier.Notify(
+            NotifyEvent(
                 "Connected",
-                $"**{PersonaName ?? _account.Username}** is now shown in-game",
+                "Now shown in-game",
                 DiscordNotifier.Green,
                 $"https://cdn.akamai.steamstatic.com/steam/apps/{_account.AppId}/header.jpg",
-                AvatarUrl,
                 StatsFields());
         }
     }
 
     public uint AppId => _account.AppId;
+
+    public bool IsManuallyPaused => _manualPaused;
+
+    /// <summary>
+    /// Manually releases the in-game session (so the real client can launch the
+    /// game without the "logged in elsewhere" dialog) or resumes it.
+    /// </summary>
+    public void SetManualPause(bool paused)
+    {
+        if (paused)
+        {
+            if (!_manualPaused)
+            {
+                _manualPaused = true;
+                CommitSession();
+
+                if (_client.SteamID is not null)
+                {
+                    _announcer.ClearPresence(_client, _friends);
+                }
+
+                Status = WorkerStatus.Paused;
+                _events.Add(_account.Username, "muted", "Paused manually");
+            }
+        }
+        else if (_manualPaused)
+        {
+            _manualPaused = false;
+
+            if (_client.SteamID is not null)
+            {
+                _announcer.Announce(_client, _friends);
+                Status = WorkerStatus.InGame;
+                InGameSince = DateTimeOffset.UtcNow;
+            }
+
+            _events.Add(_account.Username, "success", "Resumed manually");
+        }
+    }
 
     private static string FormatMinutes(long minutes) =>
         minutes < 60 ? $"{minutes} min" : $"{minutes / 60.0:0.#} h";
@@ -225,6 +280,25 @@ public sealed class SteamPresenceWorker
         }
 
         return seconds / 60;
+    }
+
+    /// <summary>Sends a Discord embed authored by the player (name + avatar).</summary>
+    private void NotifyEvent(
+        string title,
+        string description,
+        uint color,
+        string? imageUrl = null,
+        IReadOnlyList<(string Name, string Value)>? fields = null)
+    {
+        _notifier.Notify(
+            title,
+            description,
+            color,
+            imageUrl: imageUrl,
+            thumbnailUrl: null,
+            fields: fields,
+            authorName: PersonaName ?? _account.Username,
+            authorAvatarUrl: AvatarUrl);
     }
 
     private List<(string Name, string Value)> StatsFields()
@@ -262,7 +336,9 @@ public sealed class SteamPresenceWorker
                 await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
-                bool shouldPause = IsScheduledOff(now)
+                // Manual pause wins: keep it paused, never auto-resume under it.
+                bool shouldPause = _manualPaused
+                    || IsScheduledOff(now)
                     || (_account.HumanizeHoursPerDay > 0 && IsInHumanBreak(now));
 
                 if (shouldPause && Status == WorkerStatus.InGame)
@@ -280,11 +356,10 @@ public sealed class SteamPresenceWorker
 
                     List<(string, string)> fields = StatsFields();
                     fields.Insert(1, ("Session", FormatMinutes(sessionMinutes)));
-                    _notifier.Notify(
+                    NotifyEvent(
                         "Paused (human break)",
-                        $"**{PersonaName ?? _account.Username}** — presence paused to look human",
+                        "Presence paused to look human",
                         DiscordNotifier.Gray,
-                        thumbnailUrl: AvatarUrl,
                         fields: fields);
                 }
                 else if (!shouldPause && Status == WorkerStatus.Paused)
@@ -294,11 +369,10 @@ public sealed class SteamPresenceWorker
                     Status = WorkerStatus.InGame;
                     InGameSince = DateTimeOffset.UtcNow;
                     _events.Add(_account.Username, "success", "Break over — back in-game");
-                    _notifier.Notify(
+                    NotifyEvent(
                         "Break over",
-                        $"**{PersonaName ?? _account.Username}** — back in-game",
+                        "Back in-game",
                         DiscordNotifier.Green,
-                        thumbnailUrl: AvatarUrl,
                         fields: StatsFields());
                 }
             }
@@ -407,33 +481,17 @@ public sealed class SteamPresenceWorker
                     RefreshProfile();
                 }
 
-                // Conflict episode is over once the session has held 15 min.
-                if (_conflictNotified
-                    && Status == WorkerStatus.InGame
-                    && DateTimeOffset.UtcNow - _lastLogonAt > TimeSpan.FromMinutes(15))
-                {
-                    _conflictNotified = false;
-                    _events.Add(_account.Username, "success", "Reconnected — session stable");
-                    _notifier.Notify(
-                        "Reconnected",
-                        $"**{PersonaName ?? _account.Username}** — session stable, back in-game",
-                        DiscordNotifier.Green,
-                        thumbnailUrl: AvatarUrl,
-                        fields: StatsFields());
-                }
-
                 if (_account.GoalHours > 0
                     && _statsStore.GetSeconds(_account.Username, _account.AppId)
                         >= (long)(_account.GoalHours * 3600))
                 {
                     _logger.Information("Goal of {Goal}h reached — stopping worker", _account.GoalHours);
                     _events.Add(_account.Username, "success", $"Goal of {_account.GoalHours} h reached — stopped");
-                    _notifier.Notify(
+                    NotifyEvent(
                         "🎯 Goal reached",
-                        $"**{PersonaName ?? _account.Username}** — {_account.GoalHours} h emulated, worker stopped",
+                        $"{_account.GoalHours} h emulated, worker stopped",
                         DiscordNotifier.Green,
                         $"https://cdn.akamai.steamstatic.com/steam/apps/{_account.AppId}/header.jpg",
-                        AvatarUrl,
                         StatsFields());
                     _stopping = true;
                     _user.LogOff();
@@ -490,6 +548,26 @@ public sealed class SteamPresenceWorker
         }
     }
 
+    private async Task ConfirmRecoveryAsync()
+    {
+        DateTimeOffset loggedOnAt = _lastLogonAt;
+        await Task.Delay(TimeSpan.FromSeconds(90));
+
+        // Still up, same session, not kicked again → the conflict is over.
+        if (_conflictNotified
+            && Status == WorkerStatus.InGame
+            && _lastLogonAt == loggedOnAt)
+        {
+            _conflictNotified = false;
+            _events.Add(_account.Username, "success", "Reconnected — session stable");
+            NotifyEvent(
+                "Reconnected",
+                "Session stable, back in-game",
+                DiscordNotifier.Green,
+                fields: StatsFields());
+        }
+    }
+
     private void OnAccountInfo(SteamUser.AccountInfoCallback callback)
     {
         PersonaName = callback.PersonaName;
@@ -539,7 +617,7 @@ public sealed class SteamPresenceWorker
             _announcer.ClearPresence(_client, _friends);
             Status = WorkerStatus.PlayingElsewhere;
         }
-        else if (!callback.PlayingBlocked && Status == WorkerStatus.PlayingElsewhere)
+        else if (!callback.PlayingBlocked && Status == WorkerStatus.PlayingElsewhere && !_manualPaused)
         {
             _logger.Information("Real game session ended — resuming emulation");
             _events.Add(_account.Username, "success", "Real game ended — emulation resumed");
@@ -576,19 +654,18 @@ public sealed class SteamPresenceWorker
             {
                 _conflictNotified = true;
                 _events.Add(_account.Username, "warning", "Account in use elsewhere — backing off");
-                _notifier.Notify(
+                NotifyEvent(
                     "Account in use elsewhere",
-                    $"**{PersonaName ?? _account.Username}** — backing off, retrying every 5 min",
+                    "Backing off, retrying every 5 min",
                     DiscordNotifier.Pink,
-                    thumbnailUrl: AvatarUrl,
                     fields: StatsFields());
             }
         }
         else if (callback.Result != EResult.OK)
         {
-            _notifier.Notify(
+            NotifyEvent(
                 "Logged off",
-                $"**{_account.Username}** — {callback.Result}",
+                $"{callback.Result}",
                 DiscordNotifier.Orange);
         }
     }

@@ -32,7 +32,9 @@ public sealed class DiscordNotifier
         uint color,
         string? imageUrl = null,
         string? thumbnailUrl = null,
-        IReadOnlyList<(string Name, string Value)>? fields = null)
+        IReadOnlyList<(string Name, string Value)>? fields = null,
+        string? authorName = null,
+        string? authorAvatarUrl = null)
     {
         if (string.IsNullOrWhiteSpace(_webhookUrl))
         {
@@ -65,7 +67,22 @@ public sealed class DiscordNotifier
                 .ToArray();
         }
 
-        var payload = new { embeds = new[] { embed } };
+        Dictionary<string, object> payload = new()
+        {
+            ["embeds"] = new[] { embed },
+        };
+
+        // Top-level username/avatar make the message appear to come from the
+        // player, with their Steam avatar as the author picture.
+        if (!string.IsNullOrWhiteSpace(authorName))
+        {
+            payload["username"] = authorName;
+        }
+
+        if (!string.IsNullOrWhiteSpace(authorAvatarUrl))
+        {
+            payload["avatar_url"] = authorAvatarUrl;
+        }
 
         _ = Task.Run(async () =>
         {

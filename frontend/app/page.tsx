@@ -75,17 +75,20 @@ export default function Dashboard() {
               <p className="text-2xl font-semibold tabular-nums">
                 {formatHours(stats.totalEmulated)}
               </p>
+              <p className="text-xs text-muted-foreground">across all accounts</p>
             </StatTile>
             <StatTile label="Today">
               <p className="text-2xl font-semibold tabular-nums">
                 {formatHours(stats.todayEmulated)}
               </p>
+              <p className="text-xs text-muted-foreground">emulated since midnight</p>
             </StatTile>
             <StatTile label="In-game now">
               <p className="text-2xl font-semibold tabular-nums">
                 {stats.inGame}
                 <span className="text-sm text-muted-foreground"> / {accountCount}</span>
               </p>
+              <p className="text-xs text-muted-foreground">accounts live</p>
             </StatTile>
             <StatTile label="Top game">
               <p className="truncate text-2xl font-semibold">{stats.topGameName ?? "—"}</p>

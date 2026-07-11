@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Pencil, Play, Square } from "lucide-react";
+import { ArrowLeft, Pause, Pencil, Play, Square } from "lucide-react";
 
 import {
+  pauseAccount,
+  resumeAccount,
   startAccount,
   stopAccount,
   updateAccount,
@@ -260,6 +262,20 @@ export default function AccountDashboard() {
               >
                 <Pencil />
               </Button>
+              {running &&
+                (account.manuallyPaused ? (
+                  <Button onClick={() => void run(() => resumeAccount(account.username))}>
+                    <Play /> Resume
+                  </Button>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    title="Lets you launch the real game without disconnecting"
+                    onClick={() => void run(() => pauseAccount(account.username))}
+                  >
+                    <Pause /> Pause
+                  </Button>
+                ))}
               {running ? (
                 <Button
                   variant="secondary"
@@ -268,9 +284,7 @@ export default function AccountDashboard() {
                   <Square /> Stop
                 </Button>
               ) : (
-                <Button
-                  onClick={() => void run(() => startAccount(account.username))}
-                >
+                <Button onClick={() => void run(() => startAccount(account.username))}>
                   <Play /> Start
                 </Button>
               )}
@@ -326,7 +340,10 @@ export default function AccountDashboard() {
             />
 
             <div className="grid grid-cols-1">
-              <TrendChart data={account.daily} />
+              <TrendChart
+                data={account.daily}
+                title="This account — last 14 days"
+              />
             </div>
 
             <ScheduleGrid

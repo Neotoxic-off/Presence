@@ -23,6 +23,7 @@ public sealed record AccountSnapshot(
     string? LastError,
     string? PersonaName,
     string? ResolvedGameName,
+    bool ManuallyPaused,
     long EmulatedMinutes,
     long? SteamPlaytimeMinutes,
     IReadOnlyList<GamePlaytime> EmulatedByGame,
@@ -61,6 +62,20 @@ public sealed class PresenceManager
     private readonly EventLog _events;
 
     public IReadOnlyList<ActivityEvent> GetRecentEvents(int limit) => _events.GetRecent(limit);
+
+    public bool SetManualPause(string username, bool paused)
+    {
+        lock (_gate)
+        {
+            if (_workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted)
+            {
+                managed.Worker.SetManualPause(paused);
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public string? GetAvatarHash(string username)
     {
@@ -108,6 +123,7 @@ public sealed class PresenceManager
             worker?.LastError,
             worker?.PersonaName,
             _gameNames.GetName(account.AppId),
+            worker?.IsManuallyPaused ?? false,
             byGame.GetValueOrDefault(account.AppId) / 60,
             worker?.SteamPlaytimeMinutes,
             byGame.OrderByDescending(pair => pair.Value)
