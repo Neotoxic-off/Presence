@@ -21,11 +21,11 @@ const STATUS_VARIANTS: Record<
   AccountStatus,
   "default" | "success" | "warning" | "destructive" | "muted"
 > = {
-  InGame: "default",
+  InGame: "success",
   Connecting: "warning",
   Authenticating: "warning",
   Paused: "muted",
-  InUseElsewhere: "warning",
+  InUseElsewhere: "default",
   Error: "destructive",
   Stopped: "muted",
 };
@@ -41,11 +41,11 @@ const STATUS_LABELS: Record<AccountStatus, string> = {
 };
 
 const STATUS_DOTS: Record<AccountStatus, string> = {
-  InGame: "bg-primary pulse-dot",
+  InGame: "bg-success pulse-dot",
   Connecting: "bg-warning",
   Authenticating: "bg-warning",
   Paused: "bg-muted-foreground/60",
-  InUseElsewhere: "bg-warning",
+  InUseElsewhere: "bg-primary",
   Error: "bg-destructive",
   Stopped: "bg-muted-foreground/40",
 };
@@ -119,12 +119,12 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                   key={account.username}
                   className={cn(
                     "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-4 transition-colors hover:bg-secondary/30",
-                    inGame && "bg-primary/[0.04]",
+                    inGame && "bg-success/[0.05]",
                   )}
                 >
                   {inGame && (
                     <span
-                      className="absolute inset-y-0 left-0 w-0.5 bg-primary"
+                      className="absolute inset-y-0 left-0 w-0.5 bg-success"
                       aria-hidden
                     />
                   )}

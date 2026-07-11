@@ -24,11 +24,11 @@ const STATUS_VARIANTS: Record<
   AccountStatus,
   "default" | "success" | "warning" | "destructive" | "muted"
 > = {
-  InGame: "default",
+  InGame: "success",
   Connecting: "warning",
   Authenticating: "warning",
   Paused: "muted",
-  InUseElsewhere: "warning",
+  InUseElsewhere: "default",
   Error: "destructive",
   Stopped: "muted",
 };

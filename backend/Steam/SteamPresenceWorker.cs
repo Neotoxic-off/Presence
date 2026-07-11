@@ -92,6 +92,8 @@ public sealed class SteamPresenceWorker
             _ = HumanizeLoopAsync(cancellationToken);
         }
 
+        _ = FlushStatsLoopAsync(cancellationToken);
+
         while (_running)
         {
             await _callbacks.RunWaitCallbackAsync(CancellationToken.None);
@@ -263,6 +265,35 @@ public sealed class SteamPresenceWorker
 
     private static bool InWindow(double nowHours, double startHours, double durationHours) =>
         nowHours >= startHours && nowHours < startHours + durationHours;
+
+    /// <summary>
+    /// Commits the in-flight session to disk every 5 minutes, so a hard crash
+    /// or power loss costs at most 5 minutes of stats instead of the whole session.
+    /// </summary>
+    private async Task FlushStatsLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && _running)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken);
+
+                if (InGameSince is { } start)
+                {
+                    DateTimeOffset now = DateTimeOffset.UtcNow;
+                    InGameSince = now;
+                    _statsStore.AddSeconds(
+                        _account.Username,
+                        _account.AppId,
+                        (long)(now - start).TotalSeconds);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopping
+        }
+    }
 
     private void CommitSession()
     {

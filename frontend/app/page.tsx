@@ -64,7 +64,7 @@ export default function Home() {
             <p className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
               {accountCount} account{accountCount === 1 ? "" : "s"}
               <span className="mx-2 text-border">/</span>
-              <span className={inGame > 0 ? "text-primary" : undefined}>
+              <span className={inGame > 0 ? "text-success" : undefined}>
                 {inGame} in-game
               </span>
             </p>
