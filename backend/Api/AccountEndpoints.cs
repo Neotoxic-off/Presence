@@ -89,6 +89,7 @@ public static class AccountEndpoints
                 Password = NullIfEmpty(request.Password),
                 GuardCode = NullIfEmpty(request.GuardCode),
                 AppId = request.AppId is > 0 ? request.AppId.Value : AccountRecord.DefaultAppId,
+                GameName = NullIfEmpty(request.GameName),
                 AutoStart = request.AutoStart ?? true,
             };
 
@@ -111,11 +112,19 @@ public static class AccountEndpoints
                 return Results.NotFound();
             }
 
+            uint newAppId = request.AppId is > 0 ? request.AppId.Value : existing.AppId;
+
+            // Keep the stored game name only while it still matches the app id;
+            // a raw numeric app id change without a name clears it.
+            string? newGameName = NullIfEmpty(request.GameName)
+                ?? (newAppId == existing.AppId ? existing.GameName : null);
+
             AccountRecord updated = existing with
             {
                 Password = NullIfEmpty(request.Password) ?? existing.Password,
                 GuardCode = request.GuardCode is null ? existing.GuardCode : NullIfEmpty(request.GuardCode),
-                AppId = request.AppId is > 0 ? request.AppId.Value : existing.AppId,
+                AppId = newAppId,
+                GameName = newGameName,
                 AutoStart = request.AutoStart ?? existing.AutoStart,
             };
 

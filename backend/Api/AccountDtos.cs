@@ -6,6 +6,7 @@ namespace Presence.Api;
 public sealed record AccountDto(
     string Username,
     uint AppId,
+    string? GameName,
     bool HasPassword,
     bool AutoStart,
     string Status,
@@ -14,6 +15,7 @@ public sealed record AccountDto(
     public static AccountDto From(AccountRecord account, WorkerStatus status, string? lastError) => new(
         account.Username,
         account.AppId,
+        account.GameName,
         !string.IsNullOrEmpty(account.Password),
         account.AutoStart,
         status.ToString(),
@@ -25,10 +27,12 @@ public sealed record CreateAccountRequest(
     string? Password,
     string? GuardCode,
     uint? AppId,
+    string? GameName,
     bool? AutoStart);
 
 public sealed record UpdateAccountRequest(
     string? Password,
     string? GuardCode,
     uint? AppId,
+    string? GameName,
     bool? AutoStart);

@@ -50,7 +50,7 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
       setUsername(editing.username);
       setPassword("");
       setGuardCode("");
-      setGameQuery(String(editing.appId));
+      setGameQuery(editing.gameName ?? String(editing.appId));
       setAutoStart(editing.autoStart);
     } else {
       setUsername("");
@@ -65,10 +65,16 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
     setError(null);
   }, [editing]);
 
-  // Search by name; a raw numeric query is treated as a direct app id.
+  // Search by name; a raw numeric query is treated as a direct app id, and
+  // the stored game name shown when editing should not trigger a search.
   useEffect(() => {
     const query = gameQuery.trim();
-    if (selectedGame || query.length < 2 || /^\d+$/.test(query)) {
+    if (
+      selectedGame ||
+      query.length < 2 ||
+      /^\d+$/.test(query) ||
+      query === (editing?.gameName ?? "")
+    ) {
       setResults([]);
       setDropdownOpen(false);
       return;
@@ -86,7 +92,7 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
     }, SEARCH_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [gameQuery, selectedGame]);
+  }, [gameQuery, selectedGame, editing]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -126,6 +132,9 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
       password: password || undefined,
       guardCode: guardCode || undefined,
       appId: appId ?? (editing ? editing.appId : DBD_APP_ID),
+      gameName:
+        selectedGame?.name ??
+        (!editing && appId === undefined ? "Dead by Daylight" : undefined),
       autoStart,
     };
 
@@ -221,13 +230,13 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-muted-foreground">
-                {selectedGame
-                  ? `App ID ${selectedGame.appId}`
-                  : editing
-                    ? `Current: ${editing.appId}`
-                    : `Empty = ${DBD_APP_ID} (Dead by Daylight)`}
-              </p>
+              {(selectedGame || editing) && (
+                <p className="text-xs text-muted-foreground">
+                  {selectedGame
+                    ? `App ID ${selectedGame.appId}`
+                    : `Current: ${editing!.appId}`}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="guardCode" className={LABEL_CLASS}>

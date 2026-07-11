@@ -10,6 +10,7 @@ import {
   type AccountStatus,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { GameCapsule } from "@/components/game-capsule";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,7 +46,7 @@ const STATUS_DOTS: Record<AccountStatus, string> = {
 };
 
 interface AccountsTableProps {
-  accounts: Account[];
+  accounts: Account[] | null;
   onEdit: (account: Account) => void;
   onError: (message: string) => void;
 }
@@ -68,17 +69,37 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
 
   return (
     <Card className="rise-in">
-      <CardHeader className="pb-4">
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-4">
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
           Accounts
         </CardTitle>
+        {accounts !== null && accounts.length > 0 && (
+          <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground/70">
+            {accounts.length}
+          </span>
+        )}
       </CardHeader>
       <CardContent className="p-0">
-        {accounts.length === 0 ? (
+        {accounts === null ? (
+          <ul className="divide-y divide-border/70 border-t border-border/70">
+            {[0, 1].map((index) => (
+              <li
+                key={index}
+                className="flex animate-pulse items-center gap-5 px-6 py-4"
+              >
+                <div className="h-11 w-[116px] rounded-sm bg-secondary/60" />
+                <div className="space-y-2">
+                  <div className="h-3 w-32 rounded bg-secondary/60" />
+                  <div className="h-2.5 w-44 rounded bg-secondary/40" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : accounts.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 pb-10 pt-6 text-center">
             <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
             <p className="text-sm text-muted-foreground">
-              No accounts yet. Add one above to get started.
+              No accounts yet. Add one below to get started.
             </p>
           </div>
         ) : (
@@ -92,27 +113,10 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                 <li
                   key={account.username}
                   className={cn(
-                    "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-2 overflow-hidden px-6 py-5 transition-colors hover:bg-secondary/30",
+                    "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-4 transition-colors hover:bg-secondary/30",
                     inGame && "bg-primary/[0.04]",
                   )}
                 >
-                  {/* Game banner fading left -> right behind the row content. */}
-                  <div aria-hidden className="pointer-events-none absolute inset-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/api/apps/${account.appId}/image`}
-                      alt=""
-                      loading="lazy"
-                      className={cn(
-                        "h-full w-full object-cover object-[center_30%] [mask-image:linear-gradient(to_right,rgba(0,0,0,0.9),rgba(0,0,0,0.35)_45%,transparent_75%)]",
-                        inGame ? "opacity-40" : "opacity-20 grayscale",
-                      )}
-                      onError={(event) => {
-                        event.currentTarget.style.display = "none";
-                      }}
-                    />
-                  </div>
-
                   {inGame && (
                     <span
                       className="absolute inset-y-0 left-0 w-0.5 bg-primary"
@@ -120,7 +124,13 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                     />
                   )}
 
-                  <div className="relative flex min-w-0 flex-1 items-center gap-3">
+                  <GameCapsule
+                    key={account.appId}
+                    appId={account.appId}
+                    className="h-11 w-[116px]"
+                  />
+
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <span
                       className={cn(
                         "size-2 shrink-0 rounded-full",
@@ -132,22 +142,19 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                       <p className="truncate text-sm font-medium">
                         {account.username}
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        App {account.appId}
+                      <p className="truncate text-xs text-muted-foreground">
+                        {account.gameName ?? `App ${account.appId}`}
                         <span className="mx-1.5">·</span>
                         {account.autoStart ? "Auto-start" : "Manual"}
                       </p>
                     </div>
                   </div>
 
-                  <Badge
-                    variant={STATUS_VARIANTS[account.status]}
-                    className="relative"
-                  >
+                  <Badge variant={STATUS_VARIANTS[account.status]}>
                     {STATUS_LABELS[account.status]}
                   </Badge>
 
-                  <div className="relative flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5">
                     {running ? (
                       <Button
                         size="icon"
@@ -190,7 +197,7 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                   </div>
 
                   {account.lastError && (
-                    <p className="relative w-full pl-5 text-xs text-destructive">
+                    <p className="w-full pl-5 text-xs text-destructive">
                       {account.lastError}
                     </p>
                   )}

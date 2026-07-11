@@ -11,7 +11,7 @@ import { AccountsTable } from "@/components/accounts-table";
 const RETRY_DELAY_MS = 5000;
 
 export default function Home() {
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [editing, setEditing] = useState<Account | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +46,9 @@ export default function Home() {
     };
   }, []);
 
-  const inGame = accounts.filter((account) => account.status === "InGame").length;
+  const accountCount = accounts?.length ?? 0;
+  const inGame =
+    accounts?.filter((account) => account.status === "InGame").length ?? 0;
 
   return (
     <div className="min-h-dvh">
@@ -60,7 +62,7 @@ export default function Home() {
           </div>
           <div className="flex items-center gap-4">
             <p className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
-              {accounts.length} account{accounts.length === 1 ? "" : "s"}
+              {accountCount} account{accountCount === 1 ? "" : "s"}
               <span className="mx-2 text-border">/</span>
               <span className={inGame > 0 ? "text-primary" : undefined}>
                 {inGame} in-game
@@ -90,17 +92,24 @@ export default function Home() {
           </p>
         )}
 
-        <AccountForm
-          editing={editing}
-          onSaved={() => setEditing(null)}
-          onCancelEdit={() => setEditing(null)}
-        />
-
         <AccountsTable
           accounts={accounts}
-          onEdit={setEditing}
+          onEdit={(account) => {
+            setEditing(account);
+            document
+              .getElementById("account-form")
+              ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }}
           onError={setError}
         />
+
+        <div id="account-form">
+          <AccountForm
+            editing={editing}
+            onSaved={() => setEditing(null)}
+            onCancelEdit={() => setEditing(null)}
+          />
+        </div>
       </main>
     </div>
   );

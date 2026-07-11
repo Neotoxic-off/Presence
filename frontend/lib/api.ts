@@ -9,6 +9,7 @@ export type AccountStatus =
 export interface Account {
   username: string;
   appId: number;
+  gameName: string | null;
   hasPassword: boolean;
   autoStart: boolean;
   status: AccountStatus;
@@ -20,6 +21,7 @@ export interface AccountInput {
   password?: string;
   guardCode?: string;
   appId?: number;
+  gameName?: string;
   autoStart?: boolean;
 }
 

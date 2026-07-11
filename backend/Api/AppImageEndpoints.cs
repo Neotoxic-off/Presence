@@ -64,12 +64,12 @@ public static class AppImageEndpoints
         long appId,
         CancellationToken cancellationToken)
     {
-        // header.jpg first: wide format suited to the row banners, and it
-        // exists for nearly every app; capsule as fallback.
+        // capsule first (matches the thumbnail ratio); header.jpg as fallback
+        // since it exists for nearly every app.
         string[] urls =
         [
-            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg",
             $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_231x87.jpg",
+            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg",
         ];
 
         foreach (string url in urls)
