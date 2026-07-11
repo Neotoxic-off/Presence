@@ -55,6 +55,13 @@ export default function Home() {
   const totalEmulated =
     accounts?.reduce((sum, account) => sum + account.emulatedMinutes, 0) ?? 0;
 
+  const todayEmulated =
+    accounts?.reduce(
+      (sum, account) =>
+        sum + (account.daily[account.daily.length - 1]?.minutes ?? 0),
+      0,
+    ) ?? 0;
+
   const gameTotals = new Map<number, number>();
   const gameNames = new Map<number, string>();
   accounts?.forEach((account) =>
@@ -124,7 +131,7 @@ export default function Home() {
         )}
 
         {accounts !== null && accounts.length > 0 && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Card className="rise-in">
               <CardContent className="space-y-1 p-5">
                 <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
@@ -132,6 +139,16 @@ export default function Home() {
                 </p>
                 <p className="text-2xl font-semibold tabular-nums">
                   {formatHours(totalEmulated)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="rise-in">
+              <CardContent className="space-y-1 p-5">
+                <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                  Today
+                </p>
+                <p className="text-2xl font-semibold tabular-nums">
+                  {formatHours(todayEmulated)}
                 </p>
               </CardContent>
             </Card>
@@ -162,7 +179,7 @@ export default function Home() {
                 )}
               </CardContent>
             </Card>
-            <Card className="rise-in sm:col-span-3">
+            <Card className="rise-in col-span-2 sm:col-span-4">
               <CardContent className="p-5">
                 <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                   All accounts — last 14 days

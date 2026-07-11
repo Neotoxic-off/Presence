@@ -59,6 +59,16 @@ public sealed class PresenceManager
     private readonly DiscordNotifier _notifier;
     private readonly GameNameResolver _gameNames;
 
+    public string? GetAvatarHash(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed)
+                ? managed.Worker.AvatarHash
+                : null;
+        }
+    }
+
     public AccountSnapshot GetSnapshot(AccountRecord account)
     {
         string username = account.Username;
@@ -158,7 +168,7 @@ public sealed class PresenceManager
             IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(account.AppId, accountLogger);
 
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, accountLogger);
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, _gameNames, accountLogger);
 
             CancellationTokenSource cts = new();
 
@@ -213,6 +223,60 @@ public sealed class PresenceManager
         new FileTokenStore(tokenPath, _logger.ForContext("Account", username)).Delete();
         _stats.Delete(username);
     }
+
+    /// <summary>Posts a Discord recap of yesterday's emulated time every day at 08:00 UTC.</summary>
+    public async Task RunDailyRecapLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                DateTime nowUtc = DateTime.UtcNow;
+                DateTime today8 = nowUtc.Date.AddHours(8);
+                DateTime next = nowUtc < today8 ? today8 : today8.AddDays(1);
+
+                await Task.Delay(next - nowUtc, cancellationToken);
+                SendDailyRecap();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopping
+        }
+    }
+
+    private void SendDailyRecap()
+    {
+        IReadOnlyList<AccountRecord> accounts = _repository.GetAll();
+
+        if (accounts.Count == 0)
+        {
+            return;
+        }
+
+        long totalMinutes = 0;
+        List<string> lines = new();
+
+        foreach (AccountRecord account in accounts)
+        {
+            // GetDaily(2) = [yesterday, today]
+            long minutes = _stats.GetDaily(account.Username, 2)[0].Value / 60;
+            totalMinutes += minutes;
+
+            AccountSnapshot snapshot = GetSnapshot(account);
+            string game = account.GameName ?? snapshot.ResolvedGameName ?? $"App {account.AppId}";
+            lines.Add(
+                $"**{snapshot.PersonaName ?? account.Username}** — {FormatHours(minutes)} on {game} ({snapshot.Status})");
+        }
+
+        _notifier.Notify(
+            "📊 Daily recap",
+            string.Join("\n", lines) + $"\n\nTotal yesterday: **{FormatHours(totalMinutes)}**",
+            DiscordNotifier.Pink);
+    }
+
+    private static string FormatHours(long minutes) =>
+        minutes < 60 ? $"{minutes} min" : $"{minutes / 60.0:0.#} h";
 
     public async Task StartAllAutoStartAsync(CancellationToken cancellationToken)
     {

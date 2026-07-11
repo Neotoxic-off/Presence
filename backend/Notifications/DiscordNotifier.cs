@@ -13,6 +13,7 @@ public sealed class DiscordNotifier
     public const uint Orange = 0xE67E22;
     public const uint Green = 0x57F287;
     public const uint Pink = 0xEB459E;
+    public const uint Gray = 0x95A5A6;
 
     private static readonly HttpClient Http = new();
 
@@ -25,27 +26,46 @@ public sealed class DiscordNotifier
         _logger = logger;
     }
 
-    public void Notify(string title, string description, uint color)
+    public void Notify(
+        string title,
+        string description,
+        uint color,
+        string? imageUrl = null,
+        string? thumbnailUrl = null,
+        IReadOnlyList<(string Name, string Value)>? fields = null)
     {
         if (string.IsNullOrWhiteSpace(_webhookUrl))
         {
             return;
         }
 
-        var payload = new
+        Dictionary<string, object> embed = new()
         {
-            embeds = new[]
-            {
-                new
-                {
-                    title,
-                    description,
-                    color,
-                    timestamp = DateTimeOffset.UtcNow.ToString("O"),
-                    footer = new { text = "Presence" },
-                },
-            },
+            ["title"] = title,
+            ["description"] = description,
+            ["color"] = color,
+            ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
+            ["footer"] = new { text = "Presence" },
         };
+
+        if (imageUrl is not null)
+        {
+            embed["image"] = new { url = imageUrl };
+        }
+
+        if (thumbnailUrl is not null)
+        {
+            embed["thumbnail"] = new { url = thumbnailUrl };
+        }
+
+        if (fields is { Count: > 0 })
+        {
+            embed["fields"] = fields
+                .Select(field => new { name = field.Name, value = field.Value, inline = true })
+                .ToArray();
+        }
+
+        var payload = new { embeds = new[] { embed } };
 
         _ = Task.Run(async () =>
         {

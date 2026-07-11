@@ -260,6 +260,15 @@ export default function AccountDashboard() {
         ) : (
           <>
             <div className="rise-in flex flex-wrap items-center gap-5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/players/${encodeURIComponent(account.username)}/avatar`}
+                alt=""
+                className="size-16 shrink-0 rounded-full border border-border/60 object-cover"
+                onError={(event) => {
+                  event.currentTarget.style.display = "none";
+                }}
+              />
               <GameCapsule
                 key={account.appId}
                 appId={account.appId}

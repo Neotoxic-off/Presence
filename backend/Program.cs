@@ -49,7 +49,10 @@ internal static class Program
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
 
             app.Lifetime.ApplicationStarted.Register(() =>
-                _ = manager.StartAllAutoStartAsync(app.Lifetime.ApplicationStopping));
+            {
+                _ = manager.StartAllAutoStartAsync(app.Lifetime.ApplicationStopping);
+                _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
+            });
 
             app.Lifetime.ApplicationStopping.Register(() =>
                 manager.StopAllAsync().GetAwaiter().GetResult());

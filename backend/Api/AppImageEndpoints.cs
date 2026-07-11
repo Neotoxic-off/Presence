@@ -1,4 +1,5 @@
 using Presence.Configuration;
+using Presence.Steam;
 
 namespace Presence.Api;
 
@@ -56,6 +57,60 @@ public static class AppImageEndpoints
 
             context.Response.Headers.CacheControl = "public, max-age=604800, immutable";
             return Results.File(path, "image/jpeg");
+        });
+
+        // Player avatar, cached in the volume and refreshed when the hash
+        // changes (the worker re-checks the profile once a day).
+        app.MapGet("/api/players/{username}/avatar", async (
+            string username,
+            HttpContext context,
+            PresenceOptions options,
+            PresenceManager manager,
+            IHttpClientFactory httpClientFactory,
+            CancellationToken cancellationToken) =>
+        {
+            Directory.CreateDirectory(options.ImagesDirectory);
+
+            string safeName = string.Concat(
+                username.Select(character =>
+                    Path.GetInvalidFileNameChars().Contains(character) ? '_' : character));
+            string avatarPath = Path.Combine(options.ImagesDirectory, $"avatar_{safeName}.jpg");
+            string markerPath = avatarPath + ".hash";
+
+            string? hash = manager.GetAvatarHash(username);
+
+            if (hash is not null)
+            {
+                string? cachedHash = File.Exists(markerPath)
+                    ? await File.ReadAllTextAsync(markerPath, cancellationToken)
+                    : null;
+
+                if (cachedHash != hash || !File.Exists(avatarPath))
+                {
+                    try
+                    {
+                        byte[] bytes = await httpClientFactory.CreateClient().GetByteArrayAsync(
+                            $"https://avatars.akamai.steamstatic.com/{hash}_full.jpg",
+                            cancellationToken);
+                        await File.WriteAllBytesAsync(avatarPath, bytes, cancellationToken);
+                        await File.WriteAllTextAsync(markerPath, hash, cancellationToken);
+                    }
+                    catch (Exception exception)
+                        when (exception is HttpRequestException or TaskCanceledException)
+                    {
+                        // keep whatever is cached
+                    }
+                }
+            }
+
+            if (!File.Exists(avatarPath))
+            {
+                context.Response.Headers.CacheControl = "public, max-age=3600";
+                return Results.NotFound();
+            }
+
+            context.Response.Headers.CacheControl = "public, max-age=3600";
+            return Results.File(avatarPath, "image/jpeg");
         });
     }
 
