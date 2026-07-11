@@ -40,10 +40,8 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
   const [selectedGame, setSelectedGame] = useState<AppSearchResult | null>(null);
   const [results, setResults] = useState<AppSearchResult[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [autoStart, setAutoStart] = useState(true);
   const [humanizeHours, setHumanizeHours] = useState("0");
   const [sharedSecret, setSharedSecret] = useState("");
-  const [goalHours, setGoalHours] = useState("0");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const gameFieldRef = useRef<HTMLDivElement>(null);
@@ -54,19 +52,15 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
       setPassword("");
       setGuardCode("");
       setGameQuery(editing.gameName ?? String(editing.appId));
-      setAutoStart(editing.autoStart);
       setHumanizeHours(String(editing.humanizeHours));
       setSharedSecret("");
-      setGoalHours(String(editing.goalHours));
     } else {
       setUsername("");
       setPassword("");
       setGuardCode("");
       setGameQuery("");
-      setAutoStart(true);
       setHumanizeHours("0");
       setSharedSecret("");
-      setGoalHours("0");
     }
     setSelectedGame(null);
     setResults([]);
@@ -144,10 +138,8 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
       gameName:
         selectedGame?.name ??
         (!editing && appId === undefined ? "Dead by Daylight" : undefined),
-      autoStart,
       humanizeHours: Math.min(Math.max(Number(humanizeHours) || 0, 0), 20),
       sharedSecret: sharedSecret || undefined,
-      goalHours: Math.max(Number(goalHours) || 0, 0),
     };
 
     try {
@@ -281,43 +273,19 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-6">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={autoStart}
-                  onChange={(event) => setAutoStart(event.target.checked)}
-                  className="size-4"
-                  style={{ accentColor: "var(--primary)" }}
-                />
-                Auto-start with the app
-              </label>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                Human breaks
-                <Input
-                  type="number"
-                  min={0}
-                  max={20}
-                  step={0.5}
-                  value={humanizeHours}
-                  onChange={(event) => setHumanizeHours(event.target.value)}
-                  className="h-8 w-20"
-                />
-                h / day
-              </label>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                Goal
-                <Input
-                  type="number"
-                  min={0}
-                  step={10}
-                  value={goalHours}
-                  onChange={(event) => setGoalHours(event.target.value)}
-                  className="h-8 w-24"
-                />
-                h (0 = none)
-              </label>
-            </div>
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              Human breaks
+              <Input
+                type="number"
+                min={0}
+                max={20}
+                step={0.5}
+                value={humanizeHours}
+                onChange={(event) => setHumanizeHours(event.target.value)}
+                className="h-8 w-20"
+              />
+              h / day
+            </label>
             <div className="flex gap-2">
               {editing && (
                 <Button type="button" variant="outline" onClick={onCancelEdit}>

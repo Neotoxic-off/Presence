@@ -151,6 +151,12 @@ export default function Home() {
                 <p className="truncate text-2xl font-semibold">
                   {topGameName ?? "—"}
                 </p>
+                {topGame && (
+                  <p className="text-xs text-muted-foreground">
+                    {formatHours(topGame[1])} emulated
+                    {topGameName?.startsWith("App ") ? "" : ` · App ${topGame[0]}`}
+                  </p>
+                )}
               </CardContent>
             </Card>
             <Card className="rise-in sm:col-span-3">

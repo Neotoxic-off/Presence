@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Play, Square } from "lucide-react";
+import { ArrowLeft, Pencil, Play, Square } from "lucide-react";
 
 import {
   startAccount,
@@ -13,6 +13,7 @@ import {
   type AccountStatus,
 } from "@/lib/api";
 import { formatHours } from "@/lib/format";
+import { AccountForm } from "@/components/account-form";
 import { GameCapsule } from "@/components/game-capsule";
 import { ScheduleGrid } from "@/components/schedule-grid";
 import { Badge } from "@/components/ui/badge";
@@ -168,6 +169,8 @@ export default function AccountDashboard() {
 
   const [account, setAccount] = useState<Account | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Frozen copy while editing, so live SSE pushes don't reset the form fields.
+  const [editTarget, setEditTarget] = useState<Account | null>(null);
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -274,6 +277,17 @@ export default function AccountDashboard() {
               <Badge variant={STATUS_VARIANTS[account.status]}>
                 {STATUS_LABELS[account.status]}
               </Badge>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Edit account"
+                title="Edit account"
+                onClick={() =>
+                  setEditTarget((current) => (current ? null : account))
+                }
+              >
+                <Pencil />
+              </Button>
               {running ? (
                 <Button
                   variant="secondary"
@@ -289,6 +303,14 @@ export default function AccountDashboard() {
                 </Button>
               )}
             </div>
+
+            {editTarget && (
+              <AccountForm
+                editing={editTarget}
+                onSaved={() => setEditTarget(null)}
+                onCancelEdit={() => setEditTarget(null)}
+              />
+            )}
 
             {account.lastError && (
               <p className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">

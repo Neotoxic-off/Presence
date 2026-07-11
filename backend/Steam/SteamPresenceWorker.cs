@@ -31,6 +31,9 @@ public sealed class SteamPresenceWorker
     private bool _running = true;
     private bool _stopping;
     private bool _sessionConflict;
+    private DateTimeOffset _lastConnectNotification = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
+    private bool _conflictNotified;
 
     public WorkerStatus Status { get; private set; } = WorkerStatus.Stopped;
 
@@ -167,7 +170,20 @@ public sealed class SteamPresenceWorker
         _announcer.Announce(_client, _friends);
         Status = WorkerStatus.InGame;
         InGameSince = DateTimeOffset.UtcNow;
+        _lastLogonAt = DateTimeOffset.UtcNow;
         _ = FetchSteamPlaytimeAsync();
+
+        // Rate-limited, and silent during a conflict episode (the kick/relogon
+        // cycle would otherwise flood the webhook).
+        if (!_conflictNotified
+            && DateTimeOffset.UtcNow - _lastConnectNotification > TimeSpan.FromMinutes(10))
+        {
+            _lastConnectNotification = DateTimeOffset.UtcNow;
+            _notifier.Notify(
+                "Connected",
+                $"**{PersonaName ?? _account.Username}** — in-game on app {_account.AppId}",
+                DiscordNotifier.Green);
+        }
     }
 
     public uint AppId => _account.AppId;
@@ -301,6 +317,18 @@ public sealed class SteamPresenceWorker
                         (long)(now - start).TotalSeconds);
                 }
 
+                // Conflict episode is over once the session has held 15 min.
+                if (_conflictNotified
+                    && Status == WorkerStatus.InGame
+                    && DateTimeOffset.UtcNow - _lastLogonAt > TimeSpan.FromMinutes(15))
+                {
+                    _conflictNotified = false;
+                    _notifier.Notify(
+                        "Reconnected",
+                        $"**{PersonaName ?? _account.Username}** — session stable, back in-game",
+                        DiscordNotifier.Green);
+                }
+
                 if (_account.GoalHours > 0
                     && _statsStore.GetSeconds(_account.Username, _account.AppId)
                         >= (long)(_account.GoalHours * 3600))
@@ -396,8 +424,6 @@ public sealed class SteamPresenceWorker
     {
         _logger.Warning("Logged off: {Result}", callback.Result);
 
-        bool wasConflict = _sessionConflict;
-
         _sessionConflict = callback.Result
             is EResult.LoggedInElsewhere
             or EResult.LogonSessionReplaced;
@@ -410,8 +436,16 @@ public sealed class SteamPresenceWorker
         {
             _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterSessionConflicts);
 
-            if (!wasConflict)
+            // One notification per conflict episode: a 15+ minute stable
+            // session in between counts as a new episode.
+            if (DateTimeOffset.UtcNow - _lastLogonAt > TimeSpan.FromMinutes(15))
             {
+                _conflictNotified = false;
+            }
+
+            if (!_conflictNotified)
+            {
+                _conflictNotified = true;
                 _notifier.Notify(
                     "Account in use elsewhere",
                     $"**{_account.Username}** — backing off, retrying every 5 min",

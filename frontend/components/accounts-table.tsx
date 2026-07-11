@@ -157,8 +157,6 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                         {account.gameName ?? `App ${account.appId}`}
                         <span className="mx-1.5">·</span>
                         {formatHours(account.emulatedMinutes)} emulated
-                        <span className="mx-1.5">·</span>
-                        {account.autoStart ? "Auto-start" : "Manual"}
                       </p>
                     </div>
                   </div>
