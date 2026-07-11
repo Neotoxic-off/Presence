@@ -1,0 +1,69 @@
+using Presence.Accounts;
+using Presence.Api;
+using Presence.Configuration;
+using Presence.Steam;
+using Serilog;
+using Serilog.Events;
+using Serilog.Sinks.SystemConsole.Themes;
+
+namespace Presence;
+
+internal static class Program
+{
+    private static async Task<int> Main(string[] args)
+    {
+        Log.Logger = new LoggerConfiguration()
+            .MinimumLevel.Debug()
+            .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+            .Enrich.WithProperty("Account", "core")
+            .WriteTo.Console(
+                outputTemplate:
+                    "[{Timestamp:HH:mm:ss} {Level:u3}] [{Account}] {Message:lj}{NewLine}{Exception}",
+                theme: AnsiConsoleTheme.Code)
+            .CreateLogger();
+
+        try
+        {
+            WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+            builder.Host.UseSerilog();
+
+            PresenceOptions options = PresenceOptions.FromEnvironment();
+
+            builder.Services.AddHttpClient();
+            builder.Services.AddSingleton(options);
+            builder.Services.AddSingleton<IAccountRepository>(
+                new JsonFileAccountRepository(options.AccountsPath, Log.ForContext<JsonFileAccountRepository>()));
+            builder.Services.AddSingleton(serviceProvider => new PresenceManager(
+                options,
+                serviceProvider.GetRequiredService<IAccountRepository>(),
+                Log.ForContext<PresenceManager>()));
+
+            WebApplication app = builder.Build();
+
+            app.UseAdminKeyAuth();
+            app.MapAccountEndpoints();
+            app.MapAppSearchEndpoints();
+            app.MapAuthEndpoints();
+
+            PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
+
+            app.Lifetime.ApplicationStarted.Register(() =>
+                _ = manager.StartAllAutoStartAsync(app.Lifetime.ApplicationStopping));
+
+            app.Lifetime.ApplicationStopping.Register(() =>
+                manager.StopAllAsync().GetAwaiter().GetResult());
+
+            await app.RunAsync();
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Log.Fatal(exception, "Fatal error");
+            return 1;
+        }
+        finally
+        {
+            await Log.CloseAndFlushAsync();
+        }
+    }
+}

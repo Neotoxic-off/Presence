@@ -1,0 +1,156 @@
+using Presence.Accounts;
+using Presence.Authentication;
+using Presence.Configuration;
+using Serilog;
+using SteamKit2.Authentication;
+
+namespace Presence.Steam;
+
+/// <summary>
+/// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
+/// </summary>
+public sealed class PresenceManager
+{
+    private sealed record ManagedWorker(SteamPresenceWorker Worker, CancellationTokenSource Cts, Task RunTask);
+
+    private readonly PresenceOptions _options;
+    private readonly IAccountRepository _repository;
+    private readonly ILogger _logger;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, ManagedWorker> _workers = new(StringComparer.OrdinalIgnoreCase);
+
+    public PresenceManager(PresenceOptions options, IAccountRepository repository, ILogger logger)
+    {
+        _options = options;
+        _repository = repository;
+        _logger = logger;
+    }
+
+    public bool IsRunning(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted;
+        }
+    }
+
+    public (WorkerStatus Status, string? LastError) GetStatus(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed)
+                ? (managed.Worker.Status, managed.Worker.LastError)
+                : (WorkerStatus.Stopped, null);
+        }
+    }
+
+    public bool Start(string username)
+    {
+        AccountRecord? account = _repository.Get(username);
+
+        if (account is null)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_workers.TryGetValue(username, out ManagedWorker? existing) && !existing.RunTask.IsCompleted)
+            {
+                return true; // already running
+            }
+
+            ILogger accountLogger = _logger.ForContext("Account", account.Username);
+
+            string tokenPath = Path.Combine(_options.TokenDirectory, $"{account.Username}.token");
+            ITokenStore tokenStore = new FileTokenStore(tokenPath, accountLogger);
+            IAuthenticator guardAuthenticator = new SteamGuardAuthenticator(account.GuardCode, accountLogger);
+            IRefreshTokenProvider tokenProvider = new RefreshTokenProvider(
+                account, tokenStore, guardAuthenticator, accountLogger);
+            IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(account.AppId, accountLogger);
+
+            SteamPresenceWorker worker = new(
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, accountLogger);
+
+            CancellationTokenSource cts = new();
+
+            Task runTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await worker.RunAsync(cts.Token);
+                }
+                catch (Exception exception)
+                {
+                    accountLogger.Error(exception, "Worker crashed");
+                }
+            });
+
+            _workers[username] = new ManagedWorker(worker, cts, runTask);
+            _logger.Information("Started worker for {Account}", account.Username);
+            return true;
+        }
+    }
+
+    public async Task<bool> StopAsync(string username)
+    {
+        ManagedWorker? managed;
+
+        lock (_gate)
+        {
+            _workers.TryGetValue(username, out managed);
+        }
+
+        if (managed is null || managed.RunTask.IsCompleted)
+        {
+            return false;
+        }
+
+        managed.Cts.Cancel();
+        await Task.WhenAny(managed.RunTask, Task.Delay(TimeSpan.FromSeconds(10)));
+        _logger.Information("Stopped worker for {Account}", username);
+        return true;
+    }
+
+    public async Task DeleteAsync(string username)
+    {
+        await StopAsync(username);
+
+        lock (_gate)
+        {
+            _workers.Remove(username);
+        }
+
+        string tokenPath = Path.Combine(_options.TokenDirectory, $"{username}.token");
+        new FileTokenStore(tokenPath, _logger.ForContext("Account", username)).Delete();
+    }
+
+    public async Task StartAllAutoStartAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<AccountRecord> accounts = _repository.GetAll();
+        bool first = true;
+
+        foreach (AccountRecord account in accounts.Where(account => account.AutoStart))
+        {
+            if (!first)
+            {
+                await Task.Delay(_options.StartStagger, cancellationToken);
+            }
+
+            first = false;
+            Start(account.Username);
+        }
+    }
+
+    public async Task StopAllAsync()
+    {
+        List<string> usernames;
+
+        lock (_gate)
+        {
+            usernames = _workers.Keys.ToList();
+        }
+
+        await Task.WhenAll(usernames.Select(StopAsync));
+    }
+}

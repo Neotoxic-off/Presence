@@ -1,0 +1,50 @@
+import { type NextRequest } from "next/server";
+
+// Resolved at request time so the container's BACKEND_URL is honored
+// (rewrites in next.config are baked at build time in standalone output).
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:1011";
+
+async function proxy(
+  request: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> },
+): Promise<Response> {
+  const { path } = await params;
+  const target = `${BACKEND_URL}/api/${path.join("/")}${request.nextUrl.search}`;
+
+  const contentType = request.headers.get("content-type");
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+
+  const headers: Record<string, string> = {};
+  if (contentType) {
+    headers["Content-Type"] = contentType;
+  }
+  const adminKey = request.cookies.get("presence_admin_key")?.value;
+  if (adminKey) {
+    headers["X-Admin-Key"] = adminKey;
+  }
+
+  try {
+    const response = await fetch(target, {
+      method: request.method,
+      headers,
+      body: hasBody ? await request.text() : undefined,
+      cache: "no-store",
+    });
+
+    if (response.status === 204 || response.status === 304) {
+      return new Response(null, { status: response.status });
+    }
+
+    return new Response(await response.arrayBuffer(), {
+      status: response.status,
+      headers: {
+        "Content-Type":
+          response.headers.get("content-type") ?? "application/json",
+      },
+    });
+  } catch {
+    return Response.json({ error: "Backend unreachable" }, { status: 502 });
+  }
+}
+
+export { proxy as GET, proxy as POST, proxy as PUT, proxy as DELETE };

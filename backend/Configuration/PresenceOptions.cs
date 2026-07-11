@@ -1,0 +1,23 @@
+namespace Presence.Configuration;
+
+/// <summary>
+/// Immutable runtime configuration (paths and timings), sourced from environment variables.
+/// Accounts themselves live in the account store and are managed through the web UI.
+/// </summary>
+public sealed record PresenceOptions
+{
+    public required string TokenDirectory { get; init; }
+
+    public required string AccountsPath { get; init; }
+
+    public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>Delay between account start-ups, to avoid hammering Steam logon servers.</summary>
+    public TimeSpan StartStagger { get; init; } = TimeSpan.FromSeconds(3);
+
+    public static PresenceOptions FromEnvironment() => new()
+    {
+        TokenDirectory = Environment.GetEnvironmentVariable("TOKEN_DIR") ?? "/data/tokens",
+        AccountsPath = Environment.GetEnvironmentVariable("ACCOUNTS_PATH") ?? "/data/accounts.json",
+    };
+}

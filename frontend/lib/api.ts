@@ -1,0 +1,114 @@
+export type AccountStatus =
+  | "Stopped"
+  | "Connecting"
+  | "Authenticating"
+  | "InGame"
+  | "Error";
+
+export interface Account {
+  username: string;
+  appId: number;
+  hasPassword: boolean;
+  autoStart: boolean;
+  status: AccountStatus;
+  lastError: string | null;
+}
+
+export interface AccountInput {
+  username?: string;
+  password?: string;
+  guardCode?: string;
+  appId?: number;
+  autoStart?: boolean;
+}
+
+export interface AppSearchResult {
+  appId: number;
+  name: string;
+}
+
+const BASE = "/api/accounts";
+
+async function ensureOk(response: Response): Promise<Response> {
+  if (response.status === 401 && typeof window !== "undefined") {
+    // Stale or missing key: clear the cookie so the login page is reachable
+    // (middleware redirects cookie-holders away from /login), then go there.
+    await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    window.location.href = "/login";
+    throw new Error("Signed out: invalid admin key");
+  }
+  if (!response.ok) {
+    let message = `${response.status} ${response.statusText}`;
+    try {
+      const body = (await response.json()) as { error?: string };
+      if (body.error) {
+        message = body.error;
+      }
+    } catch {
+      // keep default message
+    }
+    throw new Error(message);
+  }
+  return response;
+}
+
+export async function listAccounts(): Promise<Account[]> {
+  const response = await ensureOk(await fetch(BASE, { cache: "no-store" }));
+  return (await response.json()) as Account[];
+}
+
+export async function searchApps(query: string): Promise<AppSearchResult[]> {
+  const response = await ensureOk(
+    await fetch(`/api/apps/search?query=${encodeURIComponent(query)}`, {
+      cache: "no-store",
+    }),
+  );
+  return (await response.json()) as AppSearchResult[];
+}
+
+export async function createAccount(input: AccountInput): Promise<void> {
+  await ensureOk(
+    await fetch(BASE, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function updateAccount(
+  username: string,
+  input: AccountInput,
+): Promise<void> {
+  await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function deleteAccount(username: string): Promise<void> {
+  await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}`, {
+      method: "DELETE",
+    }),
+  );
+}
+
+export async function startAccount(username: string): Promise<void> {
+  await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}/start`, {
+      method: "POST",
+    }),
+  );
+}
+
+export async function stopAccount(username: string): Promise<void> {
+  await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}/stop`, {
+      method: "POST",
+    }),
+  );
+}

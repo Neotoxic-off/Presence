@@ -1,0 +1,26 @@
+services:
+  backend:
+    build: ./backend
+    container_name: presence-backend
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "1011:1011"
+    volumes:
+      - presence-data:/data
+
+  frontend:
+    build: ./frontend
+    container_name: presence-frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:1011
+    ports:
+      - "1010:1010"
+    depends_on:
+      - backend
+
+volumes:
+  presence-data:

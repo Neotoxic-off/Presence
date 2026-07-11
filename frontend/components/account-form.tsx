@@ -1,0 +1,271 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import {
+  createAccount,
+  searchApps,
+  updateAccount,
+  type Account,
+  type AppSearchResult,
+} from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+const DBD_APP_ID = 381210;
+const SEARCH_DEBOUNCE_MS = 300;
+
+const LABEL_CLASS = "text-[11px] font-medium uppercase tracking-[0.18em]";
+
+interface AccountFormProps {
+  editing: Account | null;
+  onSaved: () => void;
+  onCancelEdit: () => void;
+}
+
+export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [guardCode, setGuardCode] = useState("");
+  const [gameQuery, setGameQuery] = useState("");
+  const [selectedGame, setSelectedGame] = useState<AppSearchResult | null>(null);
+  const [results, setResults] = useState<AppSearchResult[]>([]);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [autoStart, setAutoStart] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const gameFieldRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (editing) {
+      setUsername(editing.username);
+      setPassword("");
+      setGuardCode("");
+      setGameQuery(String(editing.appId));
+      setAutoStart(editing.autoStart);
+    } else {
+      setUsername("");
+      setPassword("");
+      setGuardCode("");
+      setGameQuery("");
+      setAutoStart(true);
+    }
+    setSelectedGame(null);
+    setResults([]);
+    setDropdownOpen(false);
+    setError(null);
+  }, [editing]);
+
+  // Search by name; a raw numeric query is treated as a direct app id.
+  useEffect(() => {
+    const query = gameQuery.trim();
+    if (selectedGame || query.length < 2 || /^\d+$/.test(query)) {
+      setResults([]);
+      setDropdownOpen(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const found = await searchApps(query);
+        setResults(found);
+        setDropdownOpen(found.length > 0);
+      } catch {
+        setResults([]);
+        setDropdownOpen(false);
+      }
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [gameQuery, selectedGame]);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (!gameFieldRef.current?.contains(event.target as Node)) {
+        setDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  function resolveAppId(): number | undefined {
+    if (selectedGame) {
+      return selectedGame.appId;
+    }
+    const query = gameQuery.trim();
+    if (/^\d+$/.test(query)) {
+      return Number(query);
+    }
+    return undefined;
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const appId = resolveAppId();
+    if (!editing && appId === undefined && gameQuery.trim() !== "") {
+      setError("Pick a game from the suggestions or enter a numeric app id.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+
+    const input = {
+      username: username.trim(),
+      password: password || undefined,
+      guardCode: guardCode || undefined,
+      appId: appId ?? (editing ? editing.appId : DBD_APP_ID),
+      autoStart,
+    };
+
+    try {
+      if (editing) {
+        await updateAccount(editing.username, input);
+      } else {
+        await createAccount(input);
+      }
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
+          {editing ? `Edit ${editing.username}` : "Add account"}
+        </CardTitle>
+        <CardDescription>
+          {editing
+            ? "Password and Steam Guard code are only needed if no token is stored yet."
+            : "The password is only used for the first login; a refresh token is stored afterwards."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-2">
+              <Label htmlFor="username" className={LABEL_CLASS}>
+                Username
+              </Label>
+              <Input
+                id="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="steam login"
+                required
+                disabled={editing !== null}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password" className={LABEL_CLASS}>
+                Password
+              </Label>
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={editing?.hasPassword ? "unchanged" : "first login only"}
+              />
+            </div>
+            <div className="relative space-y-2" ref={gameFieldRef}>
+              <Label htmlFor="game" className={LABEL_CLASS}>
+                Game
+              </Label>
+              <Input
+                id="game"
+                value={gameQuery}
+                onChange={(event) => {
+                  setGameQuery(event.target.value);
+                  setSelectedGame(null);
+                }}
+                onFocus={() => setDropdownOpen(results.length > 0)}
+                placeholder="search by name, or app id"
+                autoComplete="off"
+              />
+              {dropdownOpen && (
+                <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-lg">
+                  {results.map((result) => (
+                    <li key={result.appId}>
+                      <button
+                        type="button"
+                        className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-accent"
+                        onClick={() => {
+                          setSelectedGame(result);
+                          setGameQuery(result.name);
+                          setDropdownOpen(false);
+                        }}
+                      >
+                        <span className="truncate">{result.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {result.appId}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {selectedGame
+                  ? `App ID ${selectedGame.appId}`
+                  : editing
+                    ? `Current: ${editing.appId}`
+                    : `Empty = ${DBD_APP_ID} (Dead by Daylight)`}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="guardCode" className={LABEL_CLASS}>
+                Steam Guard code
+              </Label>
+              <Input
+                id="guardCode"
+                value={guardCode}
+                onChange={(event) => setGuardCode(event.target.value)}
+                placeholder="only if asked"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={autoStart}
+                onChange={(event) => setAutoStart(event.target.checked)}
+                className="size-4"
+                style={{ accentColor: "var(--primary)" }}
+              />
+              Auto-start with the app
+            </label>
+            <div className="flex gap-2">
+              {editing && (
+                <Button type="button" variant="outline" onClick={onCancelEdit}>
+                  Cancel
+                </Button>
+              )}
+              <Button type="submit" disabled={saving}>
+                {saving ? "Saving…" : editing ? "Save changes" : "Add account"}
+              </Button>
+            </div>
+          </div>
+
+          {error && <p className="text-sm text-destructive">{error}</p>}
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
