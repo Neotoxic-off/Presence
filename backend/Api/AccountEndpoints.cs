@@ -87,7 +87,6 @@ public static class AccountEndpoints
                 GameName = NullIfEmpty(request.GameName),
                 AutoStart = request.AutoStart ?? true,
                 HumanizeHoursPerDay = Math.Clamp(request.HumanizeHours ?? 0, 0, 20),
-                WeeklySchedule = ValidSchedule(request.WeeklySchedule),
                 SharedSecret = NullIfEmpty(request.SharedSecret),
                 GoalHours = Math.Clamp(request.GoalHours ?? 0, 0, 100000),
             };
@@ -129,9 +128,6 @@ public static class AccountEndpoints
                 HumanizeHoursPerDay = request.HumanizeHours is { } humanize
                     ? Math.Clamp(humanize, 0, 20)
                     : existing.HumanizeHoursPerDay,
-                WeeklySchedule = request.WeeklySchedule is null
-                    ? existing.WeeklySchedule
-                    : ValidSchedule(request.WeeklySchedule),
                 SharedSecret = NullIfEmpty(request.SharedSecret) ?? existing.SharedSecret,
                 GoalHours = request.GoalHours is { } goal
                     ? Math.Clamp(goal, 0, 100000)
@@ -176,18 +172,4 @@ public static class AccountEndpoints
 
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    /// <summary>168 chars of 0/1; all-1 (or invalid) collapses to null = always on.</summary>
-    private static string? ValidSchedule(string? schedule)
-    {
-        if (schedule is null
-            || schedule.Length != 168
-            || schedule.Any(character => character is not '0' and not '1')
-            || !schedule.Contains('0'))
-        {
-            return null;
-        }
-
-        return schedule;
-    }
 }

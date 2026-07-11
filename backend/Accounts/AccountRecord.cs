@@ -28,13 +28,6 @@ public sealed record AccountRecord
     /// </summary>
     public double HumanizeHoursPerDay { get; init; }
 
-    /// <summary>
-    /// Weekly emulation schedule: 168 chars ('1' = emulate, '0' = pause),
-    /// indexed by UTC hour with .NET day order (Sunday = day 0).
-    /// Null = always on.
-    /// </summary>
-    public string? WeeklySchedule { get; init; }
-
     /// <summary>Steam Guard TOTP shared secret (base64, from a maFile). Null = manual codes.</summary>
     public string? SharedSecret { get; init; }
 

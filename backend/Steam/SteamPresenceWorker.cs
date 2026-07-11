@@ -118,7 +118,7 @@ public sealed class SteamPresenceWorker
 
         _client.Connect();
 
-        if (_account.HumanizeHoursPerDay > 0 || _account.WeeklySchedule is not null)
+        if (_account.HumanizeHoursPerDay > 0)
         {
             _ = HumanizeLoopAsync(cancellationToken);
         }
@@ -370,7 +370,6 @@ public sealed class SteamPresenceWorker
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 // Manual pause wins: keep it paused, never auto-resume under it.
                 bool shouldPause = _manualPaused
-                    || IsScheduledOff(now)
                     || (_account.HumanizeHoursPerDay > 0 && IsInHumanBreak(now));
 
                 if (shouldPause && Status == WorkerStatus.InGame)
@@ -413,19 +412,6 @@ public sealed class SteamPresenceWorker
         {
             // stopping
         }
-    }
-
-    private bool IsScheduledOff(DateTimeOffset nowUtc)
-    {
-        string? schedule = _account.WeeklySchedule;
-
-        if (schedule is null || schedule.Length != 168)
-        {
-            return false;
-        }
-
-        int index = (int)nowUtc.UtcDateTime.DayOfWeek * 24 + nowUtc.UtcDateTime.Hour;
-        return schedule[index] == '0';
     }
 
     private bool IsInHumanBreak(DateTimeOffset nowUtc)

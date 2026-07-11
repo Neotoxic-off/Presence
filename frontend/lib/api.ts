@@ -35,7 +35,6 @@ export interface Account {
   hasPassword: boolean;
   autoStart: boolean;
   humanizeHours: number;
-  weeklySchedule: string | null;
   hasSharedSecret: boolean;
   goalHours: number;
   manuallyPaused: boolean;
@@ -56,7 +55,6 @@ export interface AccountInput {
   gameName?: string;
   autoStart?: boolean;
   humanizeHours?: number;
-  weeklySchedule?: string;
   sharedSecret?: string;
   goalHours?: number;
 }

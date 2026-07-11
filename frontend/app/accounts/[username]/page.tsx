@@ -18,7 +18,6 @@ import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
-import { ScheduleGrid } from "@/components/schedule-grid";
 import { TrendChart } from "@/components/trend-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -358,13 +357,6 @@ export default function AccountDashboard() {
                 title="This account — last 14 days"
               />
             </div>
-
-            <ScheduleGrid
-              key={account.username}
-              username={account.username}
-              initial={account.weeklySchedule}
-              onError={setError}
-            />
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <StatTile
