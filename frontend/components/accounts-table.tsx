@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Pause, Pencil, Play, Square, Trash2 } from "lucide-react";
+import { Clock, Gamepad2, Moon, Pause, Pencil, Play, Square, Trash2 } from "lucide-react";
 
 import {
   deleteAccount,
@@ -15,9 +15,12 @@ import {
 import { cn } from "@/lib/utils";
 import { formatHours } from "@/lib/format";
 import { GameCapsule } from "@/components/game-capsule";
+import { PlayerAvatar } from "@/components/player-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pill } from "@/components/ui/pill";
+import { PersonaPill } from "@/components/persona-pill";
 
 const STATUS_VARIANTS: Record<
   AccountStatus,
@@ -148,25 +151,43 @@ export function AccountsTable({
                   />
 
                   <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <span
-                      className={cn(
-                        "size-2 shrink-0 rounded-full",
-                        STATUS_DOTS[account.status],
-                      )}
-                      aria-hidden
-                    />
+                    <div className="relative shrink-0">
+                      <PlayerAvatar
+                        username={account.username}
+                        name={account.personaName}
+                        className="size-9"
+                      />
+                      <span
+                        className={cn(
+                          "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-card",
+                          STATUS_DOTS[account.status],
+                        )}
+                        aria-hidden
+                      />
+                    </div>
                     <div className="min-w-0">
                       <Link
                         href={`/accounts/${encodeURIComponent(account.username)}`}
-                        className="block truncate text-sm font-medium hover:text-primary hover:underline"
+                        className="block truncate text-sm font-bold hover:text-primary hover:underline"
                       >
                         {account.personaName ?? account.username}
                       </Link>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {account.gameName ?? `App ${account.appId}`}
-                        <span className="mx-1.5">·</span>
-                        {formatHours(account.emulatedMinutes)} emulated
-                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <Pill icon={<Gamepad2 />}>
+                          {account.gameName ?? `App ${account.appId}`}
+                        </Pill>
+                        <Pill tone="primary" icon={<Clock />}>
+                          <span className="font-semibold">
+                            {formatHours(account.emulatedMinutes)}
+                          </span>
+                        </Pill>
+                        <PersonaPill state={account.personaState} />
+                        {account.humanizeHours > 0 && (
+                          <Pill tone="muted" icon={<Moon />}>
+                            {account.humanizeHours} h/day
+                          </Pill>
+                        )}
+                      </div>
                     </div>
                   </div>
 

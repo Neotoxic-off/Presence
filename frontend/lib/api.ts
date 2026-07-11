@@ -29,6 +29,7 @@ export interface ConnectionCounters {
 export interface Account {
   username: string;
   personaName: string | null;
+  personaState: string | null;
   appId: number;
   gameName: string | null;
   hasPassword: boolean;

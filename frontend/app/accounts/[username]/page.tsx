@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Pause, Pencil, Play, Square } from "lucide-react";
+import { ArrowLeft, Clock, Gamepad2, Moon, Pause, Pencil, Play, Square } from "lucide-react";
 
 import {
   pauseAccount,
@@ -17,12 +17,15 @@ import {
 import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
 import { GameCapsule } from "@/components/game-capsule";
+import { PlayerAvatar } from "@/components/player-avatar";
 import { ScheduleGrid } from "@/components/schedule-grid";
 import { TrendChart } from "@/components/trend-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
+import { PersonaPill } from "@/components/persona-pill";
 
 const RETRY_DELAY_MS = 5000;
 
@@ -121,7 +124,7 @@ function StatTile({ label, value, hint }: StatTileProps) {
         <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
           {label}
         </p>
-        <p className="text-2xl font-semibold tabular-nums">{value}</p>
+        <p className="text-2xl font-bold tabular-nums">{value}</p>
         {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
     </Card>
@@ -225,14 +228,10 @@ export default function AccountDashboard() {
         ) : (
           <>
             <div className="rise-in flex flex-wrap items-center gap-5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={`/api/players/${encodeURIComponent(account.username)}/avatar`}
-                alt=""
-                className="size-16 shrink-0 rounded-full border border-border/60 object-cover"
-                onError={(event) => {
-                  event.currentTarget.style.display = "none";
-                }}
+              <PlayerAvatar
+                username={account.username}
+                name={account.personaName}
+                className="size-16 shrink-0 border border-border/60 text-lg"
               />
               <GameCapsule
                 key={account.appId}
@@ -240,13 +239,27 @@ export default function AccountDashboard() {
                 className="h-16 w-[170px]"
               />
               <div className="min-w-0 flex-1">
-                <h1 className="truncate text-xl font-semibold tracking-tight">
+                <h1 className="truncate text-xl font-bold tracking-tight">
                   {account.personaName ?? account.username}
                 </h1>
-                <p className="mt-0.5 text-sm text-muted-foreground">
-                  {account.gameName ? `${account.gameName} · ` : ""}App{" "}
-                  {account.appId}
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <Pill icon={<Gamepad2 />}>
+                    {account.gameName ?? `App ${account.appId}`}
+                  </Pill>
+                  <Pill tone="muted">App {account.appId}</Pill>
+                  <PersonaPill state={account.personaState} />
+                  <Pill tone="primary" icon={<Clock />}>
+                    <span className="font-semibold">
+                      {formatHours(account.emulatedMinutes)}
+                    </span>{" "}
+                    emulated
+                  </Pill>
+                  {account.humanizeHours > 0 && (
+                    <Pill tone="muted" icon={<Moon />}>
+                      {account.humanizeHours} h breaks/day
+                    </Pill>
+                  )}
+                </div>
               </div>
               <Badge variant={STATUS_VARIANTS[account.status]}>
                 {STATUS_LABELS[account.status]}

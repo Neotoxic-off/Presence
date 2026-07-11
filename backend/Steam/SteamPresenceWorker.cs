@@ -53,6 +53,9 @@ public sealed class SteamPresenceWorker
     /// <summary>In-game display name (persona), known once logged on.</summary>
     public string? PersonaName { get; private set; }
 
+    /// <summary>Current Steam presence state (Online / Away / Snooze …).</summary>
+    public string? PersonaState { get; private set; }
+
     /// <summary>Hex SHA-1 of the current avatar, known once logged on.</summary>
     public string? AvatarHash { get; private set; }
 
@@ -678,6 +681,8 @@ public sealed class SteamPresenceWorker
             PersonaName = callback.Name;
         }
 
+        PersonaState = callback.State.ToString();
+
         if (callback.AvatarHash is { Length: > 0 } hash && hash.Any(value => value != 0))
         {
             AvatarHash = Convert.ToHexString(hash).ToLowerInvariant();
@@ -766,6 +771,7 @@ public sealed class SteamPresenceWorker
     private async void OnDisconnected(SteamClient.DisconnectedCallback callback)
     {
         CommitSession();
+        PersonaState = null; // stale until the next connection reports it
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterDisconnects);
 
         if (callback.UserInitiated || _stopping)

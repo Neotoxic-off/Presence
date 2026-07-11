@@ -1,5 +1,7 @@
 "use client";
 
+import { CalendarClock, Clock, Gamepad2, Radio } from "lucide-react";
+
 import { type Account } from "@/lib/api";
 import { formatHours } from "@/lib/format";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
@@ -10,13 +12,22 @@ import { TrendChart } from "@/components/trend-chart";
 import { ActivityLog } from "@/components/activity-log";
 import { GameBreakdown } from "@/components/game-breakdown";
 
-function StatTile({ label, children }: { label: string; children: React.ReactNode }) {
+function StatTile({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <Card className="rise-in">
       <CardContent className="space-y-1 p-5">
-        <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-          {label}
-        </p>
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <span className="text-primary/80 [&_svg]:size-3.5">{icon}</span>
+          <p className="text-[11px] font-medium uppercase tracking-[0.2em]">{label}</p>
+        </div>
         {children}
       </CardContent>
     </Card>
@@ -78,27 +89,27 @@ export default function Dashboard() {
 
         {stats && (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <StatTile label="Total emulated">
-              <p className="text-2xl font-semibold tabular-nums">
+            <StatTile label="Total emulated" icon={<Clock />}>
+              <p className="text-2xl font-bold tabular-nums">
                 {formatHours(stats.totalEmulated)}
               </p>
               <p className="text-xs text-muted-foreground">across all accounts</p>
             </StatTile>
-            <StatTile label="Today">
-              <p className="text-2xl font-semibold tabular-nums">
+            <StatTile label="Today" icon={<CalendarClock />}>
+              <p className="text-2xl font-bold tabular-nums">
                 {formatHours(stats.todayEmulated)}
               </p>
               <p className="text-xs text-muted-foreground">emulated since midnight</p>
             </StatTile>
-            <StatTile label="In-game now">
-              <p className="text-2xl font-semibold tabular-nums">
+            <StatTile label="In-game now" icon={<Radio />}>
+              <p className="text-2xl font-bold tabular-nums">
                 {stats.inGame}
                 <span className="text-sm text-muted-foreground"> / {accountCount}</span>
               </p>
               <p className="text-xs text-muted-foreground">accounts live</p>
             </StatTile>
-            <StatTile label="Top game">
-              <p className="truncate text-2xl font-semibold">{stats.topGameName ?? "—"}</p>
+            <StatTile label="Top game" icon={<Gamepad2 />}>
+              <p className="truncate text-2xl font-bold">{stats.topGameName ?? "—"}</p>
               {stats.topGame && (
                 <p className="text-xs text-muted-foreground">
                   {formatHours(stats.topGame[1])} emulated

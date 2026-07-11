@@ -6,6 +6,7 @@ namespace Presence.Api;
 public sealed record AccountDto(
     string Username,
     string? PersonaName,
+    string? PersonaState,
     uint AppId,
     string? GameName,
     bool HasPassword,
@@ -26,6 +27,7 @@ public sealed record AccountDto(
     public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
         snapshot.PersonaName,
+        snapshot.PersonaState,
         account.AppId,
         account.GameName ?? snapshot.ResolvedGameName,
         !string.IsNullOrEmpty(account.Password),
