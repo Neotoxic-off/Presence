@@ -119,7 +119,10 @@ public sealed class SteamPresenceWorker
         if (refreshToken is null)
         {
             LastError = "Authentication failed — check password/Steam Guard code";
-            _notifier.Notify($"⚠️ **{_account.Username}**: authentication failed — check password / Steam Guard");
+            _notifier.Notify(
+                "Authentication failed",
+                $"**{_account.Username}** — check password / Steam Guard",
+                DiscordNotifier.Red);
             _stopping = true;
             _client.Disconnect();
             return;
@@ -138,7 +141,10 @@ public sealed class SteamPresenceWorker
         if (callback.Result != EResult.OK)
         {
             LastError = $"Logon failed: {callback.Result}";
-            _notifier.Notify($"⚠️ **{_account.Username}**: logon failed ({callback.Result})");
+            _notifier.Notify(
+                "Logon failed",
+                $"**{_account.Username}** — {callback.Result}",
+                DiscordNotifier.Red);
             _logger.Error(
                 "Logon failed: {Result} / {ExtendedResult}",
                 callback.Result,
@@ -301,7 +307,9 @@ public sealed class SteamPresenceWorker
                 {
                     _logger.Information("Goal of {Goal}h reached — stopping worker", _account.GoalHours);
                     _notifier.Notify(
-                        $"🎯 **{_account.Username}**: goal of {_account.GoalHours}h reached — emulation stopped");
+                        "🎯 Goal reached",
+                        $"**{_account.Username}** — {_account.GoalHours} h emulated, worker stopped",
+                        DiscordNotifier.Green);
                     _stopping = true;
                     _user.LogOff();
                     _client.Disconnect();
@@ -404,12 +412,18 @@ public sealed class SteamPresenceWorker
 
             if (!wasConflict)
             {
-                _notifier.Notify($"⏸️ **{_account.Username}**: account in use elsewhere — backing off");
+                _notifier.Notify(
+                    "Account in use elsewhere",
+                    $"**{_account.Username}** — backing off, retrying every 5 min",
+                    DiscordNotifier.Pink);
             }
         }
         else if (callback.Result != EResult.OK)
         {
-            _notifier.Notify($"⚠️ **{_account.Username}**: logged off ({callback.Result})");
+            _notifier.Notify(
+                "Logged off",
+                $"**{_account.Username}** — {callback.Result}",
+                DiscordNotifier.Orange);
         }
     }
 
