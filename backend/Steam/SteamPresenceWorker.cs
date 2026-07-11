@@ -37,6 +37,7 @@ public sealed class SteamPresenceWorker
     private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
     private bool _conflictNotified;
     private volatile bool _manualPaused;
+    private volatile bool _playingElsewhere;
 
     public WorkerStatus Status { get; private set; } = WorkerStatus.Stopped;
 
@@ -185,9 +186,9 @@ public sealed class SteamPresenceWorker
 
         LastError = null;
         _sessionConflict = false;
+        _playingElsewhere = false;
         _logger.Information("Logged on");
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterAuths);
-        _announcer.Announce(_client, _friends);
         _lastLogonAt = DateTimeOffset.UtcNow;
         _ = FetchSteamPlaytimeAsync();
         RefreshProfile();
@@ -200,6 +201,31 @@ public sealed class SteamPresenceWorker
             return;
         }
 
+        // Defer announcing so Steam can tell us if the account is already
+        // playing for real — then we yield instead of stealing the session.
+        Status = WorkerStatus.Connecting;
+        _ = AnnounceWhenClearAsync();
+    }
+
+    private async Task AnnounceWhenClearAsync()
+    {
+        DateTimeOffset logon = _lastLogonAt;
+        await Task.Delay(TimeSpan.FromSeconds(4));
+
+        if (_lastLogonAt != logon || _manualPaused || _stopping || _client.SteamID is null)
+        {
+            return;
+        }
+
+        if (_playingElsewhere)
+        {
+            _announcer.ClearPresence(_client, _friends);
+            Status = WorkerStatus.PlayingElsewhere;
+            _events.Add(_account.Username, "info", "Playing for real elsewhere — staying paused");
+            return;
+        }
+
+        _announcer.Announce(_client, _friends);
         Status = WorkerStatus.InGame;
         InGameSince = DateTimeOffset.UtcNow;
 
@@ -609,15 +635,27 @@ public sealed class SteamPresenceWorker
     /// </summary>
     private void OnPlayingSessionState(SteamUser.PlayingSessionStateCallback callback)
     {
-        if (callback.PlayingBlocked && Status == WorkerStatus.InGame)
+        _playingElsewhere = callback.PlayingBlocked;
+
+        if (_manualPaused)
         {
-            _logger.Information("Account is playing for real elsewhere — pausing emulation");
-            _events.Add(_account.Username, "info", "Playing for real elsewhere — emulation paused");
-            CommitSession();
-            _announcer.ClearPresence(_client, _friends);
-            Status = WorkerStatus.PlayingElsewhere;
+            return; // manual pause takes precedence
         }
-        else if (!callback.PlayingBlocked && Status == WorkerStatus.PlayingElsewhere && !_manualPaused)
+
+        if (callback.PlayingBlocked)
+        {
+            // The real client is (or just started) playing this game. Yield so we
+            // never steal the session back and interrupt the actual game.
+            if (Status is WorkerStatus.InGame or WorkerStatus.Connecting)
+            {
+                _logger.Information("Account is playing for real elsewhere — pausing emulation");
+                _events.Add(_account.Username, "info", "Playing for real elsewhere — emulation paused");
+                CommitSession();
+                _announcer.ClearPresence(_client, _friends);
+                Status = WorkerStatus.PlayingElsewhere;
+            }
+        }
+        else if (Status == WorkerStatus.PlayingElsewhere)
         {
             _logger.Information("Real game session ended — resuming emulation");
             _events.Add(_account.Username, "success", "Real game ended — emulation resumed");
