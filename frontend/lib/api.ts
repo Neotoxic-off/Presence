@@ -3,6 +3,7 @@ export type AccountStatus =
   | "Connecting"
   | "Authenticating"
   | "InGame"
+  | "InUseElsewhere"
   | "Error";
 
 export interface Account {

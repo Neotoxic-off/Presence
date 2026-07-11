@@ -21,6 +21,7 @@ const STATUS_VARIANTS: Record<
   InGame: "default",
   Connecting: "warning",
   Authenticating: "warning",
+  InUseElsewhere: "warning",
   Error: "destructive",
   Stopped: "muted",
 };
@@ -29,6 +30,7 @@ const STATUS_LABELS: Record<AccountStatus, string> = {
   InGame: "In-Game",
   Connecting: "Connecting",
   Authenticating: "Authenticating",
+  InUseElsewhere: "In use elsewhere — retrying every 5 min",
   Error: "Error",
   Stopped: "Stopped",
 };
@@ -37,6 +39,7 @@ const STATUS_DOTS: Record<AccountStatus, string> = {
   InGame: "bg-primary pulse-dot",
   Connecting: "bg-warning",
   Authenticating: "bg-warning",
+  InUseElsewhere: "bg-warning",
   Error: "bg-destructive",
   Stopped: "bg-muted-foreground/40",
 };
@@ -64,7 +67,7 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
   }
 
   return (
-    <Card>
+    <Card className="rise-in">
       <CardHeader className="pb-4">
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
           Accounts
@@ -72,9 +75,12 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
       </CardHeader>
       <CardContent className="p-0">
         {accounts.length === 0 ? (
-          <p className="px-6 pb-6 text-sm text-muted-foreground">
-            No accounts yet. Add one above to get started.
-          </p>
+          <div className="flex flex-col items-center gap-2 px-6 pb-10 pt-6 text-center">
+            <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
+            <p className="text-sm text-muted-foreground">
+              No accounts yet. Add one above to get started.
+            </p>
+          </div>
         ) : (
           <ul className="divide-y divide-border/70 border-t border-border/70">
             {accounts.map((account) => {
@@ -86,7 +92,7 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                 <li
                   key={account.username}
                   className={cn(
-                    "relative flex flex-wrap items-center gap-x-6 gap-y-2 px-6 py-4",
+                    "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-4 transition-colors hover:bg-secondary/30",
                     inGame && "bg-primary/[0.04]",
                   )}
                 >
@@ -96,6 +102,17 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                       aria-hidden
                     />
                   )}
+
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`https://cdn.akamai.steamstatic.com/steam/apps/${account.appId}/capsule_231x87.jpg`}
+                    alt=""
+                    loading="lazy"
+                    className="h-11 w-[116px] shrink-0 rounded-sm border border-border/60 object-cover"
+                    onError={(event) => {
+                      event.currentTarget.style.display = "none";
+                    }}
+                  />
 
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <span

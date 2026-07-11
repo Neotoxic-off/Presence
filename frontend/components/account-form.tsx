@@ -143,7 +143,7 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
   }
 
   return (
-    <Card>
+    <Card className="rise-in">
       <CardHeader>
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
           {editing ? `Edit ${editing.username}` : "Add account"}
@@ -198,19 +198,29 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
                 autoComplete="off"
               />
               {dropdownOpen && (
-                <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-lg">
+                <ul className="absolute left-0 top-full z-20 mt-1 max-h-64 w-full min-w-[20rem] max-w-[90vw] overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-lg">
                   {results.map((result) => (
                     <li key={result.appId}>
                       <button
                         type="button"
-                        className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-accent"
+                        className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
                         onClick={() => {
                           setSelectedGame(result);
                           setGameQuery(result.name);
                           setDropdownOpen(false);
                         }}
                       >
-                        <span className="truncate">{result.name}</span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`https://cdn.akamai.steamstatic.com/steam/apps/${result.appId}/capsule_231x87.jpg`}
+                          alt=""
+                          loading="lazy"
+                          className="h-8 w-[84px] shrink-0 rounded-[3px] border border-border/60 object-cover"
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                          }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{result.name}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">
                           {result.appId}
                         </span>

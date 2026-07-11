@@ -139,9 +139,9 @@ public sealed class SteamPresenceWorker
             is EResult.LoggedInElsewhere
             or EResult.LogonSessionReplaced;
 
-        LastError = _sessionConflict
-            ? "Account in use elsewhere (Steam client open with this account?) — retrying every minute"
-            : $"Logged off: {callback.Result}";
+        // A session conflict is a normal state (the account is simply being
+        // used somewhere else), not an error.
+        LastError = _sessionConflict ? null : $"Logged off: {callback.Result}";
     }
 
     private async void OnDisconnected(SteamClient.DisconnectedCallback callback)
@@ -154,11 +154,11 @@ public sealed class SteamPresenceWorker
 
         // On a session conflict, back off: reconnecting fast just keeps kicking
         // the other session back and forth.
-        TimeSpan delay = _sessionConflict && _reconnectDelay < TimeSpan.FromMinutes(1)
-            ? TimeSpan.FromMinutes(1)
+        TimeSpan delay = _sessionConflict && _reconnectDelay < TimeSpan.FromMinutes(5)
+            ? TimeSpan.FromMinutes(5)
             : _reconnectDelay;
 
-        Status = _sessionConflict ? WorkerStatus.Error : WorkerStatus.Connecting;
+        Status = _sessionConflict ? WorkerStatus.InUseElsewhere : WorkerStatus.Connecting;
         _logger.Warning("Disconnected, reconnecting in {Delay}", delay);
         await Task.Delay(delay);
         _client.Connect();
