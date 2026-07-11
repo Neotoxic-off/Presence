@@ -14,6 +14,8 @@ public sealed record PresenceOptions
 
     public required string StatsPath { get; init; }
 
+    public string? DiscordWebhookUrl { get; init; }
+
     public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>Delay between account start-ups, to avoid hammering Steam logon servers.</summary>
@@ -25,5 +27,6 @@ public sealed record PresenceOptions
         AccountsPath = Environment.GetEnvironmentVariable("ACCOUNTS_PATH") ?? "/data/accounts.json",
         ImagesDirectory = Environment.GetEnvironmentVariable("IMAGES_DIR") ?? "/data/images",
         StatsPath = Environment.GetEnvironmentVariable("STATS_PATH") ?? "/data/stats.json",
+        DiscordWebhookUrl = Environment.GetEnvironmentVariable("DISCORD_WEBHOOK_URL"),
     };
 }

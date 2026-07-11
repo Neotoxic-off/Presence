@@ -8,6 +8,7 @@ import { ArrowLeft, Play, Square } from "lucide-react";
 import {
   startAccount,
   stopAccount,
+  updateAccount,
   type Account,
   type AccountStatus,
 } from "@/lib/api";
@@ -17,6 +18,7 @@ import { ScheduleGrid } from "@/components/schedule-grid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 const RETRY_DELAY_MS = 5000;
 
@@ -28,6 +30,7 @@ const STATUS_VARIANTS: Record<
   Connecting: "warning",
   Authenticating: "warning",
   Paused: "muted",
+  PlayingElsewhere: "default",
   InUseElsewhere: "default",
   Error: "destructive",
   Stopped: "muted",
@@ -38,10 +41,68 @@ const STATUS_LABELS: Record<AccountStatus, string> = {
   Connecting: "Connecting",
   Authenticating: "Authenticating",
   Paused: "Paused (human break)",
-  InUseElsewhere: "In use elsewhere — retrying every 5 min",
+  PlayingElsewhere: "Playing elsewhere",
+  InUseElsewhere: "In use",
   Error: "Error",
   Stopped: "Stopped",
 };
+
+function HumanizeControl({
+  username,
+  initial,
+  onError,
+}: {
+  username: string;
+  initial: number;
+  onError: (message: string) => void;
+}) {
+  const [value, setValue] = useState(String(initial));
+  const [saving, setSaving] = useState(false);
+  const dirty = (Number(value) || 0) !== initial;
+
+  async function save() {
+    setSaving(true);
+    try {
+      await updateAccount(username, {
+        humanizeHours: Math.min(Math.max(Number(value) || 0, 0), 20),
+      });
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="rise-in">
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+      <div>
+        <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+          Human breaks
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Sleep window + random daytime breaks, per account. 0 = always on.
+        </p>
+      </div>
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Input
+          type="number"
+          min={0}
+          max={20}
+          step={0.5}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className="h-8 w-20"
+        />
+        h / day
+        <Button size="sm" onClick={() => void save()} disabled={!dirty || saving}>
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 function DailyChart({ daily }: { daily: { date: string; minutes: number }[] }) {
   const max = Math.max(...daily.map((day) => day.minutes), 1);
@@ -206,9 +267,8 @@ export default function AccountDashboard() {
                   {account.personaName ?? account.username}
                 </h1>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  {account.gameName ?? `App ${account.appId}`}
-                  <span className="mx-1.5">·</span>
-                  {account.autoStart ? "Auto-start" : "Manual"}
+                  {account.gameName ? `${account.gameName} · ` : ""}App{" "}
+                  {account.appId}
                 </p>
               </div>
               <Badge variant={STATUS_VARIANTS[account.status]}>
@@ -240,7 +300,11 @@ export default function AccountDashboard() {
               <StatTile
                 label="Emulated by Presence"
                 value={formatHours(account.emulatedMinutes)}
-                hint="Time announced in-game by this app"
+                hint={
+                  account.goalHours > 0
+                    ? `${Math.min(100, (account.emulatedMinutes / (account.goalHours * 60)) * 100).toFixed(0)} % of the ${account.goalHours} h goal`
+                    : "Time announced in-game by this app"
+                }
               />
               <StatTile
                 label="Total on Steam"
@@ -259,6 +323,13 @@ export default function AccountDashboard() {
                 hint="Part of the Steam total added by Presence"
               />
             </div>
+
+            <HumanizeControl
+              key={`${account.username}-${account.humanizeHours}`}
+              username={account.username}
+              initial={account.humanizeHours}
+              onError={setError}
+            />
 
             <DailyChart daily={account.daily} />
 

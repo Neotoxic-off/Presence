@@ -34,4 +34,10 @@ public sealed record AccountRecord
     /// Null = always on.
     /// </summary>
     public string? WeeklySchedule { get; init; }
+
+    /// <summary>Steam Guard TOTP shared secret (base64, from a maFile). Null = manual codes.</summary>
+    public string? SharedSecret { get; init; }
+
+    /// <summary>Target emulated hours on the current app; the worker stops when reached. 0 = no goal.</summary>
+    public double GoalHours { get; init; }
 }

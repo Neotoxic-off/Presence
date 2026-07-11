@@ -88,6 +88,8 @@ public static class AccountEndpoints
                 AutoStart = request.AutoStart ?? true,
                 HumanizeHoursPerDay = Math.Clamp(request.HumanizeHours ?? 0, 0, 20),
                 WeeklySchedule = ValidSchedule(request.WeeklySchedule),
+                SharedSecret = NullIfEmpty(request.SharedSecret),
+                GoalHours = Math.Clamp(request.GoalHours ?? 0, 0, 100000),
             };
 
             repository.Upsert(account);
@@ -130,6 +132,10 @@ public static class AccountEndpoints
                 WeeklySchedule = request.WeeklySchedule is null
                     ? existing.WeeklySchedule
                     : ValidSchedule(request.WeeklySchedule),
+                SharedSecret = NullIfEmpty(request.SharedSecret) ?? existing.SharedSecret,
+                GoalHours = request.GoalHours is { } goal
+                    ? Math.Clamp(goal, 0, 100000)
+                    : existing.GoalHours,
             };
 
             repository.Upsert(updated);

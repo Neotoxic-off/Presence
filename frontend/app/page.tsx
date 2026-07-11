@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 
 import { type Account } from "@/lib/api";
+import { formatHours } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { AccountForm } from "@/components/account-form";
 import { AccountsTable } from "@/components/accounts-table";
 
@@ -50,6 +52,32 @@ export default function Home() {
   const inGame =
     accounts?.filter((account) => account.status === "InGame").length ?? 0;
 
+  const totalEmulated =
+    accounts?.reduce((sum, account) => sum + account.emulatedMinutes, 0) ?? 0;
+
+  const gameTotals = new Map<number, number>();
+  accounts?.forEach((account) =>
+    account.emulatedByGame.forEach((game) =>
+      gameTotals.set(game.appId, (gameTotals.get(game.appId) ?? 0) + game.minutes),
+    ),
+  );
+  const topGame = [...gameTotals.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topGameName = topGame
+    ? (accounts?.find((account) => account.appId === topGame[0])?.gameName ??
+      `App ${topGame[0]}`)
+    : null;
+
+  const globalDaily = new Map<string, number>();
+  accounts?.forEach((account) =>
+    account.daily.forEach((day) =>
+      globalDaily.set(day.date, (globalDaily.get(day.date) ?? 0) + day.minutes),
+    ),
+  );
+  const dailyEntries = [...globalDaily.entries()].sort((a, b) =>
+    a[0].localeCompare(b[0]),
+  );
+  const dailyMax = Math.max(...dailyEntries.map(([, minutes]) => minutes), 1);
+
   return (
     <div className="min-h-dvh">
       <header className="sticky top-0 z-10 border-b border-border/70 bg-background/85 backdrop-blur">
@@ -90,6 +118,69 @@ export default function Home() {
           <p className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
             {error}
           </p>
+        )}
+
+        {accounts !== null && accounts.length > 0 && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Card className="rise-in">
+              <CardContent className="space-y-1 p-5">
+                <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                  Total emulated
+                </p>
+                <p className="text-2xl font-semibold tabular-nums">
+                  {formatHours(totalEmulated)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="rise-in">
+              <CardContent className="space-y-1 p-5">
+                <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                  In-game now
+                </p>
+                <p className="text-2xl font-semibold tabular-nums">
+                  {inGame}
+                  <span className="text-sm text-muted-foreground"> / {accountCount}</span>
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="rise-in">
+              <CardContent className="space-y-1 p-5">
+                <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                  Top game
+                </p>
+                <p className="truncate text-2xl font-semibold">
+                  {topGameName ?? "—"}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="rise-in sm:col-span-3">
+              <CardContent className="p-5">
+                <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                  All accounts — last 14 days
+                </p>
+                <div className="mt-3 flex h-16 items-end gap-1.5">
+                  {dailyEntries.map(([date, minutes]) => (
+                    <div key={date} className="flex h-full flex-1 items-end">
+                      <div
+                        title={`${date} — ${formatHours(minutes)}`}
+                        className={
+                          minutes > 0
+                            ? "w-full rounded-t-[3px] bg-primary/70 transition-colors hover:bg-primary"
+                            : "w-full rounded-t-[3px] bg-secondary/80"
+                        }
+                        style={{
+                          height:
+                            minutes > 0
+                              ? `${Math.max(8, (minutes / dailyMax) * 100)}%`
+                              : "3px",
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         )}
 
         <AccountForm

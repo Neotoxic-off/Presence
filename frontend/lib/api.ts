@@ -4,6 +4,7 @@ export type AccountStatus =
   | "Authenticating"
   | "InGame"
   | "Paused"
+  | "PlayingElsewhere"
   | "InUseElsewhere"
   | "Error";
 
@@ -33,6 +34,8 @@ export interface Account {
   autoStart: boolean;
   humanizeHours: number;
   weeklySchedule: string | null;
+  hasSharedSecret: boolean;
+  goalHours: number;
   status: AccountStatus;
   lastError: string | null;
   emulatedMinutes: number;
@@ -51,6 +54,8 @@ export interface AccountInput {
   autoStart?: boolean;
   humanizeHours?: number;
   weeklySchedule?: string;
+  sharedSecret?: string;
+  goalHours?: number;
 }
 
 export interface AppSearchResult {

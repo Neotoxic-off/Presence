@@ -1,5 +1,6 @@
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Notifications;
 using Presence.Stats;
 using Serilog;
 using SteamKit2;
@@ -26,6 +27,7 @@ public sealed class SteamPresenceWorker
     private readonly SteamFriends _friends;
 
     private readonly PlaytimeStatsStore _statsStore;
+    private readonly DiscordNotifier _notifier;
     private bool _running = true;
     private bool _stopping;
     private bool _sessionConflict;
@@ -50,9 +52,11 @@ public sealed class SteamPresenceWorker
         ITokenStore tokenStore,
         IGamePresenceAnnouncer announcer,
         PlaytimeStatsStore statsStore,
+        DiscordNotifier notifier,
         ILogger logger)
     {
         _statsStore = statsStore;
+        _notifier = notifier;
         _account = account;
         _reconnectDelay = reconnectDelay;
         _tokenProvider = tokenProvider;
@@ -70,6 +74,7 @@ public sealed class SteamPresenceWorker
         _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
         _callbacks.Subscribe<SteamUser.LoggedOffCallback>(OnLoggedOff);
         _callbacks.Subscribe<SteamUser.AccountInfoCallback>(OnAccountInfo);
+        _callbacks.Subscribe<SteamUser.PlayingSessionStateCallback>(OnPlayingSessionState);
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -114,6 +119,7 @@ public sealed class SteamPresenceWorker
         if (refreshToken is null)
         {
             LastError = "Authentication failed — check password/Steam Guard code";
+            _notifier.Notify($"⚠️ **{_account.Username}**: authentication failed — check password / Steam Guard");
             _stopping = true;
             _client.Disconnect();
             return;
@@ -132,6 +138,7 @@ public sealed class SteamPresenceWorker
         if (callback.Result != EResult.OK)
         {
             LastError = $"Logon failed: {callback.Result}";
+            _notifier.Notify($"⚠️ **{_account.Username}**: logon failed ({callback.Result})");
             _logger.Error(
                 "Logon failed: {Result} / {ExtendedResult}",
                 callback.Result,
@@ -287,6 +294,19 @@ public sealed class SteamPresenceWorker
                         _account.AppId,
                         (long)(now - start).TotalSeconds);
                 }
+
+                if (_account.GoalHours > 0
+                    && _statsStore.GetSeconds(_account.Username, _account.AppId)
+                        >= (long)(_account.GoalHours * 3600))
+                {
+                    _logger.Information("Goal of {Goal}h reached — stopping worker", _account.GoalHours);
+                    _notifier.Notify(
+                        $"🎯 **{_account.Username}**: goal of {_account.GoalHours}h reached — emulation stopped");
+                    _stopping = true;
+                    _user.LogOff();
+                    _client.Disconnect();
+                    return;
+                }
             }
         }
         catch (OperationCanceledException)
@@ -342,9 +362,33 @@ public sealed class SteamPresenceWorker
         PersonaName = callback.PersonaName;
     }
 
+    /// <summary>
+    /// Auto-pause while the real Steam client is playing on this account,
+    /// and resume once it stops — no more session tug-of-war.
+    /// </summary>
+    private void OnPlayingSessionState(SteamUser.PlayingSessionStateCallback callback)
+    {
+        if (callback.PlayingBlocked && Status == WorkerStatus.InGame)
+        {
+            _logger.Information("Account is playing for real elsewhere — pausing emulation");
+            CommitSession();
+            _announcer.ClearPresence(_client, _friends);
+            Status = WorkerStatus.PlayingElsewhere;
+        }
+        else if (!callback.PlayingBlocked && Status == WorkerStatus.PlayingElsewhere)
+        {
+            _logger.Information("Real game session ended — resuming emulation");
+            _announcer.Announce(_client, _friends);
+            Status = WorkerStatus.InGame;
+            InGameSince = DateTimeOffset.UtcNow;
+        }
+    }
+
     private void OnLoggedOff(SteamUser.LoggedOffCallback callback)
     {
         _logger.Warning("Logged off: {Result}", callback.Result);
+
+        bool wasConflict = _sessionConflict;
 
         _sessionConflict = callback.Result
             is EResult.LoggedInElsewhere
@@ -357,6 +401,15 @@ public sealed class SteamPresenceWorker
         if (_sessionConflict)
         {
             _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterSessionConflicts);
+
+            if (!wasConflict)
+            {
+                _notifier.Notify($"⏸️ **{_account.Username}**: account in use elsewhere — backing off");
+            }
+        }
+        else if (callback.Result != EResult.OK)
+        {
+            _notifier.Notify($"⚠️ **{_account.Username}**: logged off ({callback.Result})");
         }
     }
 

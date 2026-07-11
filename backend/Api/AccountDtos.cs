@@ -12,6 +12,8 @@ public sealed record AccountDto(
     bool AutoStart,
     double HumanizeHours,
     string? WeeklySchedule,
+    bool HasSharedSecret,
+    double GoalHours,
     string Status,
     string? LastError,
     long EmulatedMinutes,
@@ -29,6 +31,8 @@ public sealed record AccountDto(
         account.AutoStart,
         account.HumanizeHoursPerDay,
         account.WeeklySchedule,
+        !string.IsNullOrEmpty(account.SharedSecret),
+        account.GoalHours,
         snapshot.Status.ToString(),
         snapshot.LastError,
         snapshot.EmulatedMinutes,
@@ -46,7 +50,9 @@ public sealed record CreateAccountRequest(
     string? GameName,
     bool? AutoStart,
     double? HumanizeHours,
-    string? WeeklySchedule);
+    string? WeeklySchedule,
+    string? SharedSecret,
+    double? GoalHours);
 
 public sealed record UpdateAccountRequest(
     string? Password,
@@ -55,4 +61,6 @@ public sealed record UpdateAccountRequest(
     string? GameName,
     bool? AutoStart,
     double? HumanizeHours,
-    string? WeeklySchedule);
+    string? WeeklySchedule,
+    string? SharedSecret,
+    double? GoalHours);

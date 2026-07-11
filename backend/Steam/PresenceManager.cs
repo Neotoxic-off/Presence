@@ -1,6 +1,7 @@
 using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Configuration;
+using Presence.Notifications;
 using Presence.Stats;
 using Serilog;
 using SteamKit2.Authentication;
@@ -48,7 +49,10 @@ public sealed class PresenceManager
         _repository = repository;
         _logger = logger;
         _stats = new PlaytimeStatsStore(options.StatsPath, logger);
+        _notifier = new DiscordNotifier(options.DiscordWebhookUrl, logger);
     }
+
+    private readonly DiscordNotifier _notifier;
 
     public AccountSnapshot GetSnapshot(AccountRecord account)
     {
@@ -136,13 +140,14 @@ public sealed class PresenceManager
 
             string tokenPath = Path.Combine(_options.TokenDirectory, $"{account.Username}.token");
             ITokenStore tokenStore = new FileTokenStore(tokenPath, accountLogger);
-            IAuthenticator guardAuthenticator = new SteamGuardAuthenticator(account.GuardCode, accountLogger);
+            IAuthenticator guardAuthenticator = new SteamGuardAuthenticator(
+                account.SharedSecret, account.GuardCode, accountLogger);
             IRefreshTokenProvider tokenProvider = new RefreshTokenProvider(
                 account, tokenStore, guardAuthenticator, accountLogger);
             IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(account.AppId, accountLogger);
 
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, accountLogger);
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, accountLogger);
 
             CancellationTokenSource cts = new();
 
