@@ -9,6 +9,7 @@ import {
   type Account,
   type AppSearchResult,
 } from "@/lib/api";
+import { GameCapsule } from "@/components/game-capsule";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -210,16 +211,7 @@ export function AccountForm({ editing, onSaved, onCancelEdit }: AccountFormProps
                           setDropdownOpen(false);
                         }}
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={`https://cdn.akamai.steamstatic.com/steam/apps/${result.appId}/capsule_231x87.jpg`}
-                          alt=""
-                          loading="lazy"
-                          className="h-8 w-[84px] shrink-0 rounded-[3px] border border-border/60 object-cover"
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
+                        <GameCapsule appId={result.appId} className="h-8 w-[84px]" />
                         <span className="min-w-0 flex-1 truncate">{result.name}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">
                           {result.appId}

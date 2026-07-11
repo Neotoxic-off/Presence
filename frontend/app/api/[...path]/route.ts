@@ -35,13 +35,19 @@ async function proxy(
       return new Response(null, { status: response.status });
     }
 
+    const responseHeaders: Record<string, string> = {
+      "Content-Type":
+        response.headers.get("content-type") ?? "application/json",
+    };
+    const cacheControl = response.headers.get("cache-control");
+    if (cacheControl) {
+      responseHeaders["Cache-Control"] = cacheControl;
+    }
+
     // Stream the body through (required for the SSE status stream).
     return new Response(response.body, {
       status: response.status,
-      headers: {
-        "Content-Type":
-          response.headers.get("content-type") ?? "application/json",
-      },
+      headers: responseHeaders,
     });
   } catch {
     return Response.json({ error: "Backend unreachable" }, { status: 502 });

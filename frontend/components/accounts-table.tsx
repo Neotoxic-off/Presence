@@ -92,10 +92,27 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                 <li
                   key={account.username}
                   className={cn(
-                    "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-4 transition-colors hover:bg-secondary/30",
+                    "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-2 overflow-hidden px-6 py-5 transition-colors hover:bg-secondary/30",
                     inGame && "bg-primary/[0.04]",
                   )}
                 >
+                  {/* Game banner fading left -> right behind the row content. */}
+                  <div aria-hidden className="pointer-events-none absolute inset-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/api/apps/${account.appId}/image`}
+                      alt=""
+                      loading="lazy"
+                      className={cn(
+                        "h-full w-full object-cover object-[center_30%] [mask-image:linear-gradient(to_right,rgba(0,0,0,0.9),rgba(0,0,0,0.35)_45%,transparent_75%)]",
+                        inGame ? "opacity-40" : "opacity-20 grayscale",
+                      )}
+                      onError={(event) => {
+                        event.currentTarget.style.display = "none";
+                      }}
+                    />
+                  </div>
+
                   {inGame && (
                     <span
                       className="absolute inset-y-0 left-0 w-0.5 bg-primary"
@@ -103,18 +120,7 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                     />
                   )}
 
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`https://cdn.akamai.steamstatic.com/steam/apps/${account.appId}/capsule_231x87.jpg`}
-                    alt=""
-                    loading="lazy"
-                    className="h-11 w-[116px] shrink-0 rounded-sm border border-border/60 object-cover"
-                    onError={(event) => {
-                      event.currentTarget.style.display = "none";
-                    }}
-                  />
-
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="relative flex min-w-0 flex-1 items-center gap-3">
                     <span
                       className={cn(
                         "size-2 shrink-0 rounded-full",
@@ -134,11 +140,14 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                     </div>
                   </div>
 
-                  <Badge variant={STATUS_VARIANTS[account.status]}>
+                  <Badge
+                    variant={STATUS_VARIANTS[account.status]}
+                    className="relative"
+                  >
                     {STATUS_LABELS[account.status]}
                   </Badge>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="relative flex items-center gap-1.5">
                     {running ? (
                       <Button
                         size="icon"
@@ -181,7 +190,7 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                   </div>
 
                   {account.lastError && (
-                    <p className="w-full pl-5 text-xs text-destructive">
+                    <p className="relative w-full pl-5 text-xs text-destructive">
                       {account.lastError}
                     </p>
                   )}

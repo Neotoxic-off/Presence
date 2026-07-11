@@ -43,6 +43,7 @@ internal static class Program
             app.UseAdminKeyAuth();
             app.MapAccountEndpoints();
             app.MapAppSearchEndpoints();
+            app.MapAppImageEndpoints();
             app.MapAuthEndpoints();
 
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
