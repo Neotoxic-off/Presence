@@ -30,7 +30,7 @@ public static class AccountEndpoints
                 while (!context.RequestAborted.IsCancellationRequested)
                 {
                     List<AccountDto> accounts = repository.GetAll()
-                        .Select(account => AccountDto.From(account, manager.GetSnapshot(account.Username)))
+                        .Select(account => AccountDto.From(account, manager.GetSnapshot(account)))
                         .ToList();
 
                     string json = JsonSerializer.Serialize(accounts, StreamJsonOptions);
@@ -59,7 +59,7 @@ public static class AccountEndpoints
         group.MapGet("/", (IAccountRepository repository, PresenceManager manager) =>
         {
             IEnumerable<AccountDto> accounts = repository.GetAll()
-                .Select(account => AccountDto.From(account, manager.GetSnapshot(account.Username)));
+                .Select(account => AccountDto.From(account, manager.GetSnapshot(account)));
 
             return Results.Ok(accounts);
         });
@@ -86,13 +86,15 @@ public static class AccountEndpoints
                 AppId = request.AppId is > 0 ? request.AppId.Value : AccountRecord.DefaultAppId,
                 GameName = NullIfEmpty(request.GameName),
                 AutoStart = request.AutoStart ?? true,
+                HumanizeHoursPerDay = Math.Clamp(request.HumanizeHours ?? 0, 0, 20),
+                WeeklySchedule = ValidSchedule(request.WeeklySchedule),
             };
 
             repository.Upsert(account);
 
             return Results.Created(
                 $"/api/accounts/{Uri.EscapeDataString(username)}",
-                AccountDto.From(account, manager.GetSnapshot(username)));
+                AccountDto.From(account, manager.GetSnapshot(account)));
         });
 
         group.MapPut("/{username}", (
@@ -122,11 +124,17 @@ public static class AccountEndpoints
                 AppId = newAppId,
                 GameName = newGameName,
                 AutoStart = request.AutoStart ?? existing.AutoStart,
+                HumanizeHoursPerDay = request.HumanizeHours is { } humanize
+                    ? Math.Clamp(humanize, 0, 20)
+                    : existing.HumanizeHoursPerDay,
+                WeeklySchedule = request.WeeklySchedule is null
+                    ? existing.WeeklySchedule
+                    : ValidSchedule(request.WeeklySchedule),
             };
 
             repository.Upsert(updated);
 
-            return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(username)));
+            return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(updated)));
         });
 
         group.MapDelete("/{username}", async (
@@ -153,4 +161,18 @@ public static class AccountEndpoints
 
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>168 chars of 0/1; all-1 (or invalid) collapses to null = always on.</summary>
+    private static string? ValidSchedule(string? schedule)
+    {
+        if (schedule is null
+            || schedule.Length != 168
+            || schedule.Any(character => character is not '0' and not '1')
+            || !schedule.Contains('0'))
+        {
+            return null;
+        }
+
+        return schedule;
+    }
 }

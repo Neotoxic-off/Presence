@@ -3,19 +3,43 @@ export type AccountStatus =
   | "Connecting"
   | "Authenticating"
   | "InGame"
+  | "Paused"
   | "InUseElsewhere"
   | "Error";
 
+export interface GamePlaytime {
+  appId: number;
+  minutes: number;
+}
+
+export interface DailyPlaytime {
+  date: string;
+  minutes: number;
+}
+
+export interface ConnectionCounters {
+  connects: number;
+  auths: number;
+  disconnects: number;
+  sessionConflicts: number;
+}
+
 export interface Account {
   username: string;
+  personaName: string | null;
   appId: number;
   gameName: string | null;
   hasPassword: boolean;
   autoStart: boolean;
+  humanizeHours: number;
+  weeklySchedule: string | null;
   status: AccountStatus;
   lastError: string | null;
   emulatedMinutes: number;
   steamPlaytimeMinutes: number | null;
+  emulatedByGame: GamePlaytime[];
+  daily: DailyPlaytime[];
+  counters: ConnectionCounters;
 }
 
 export interface AccountInput {
@@ -25,6 +49,8 @@ export interface AccountInput {
   appId?: number;
   gameName?: string;
   autoStart?: boolean;
+  humanizeHours?: number;
+  weeklySchedule?: string;
 }
 
 export interface AppSearchResult {

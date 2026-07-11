@@ -8,4 +8,7 @@ namespace Presence.Steam;
 public interface IGamePresenceAnnouncer
 {
     void Announce(SteamClient client, SteamFriends friends);
+
+    /// <summary>Clears the in-game presence without disconnecting.</summary>
+    void ClearPresence(SteamClient client, SteamFriends friends);
 }

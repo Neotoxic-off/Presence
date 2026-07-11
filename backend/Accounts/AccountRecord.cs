@@ -21,4 +21,17 @@ public sealed record AccountRecord
     public string? GameName { get; init; }
 
     public bool AutoStart { get; init; } = true;
+
+    /// <summary>
+    /// Hours of "human" downtime per day (sleep window + random breaks).
+    /// 0 disables humanization: the presence runs 24/7.
+    /// </summary>
+    public double HumanizeHoursPerDay { get; init; }
+
+    /// <summary>
+    /// Weekly emulation schedule: 168 chars ('1' = emulate, '0' = pause),
+    /// indexed by UTC hour with .NET day order (Sunday = day 0).
+    /// Null = always on.
+    /// </summary>
+    public string? WeeklySchedule { get; init; }
 }

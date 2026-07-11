@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { formatHours } from "@/lib/format";
 import { GameCapsule } from "@/components/game-capsule";
+import { ScheduleGrid } from "@/components/schedule-grid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,6 +27,7 @@ const STATUS_VARIANTS: Record<
   InGame: "default",
   Connecting: "warning",
   Authenticating: "warning",
+  Paused: "muted",
   InUseElsewhere: "warning",
   Error: "destructive",
   Stopped: "muted",
@@ -35,10 +37,49 @@ const STATUS_LABELS: Record<AccountStatus, string> = {
   InGame: "In-Game",
   Connecting: "Connecting",
   Authenticating: "Authenticating",
+  Paused: "Paused (human break)",
   InUseElsewhere: "In use elsewhere — retrying every 5 min",
   Error: "Error",
   Stopped: "Stopped",
 };
+
+function DailyChart({ daily }: { daily: { date: string; minutes: number }[] }) {
+  const max = Math.max(...daily.map((day) => day.minutes), 1);
+
+  return (
+    <Card className="rise-in">
+      <CardContent className="p-5">
+        <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+          Emulated time — last 14 days
+        </p>
+        <div className="mt-4 flex h-28 items-end gap-1.5">
+          {daily.map((day) => (
+            <div key={day.date} className="flex h-full flex-1 items-end">
+              <div
+                title={`${day.date} — ${formatHours(day.minutes)}`}
+                className={
+                  day.minutes > 0
+                    ? "w-full rounded-t-[3px] bg-primary/70 transition-colors hover:bg-primary"
+                    : "w-full rounded-t-[3px] bg-secondary/80"
+                }
+                style={{
+                  height:
+                    day.minutes > 0
+                      ? `${Math.max(6, (day.minutes / max) * 100)}%`
+                      : "3px",
+                }}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="mt-2 flex justify-between text-[10px] text-muted-foreground">
+          <span>{daily[0]?.date.slice(5)}</span>
+          <span>{daily[daily.length - 1]?.date.slice(5)}</span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 interface StatTileProps {
   label: string;
@@ -162,7 +203,7 @@ export default function AccountDashboard() {
               />
               <div className="min-w-0 flex-1">
                 <h1 className="truncate text-xl font-semibold tracking-tight">
-                  {account.username}
+                  {account.personaName ?? account.username}
                 </h1>
                 <p className="mt-0.5 text-sm text-muted-foreground">
                   {account.gameName ?? `App ${account.appId}`}
@@ -218,6 +259,72 @@ export default function AccountDashboard() {
                 hint="Part of the Steam total added by Presence"
               />
             </div>
+
+            <DailyChart daily={account.daily} />
+
+            <ScheduleGrid
+              key={account.username}
+              username={account.username}
+              initial={account.weeklySchedule}
+              onError={setError}
+            />
+
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <StatTile
+                label="Connections"
+                value={String(account.counters.connects)}
+              />
+              <StatTile label="Logins" value={String(account.counters.auths)} />
+              <StatTile
+                label="Disconnects"
+                value={String(account.counters.disconnects)}
+              />
+              <StatTile
+                label="Session conflicts"
+                value={String(account.counters.sessionConflicts)}
+              />
+            </div>
+
+            {account.emulatedByGame.length > 0 && (
+              <Card className="rise-in">
+                <CardContent className="space-y-3 p-5">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                    Emulated per game
+                  </p>
+                  {account.emulatedByGame.map((game) => {
+                    const maxMinutes = account.emulatedByGame[0].minutes || 1;
+                    return (
+                      <div key={game.appId} className="flex items-center gap-3">
+                        <GameCapsule
+                          appId={game.appId}
+                          className="h-8 w-[84px]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <p className="truncate text-sm">
+                              {game.appId === account.appId
+                                ? (account.gameName ?? `App ${game.appId}`)
+                                : `App ${game.appId}`}
+                            </p>
+                            <p className="text-xs tabular-nums text-muted-foreground">
+                              {formatHours(game.minutes)}
+                            </p>
+                          </div>
+                          <div className="mt-1 h-1 rounded bg-secondary/80">
+                            <div
+                              className="h-1 rounded bg-primary/70"
+                              style={{
+                                width: `${Math.max(2, (game.minutes / maxMinutes) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
           </>
         )}
       </main>

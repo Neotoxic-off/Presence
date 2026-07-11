@@ -92,24 +92,17 @@ export default function Home() {
           </p>
         )}
 
-        <AccountsTable
-          accounts={accounts}
-          onEdit={(account) => {
-            setEditing(account);
-            document
-              .getElementById("account-form")
-              ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }}
-          onError={setError}
+        <AccountForm
+          editing={editing}
+          onSaved={() => setEditing(null)}
+          onCancelEdit={() => setEditing(null)}
         />
 
-        <div id="account-form">
-          <AccountForm
-            editing={editing}
-            onSaved={() => setEditing(null)}
-            onCancelEdit={() => setEditing(null)}
-          />
-        </div>
+        <AccountsTable
+          accounts={accounts}
+          onEdit={setEditing}
+          onError={setError}
+        />
       </main>
     </div>
   );

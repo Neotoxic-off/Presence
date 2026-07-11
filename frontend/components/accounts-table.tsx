@@ -24,6 +24,7 @@ const STATUS_VARIANTS: Record<
   InGame: "default",
   Connecting: "warning",
   Authenticating: "warning",
+  Paused: "muted",
   InUseElsewhere: "warning",
   Error: "destructive",
   Stopped: "muted",
@@ -33,6 +34,7 @@ const STATUS_LABELS: Record<AccountStatus, string> = {
   InGame: "In-Game",
   Connecting: "Connecting",
   Authenticating: "Authenticating",
+  Paused: "Paused (human break)",
   InUseElsewhere: "In use elsewhere — retrying every 5 min",
   Error: "Error",
   Stopped: "Stopped",
@@ -42,6 +44,7 @@ const STATUS_DOTS: Record<AccountStatus, string> = {
   InGame: "bg-primary pulse-dot",
   Connecting: "bg-warning",
   Authenticating: "bg-warning",
+  Paused: "bg-muted-foreground/60",
   InUseElsewhere: "bg-warning",
   Error: "bg-destructive",
   Stopped: "bg-muted-foreground/40",
@@ -145,7 +148,7 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                         href={`/accounts/${encodeURIComponent(account.username)}`}
                         className="block truncate text-sm font-medium hover:text-primary hover:underline"
                       >
-                        {account.username}
+                        {account.personaName ?? account.username}
                       </Link>
                       <p className="truncate text-xs text-muted-foreground">
                         {account.gameName ?? `App ${account.appId}`}

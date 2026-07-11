@@ -6,6 +6,7 @@ public enum WorkerStatus
     Connecting,
     Authenticating,
     InGame,
+    Paused,
     InUseElsewhere,
     Error,
 }

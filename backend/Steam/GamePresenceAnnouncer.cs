@@ -29,4 +29,11 @@ public sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
         client.Send(message);
         _logger.Information("Now shown in-game: {AppId}", _appId);
     }
+
+    public void ClearPresence(SteamClient client, SteamFriends friends)
+    {
+        friends.SetPersonaState(EPersonaState.Snooze);
+        client.Send(new ClientMsgProtobuf<CMsgClientGamesPlayed>(EMsg.ClientGamesPlayed));
+        _logger.Information("Presence paused (humanized break)");
+    }
 }

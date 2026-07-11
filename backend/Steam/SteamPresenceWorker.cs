@@ -40,6 +40,9 @@ public sealed class SteamPresenceWorker
     /// <summary>Steam's own total playtime for the announced app, in minutes.</summary>
     public long? SteamPlaytimeMinutes { get; private set; }
 
+    /// <summary>In-game display name (persona), known once logged on.</summary>
+    public string? PersonaName { get; private set; }
+
     public SteamPresenceWorker(
         AccountRecord account,
         TimeSpan reconnectDelay,
@@ -66,6 +69,7 @@ public sealed class SteamPresenceWorker
         _callbacks.Subscribe<SteamClient.DisconnectedCallback>(OnDisconnected);
         _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
         _callbacks.Subscribe<SteamUser.LoggedOffCallback>(OnLoggedOff);
+        _callbacks.Subscribe<SteamUser.AccountInfoCallback>(OnAccountInfo);
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -83,6 +87,11 @@ public sealed class SteamPresenceWorker
 
         _client.Connect();
 
+        if (_account.HumanizeHoursPerDay > 0 || _account.WeeklySchedule is not null)
+        {
+            _ = HumanizeLoopAsync(cancellationToken);
+        }
+
         while (_running)
         {
             await _callbacks.RunWaitCallbackAsync(CancellationToken.None);
@@ -96,6 +105,7 @@ public sealed class SteamPresenceWorker
     {
         _logger.Information("Connected to Steam");
         Status = WorkerStatus.Authenticating;
+        _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterConnects);
 
         string? refreshToken = await _tokenProvider.GetTokenAsync(_client);
 
@@ -138,11 +148,121 @@ public sealed class SteamPresenceWorker
         LastError = null;
         _sessionConflict = false;
         _logger.Information("Logged on");
+        _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterAuths);
         _announcer.Announce(_client, _friends);
         Status = WorkerStatus.InGame;
         InGameSince = DateTimeOffset.UtcNow;
         _ = FetchSteamPlaytimeAsync();
     }
+
+    public uint AppId => _account.AppId;
+
+    /// <summary>
+    /// Pauses/resumes the presence to mimic human habits: a nightly sleep
+    /// window plus two short daytime breaks, deterministic per account+day.
+    /// </summary>
+    private async Task HumanizeLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && _running)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
+
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                bool shouldPause = IsScheduledOff(now)
+                    || (_account.HumanizeHoursPerDay > 0 && IsInHumanBreak(now));
+
+                if (shouldPause && Status == WorkerStatus.InGame)
+                {
+                    _logger.Information("Humanized break starting");
+                    CommitSession();
+                    _announcer.ClearPresence(_client, _friends);
+                    Status = WorkerStatus.Paused;
+                }
+                else if (!shouldPause && Status == WorkerStatus.Paused)
+                {
+                    _logger.Information("Humanized break over, announcing again");
+                    _announcer.Announce(_client, _friends);
+                    Status = WorkerStatus.InGame;
+                    InGameSince = DateTimeOffset.UtcNow;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopping
+        }
+    }
+
+    private bool IsScheduledOff(DateTimeOffset nowUtc)
+    {
+        string? schedule = _account.WeeklySchedule;
+
+        if (schedule is null || schedule.Length != 168)
+        {
+            return false;
+        }
+
+        int index = (int)nowUtc.UtcDateTime.DayOfWeek * 24 + nowUtc.UtcDateTime.Hour;
+        return schedule[index] == '0';
+    }
+
+    private bool IsInHumanBreak(DateTimeOffset nowUtc)
+    {
+        DateTime day = nowUtc.UtcDateTime.Date;
+        double hoursNow = (nowUtc.UtcDateTime - day).TotalHours;
+
+        double totalHours = Math.Min(_account.HumanizeHoursPerDay, 20);
+        double sleepHours = totalHours * 0.75;
+        double breakHours = totalHours - sleepHours;
+
+        Random today = new(DailySeed(day));
+        double sleepStart = 22 + today.NextDouble() * 4; // 22:00-02:00
+
+        if (InWindow(hoursNow, sleepStart, sleepHours))
+        {
+            return true;
+        }
+
+        // Yesterday's sleep window can spill past midnight into today.
+        Random yesterday = new(DailySeed(day.AddDays(-1)));
+        double yesterdaySleepStart = 22 + yesterday.NextDouble() * 4;
+
+        if (InWindow(hoursNow + 24, yesterdaySleepStart, sleepHours))
+        {
+            return true;
+        }
+
+        if (breakHours > 0)
+        {
+            double firstBreak = 9 + today.NextDouble() * 6;   // 09:00-15:00
+            double secondBreak = 16 + today.NextDouble() * 5; // 16:00-21:00
+            double half = breakHours / 2;
+
+            if (InWindow(hoursNow, firstBreak, half) || InWindow(hoursNow, secondBreak, half))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int DailySeed(DateTime day)
+    {
+        int seed = day.Year * 1000 + day.DayOfYear;
+
+        foreach (char character in _account.Username.ToLowerInvariant())
+        {
+            seed = unchecked(seed * 31 + character);
+        }
+
+        return seed;
+    }
+
+    private static bool InWindow(double nowHours, double startHours, double durationHours) =>
+        nowHours >= startHours && nowHours < startHours + durationHours;
 
     private void CommitSession()
     {
@@ -151,6 +271,7 @@ public sealed class SteamPresenceWorker
             InGameSince = null;
             _statsStore.AddSeconds(
                 _account.Username,
+                _account.AppId,
                 (long)(DateTimeOffset.UtcNow - start).TotalSeconds);
         }
     }
@@ -185,6 +306,11 @@ public sealed class SteamPresenceWorker
         }
     }
 
+    private void OnAccountInfo(SteamUser.AccountInfoCallback callback)
+    {
+        PersonaName = callback.PersonaName;
+    }
+
     private void OnLoggedOff(SteamUser.LoggedOffCallback callback)
     {
         _logger.Warning("Logged off: {Result}", callback.Result);
@@ -196,11 +322,17 @@ public sealed class SteamPresenceWorker
         // A session conflict is a normal state (the account is simply being
         // used somewhere else), not an error.
         LastError = _sessionConflict ? null : $"Logged off: {callback.Result}";
+
+        if (_sessionConflict)
+        {
+            _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterSessionConflicts);
+        }
     }
 
     private async void OnDisconnected(SteamClient.DisconnectedCallback callback)
     {
         CommitSession();
+        _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterDisconnects);
 
         if (callback.UserInitiated || _stopping)
         {

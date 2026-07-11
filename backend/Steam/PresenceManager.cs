@@ -7,11 +7,25 @@ using SteamKit2.Authentication;
 
 namespace Presence.Steam;
 
+public sealed record GamePlaytime(uint AppId, long Minutes);
+
+public sealed record DailyPlaytime(string Date, long Minutes);
+
+public sealed record ConnectionCounters(
+    long Connects,
+    long Auths,
+    long Disconnects,
+    long SessionConflicts);
+
 public sealed record AccountSnapshot(
     WorkerStatus Status,
     string? LastError,
+    string? PersonaName,
     long EmulatedMinutes,
-    long? SteamPlaytimeMinutes);
+    long? SteamPlaytimeMinutes,
+    IReadOnlyList<GamePlaytime> EmulatedByGame,
+    IReadOnlyList<DailyPlaytime> Daily,
+    ConnectionCounters Counters);
 
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
@@ -36,8 +50,9 @@ public sealed class PresenceManager
         _stats = new PlaytimeStatsStore(options.StatsPath, logger);
     }
 
-    public AccountSnapshot GetSnapshot(string username)
+    public AccountSnapshot GetSnapshot(AccountRecord account)
     {
+        string username = account.Username;
         SteamPresenceWorker? worker;
 
         lock (_gate)
@@ -47,18 +62,40 @@ public sealed class PresenceManager
                 : null;
         }
 
-        long seconds = _stats.GetSeconds(username);
+        long liveSeconds = worker?.InGameSince is { } start
+            ? (long)(DateTimeOffset.UtcNow - start).TotalSeconds
+            : 0;
 
-        if (worker?.InGameSince is { } start)
+        Dictionary<uint, long> byGame = new(_stats.GetBreakdown(username));
+
+        if (liveSeconds > 0 && worker is not null)
         {
-            seconds += (long)(DateTimeOffset.UtcNow - start).TotalSeconds;
+            byGame[worker.AppId] = byGame.GetValueOrDefault(worker.AppId) + liveSeconds;
         }
+
+        List<DailyPlaytime> daily = _stats.GetDaily(username, 14)
+            .Select((entry, index) => new DailyPlaytime(
+                entry.Key,
+                (entry.Value + (index == 13 ? liveSeconds : 0)) / 60))
+            .ToList();
+
+        IReadOnlyDictionary<string, long> counters = _stats.GetCounters(username);
 
         return new AccountSnapshot(
             worker?.Status ?? WorkerStatus.Stopped,
             worker?.LastError,
-            seconds / 60,
-            worker?.SteamPlaytimeMinutes);
+            worker?.PersonaName,
+            byGame.GetValueOrDefault(account.AppId) / 60,
+            worker?.SteamPlaytimeMinutes,
+            byGame.OrderByDescending(pair => pair.Value)
+                .Select(pair => new GamePlaytime(pair.Key, pair.Value / 60))
+                .ToList(),
+            daily,
+            new ConnectionCounters(
+                counters.GetValueOrDefault(PlaytimeStatsStore.CounterConnects),
+                counters.GetValueOrDefault(PlaytimeStatsStore.CounterAuths),
+                counters.GetValueOrDefault(PlaytimeStatsStore.CounterDisconnects),
+                counters.GetValueOrDefault(PlaytimeStatsStore.CounterSessionConflicts)));
     }
 
     public bool IsRunning(string username)
