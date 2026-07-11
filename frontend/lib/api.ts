@@ -94,6 +94,20 @@ export async function listAccounts(): Promise<Account[]> {
   return (await response.json()) as Account[];
 }
 
+export interface ActivityEvent {
+  timestamp: string;
+  username: string;
+  level: string;
+  message: string;
+}
+
+export async function listEvents(limit = 50): Promise<ActivityEvent[]> {
+  const response = await ensureOk(
+    await fetch(`/api/events?limit=${limit}`, { cache: "no-store" }),
+  );
+  return (await response.json()) as ActivityEvent[];
+}
+
 export async function searchApps(query: string): Promise<AppSearchResult[]> {
   const response = await ensureOk(
     await fetch(`/api/apps/search?query=${encodeURIComponent(query)}`, {

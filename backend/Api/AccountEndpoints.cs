@@ -163,6 +163,9 @@ public static class AccountEndpoints
 
         group.MapPost("/{username}/stop", async (string username, PresenceManager manager) =>
             await manager.StopAsync(username) ? Results.Ok() : Results.NotFound());
+
+        app.MapGet("/api/events", (int? limit, PresenceManager manager) =>
+            Results.Ok(manager.GetRecentEvents(limit ?? 50)));
     }
 
     private static string? NullIfEmpty(string? value) =>

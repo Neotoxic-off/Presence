@@ -55,11 +55,20 @@ const STATUS_DOTS: Record<AccountStatus, string> = {
 
 interface AccountsTableProps {
   accounts: Account[] | null;
-  onEdit: (account: Account) => void;
+  onEdit?: (account: Account) => void;
   onError: (message: string) => void;
+  // Dashboard view: hide start/stop/edit/delete, keep it monitoring-only.
+  readOnly?: boolean;
+  emptyHint?: string;
 }
 
-export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps) {
+export function AccountsTable({
+  accounts,
+  onEdit,
+  onError,
+  readOnly = false,
+  emptyHint = "No accounts yet. Add one below to get started.",
+}: AccountsTableProps) {
   // The SSE stream picks up the state change; nothing to refresh here.
   async function run(action: () => Promise<void>) {
     try {
@@ -106,9 +115,7 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
         ) : accounts.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 pb-10 pt-6 text-center">
             <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
-            <p className="text-sm text-muted-foreground">
-              No accounts yet. Add one below to get started.
-            </p>
+            <p className="text-sm text-muted-foreground">{emptyHint}</p>
           </div>
         ) : (
           <ul className="divide-y divide-border/70 border-t border-border/70">
@@ -165,47 +172,49 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                     {STATUS_LABELS[account.status]}
                   </Badge>
 
-                  <div className="flex items-center gap-1.5">
-                    {running ? (
+                  {!readOnly && (
+                    <div className="flex items-center gap-1.5">
+                      {running ? (
+                        <Button
+                          size="icon"
+                          variant="secondary"
+                          aria-label={`Stop ${account.username}`}
+                          title="Stop"
+                          onClick={() => void run(() => stopAccount(account.username))}
+                        >
+                          <Square />
+                        </Button>
+                      ) : (
+                        <Button
+                          size="icon"
+                          aria-label={`Start ${account.username}`}
+                          title="Start"
+                          onClick={() => void run(() => startAccount(account.username))}
+                        >
+                          <Play />
+                        </Button>
+                      )}
                       <Button
                         size="icon"
-                        variant="secondary"
-                        aria-label={`Stop ${account.username}`}
-                        title="Stop"
-                        onClick={() => void run(() => stopAccount(account.username))}
+                        variant="ghost"
+                        aria-label={`Edit ${account.username}`}
+                        title="Edit"
+                        onClick={() => onEdit?.(account)}
                       >
-                        <Square />
+                        <Pencil />
                       </Button>
-                    ) : (
                       <Button
                         size="icon"
-                        aria-label={`Start ${account.username}`}
-                        title="Start"
-                        onClick={() => void run(() => startAccount(account.username))}
+                        variant="ghost"
+                        aria-label={`Delete ${account.username}`}
+                        title="Delete"
+                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => handleDelete(account)}
                       >
-                        <Play />
+                        <Trash2 />
                       </Button>
-                    )}
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Edit ${account.username}`}
-                      title="Edit"
-                      onClick={() => onEdit(account)}
-                    >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Delete ${account.username}`}
-                      title="Delete"
-                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => handleDelete(account)}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
+                    </div>
+                  )}
 
                   {account.lastError && (
                     <p className="w-full pl-5 text-xs text-destructive">

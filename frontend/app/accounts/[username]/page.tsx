@@ -16,6 +16,7 @@ import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
 import { GameCapsule } from "@/components/game-capsule";
 import { ScheduleGrid } from "@/components/schedule-grid";
+import { TrendChart } from "@/components/trend-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -100,44 +101,6 @@ function HumanizeControl({
           {saving ? "Saving…" : "Save"}
         </Button>
       </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function DailyChart({ daily }: { daily: { date: string; minutes: number }[] }) {
-  const max = Math.max(...daily.map((day) => day.minutes), 1);
-
-  return (
-    <Card className="rise-in">
-      <CardContent className="p-5">
-        <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-          Emulated time — last 14 days
-        </p>
-        <div className="mt-4 flex h-28 items-end gap-1.5">
-          {daily.map((day) => (
-            <div key={day.date} className="flex h-full flex-1 items-end">
-              <div
-                title={`${day.date} — ${formatHours(day.minutes)}`}
-                className={
-                  day.minutes > 0
-                    ? "w-full rounded-t-[3px] bg-primary/70 transition-colors hover:bg-primary"
-                    : "w-full rounded-t-[3px] bg-secondary/80"
-                }
-                style={{
-                  height:
-                    day.minutes > 0
-                      ? `${Math.max(6, (day.minutes / max) * 100)}%`
-                      : "3px",
-                }}
-              />
-            </div>
-          ))}
-        </div>
-        <div className="mt-2 flex justify-between text-[10px] text-muted-foreground">
-          <span>{daily[0]?.date.slice(5)}</span>
-          <span>{daily[daily.length - 1]?.date.slice(5)}</span>
-        </div>
       </CardContent>
     </Card>
   );
@@ -362,7 +325,9 @@ export default function AccountDashboard() {
               onError={setError}
             />
 
-            <DailyChart daily={account.daily} />
+            <div className="grid grid-cols-1">
+              <TrendChart data={account.daily} />
+            </div>
 
             <ScheduleGrid
               key={account.username}

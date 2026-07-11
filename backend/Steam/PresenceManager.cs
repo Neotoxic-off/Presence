@@ -51,13 +51,16 @@ public sealed class PresenceManager
         _logger = logger;
         _stats = new PlaytimeStatsStore(options.StatsPath, logger);
         _notifier = new DiscordNotifier(options.DiscordWebhookUrl, logger);
-        _gameNames = new GameNameResolver(
-            Path.Combine(Path.GetDirectoryName(options.StatsPath) ?? "/data", "gamenames.json"),
-            logger);
+        string dataDir = Path.GetDirectoryName(options.StatsPath) ?? "/data";
+        _gameNames = new GameNameResolver(Path.Combine(dataDir, "gamenames.json"), logger);
+        _events = new EventLog(Path.Combine(dataDir, "events.json"), logger);
     }
 
     private readonly DiscordNotifier _notifier;
     private readonly GameNameResolver _gameNames;
+    private readonly EventLog _events;
+
+    public IReadOnlyList<ActivityEvent> GetRecentEvents(int limit) => _events.GetRecent(limit);
 
     public string? GetAvatarHash(string username)
     {
@@ -168,7 +171,7 @@ public sealed class PresenceManager
             IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(account.AppId, accountLogger);
 
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, _gameNames, accountLogger);
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, _gameNames, _events, accountLogger);
 
             CancellationTokenSource cts = new();
 

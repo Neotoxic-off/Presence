@@ -29,6 +29,7 @@ public sealed class SteamPresenceWorker
     private readonly PlaytimeStatsStore _statsStore;
     private readonly DiscordNotifier _notifier;
     private readonly GameNameResolver _gameNames;
+    private readonly EventLog _events;
     private bool _running = true;
     private bool _stopping;
     private bool _sessionConflict;
@@ -68,11 +69,13 @@ public sealed class SteamPresenceWorker
         PlaytimeStatsStore statsStore,
         DiscordNotifier notifier,
         GameNameResolver gameNames,
+        EventLog events,
         ILogger logger)
     {
         _statsStore = statsStore;
         _notifier = notifier;
         _gameNames = gameNames;
+        _events = events;
         _account = account;
         _reconnectDelay = reconnectDelay;
         _tokenProvider = tokenProvider;
@@ -136,6 +139,7 @@ public sealed class SteamPresenceWorker
         if (refreshToken is null)
         {
             LastError = "Authentication failed — check password/Steam Guard code";
+            _events.Add(_account.Username, "error", "Authentication failed");
             _notifier.Notify(
                 "Authentication failed",
                 $"**{_account.Username}** — check password / Steam Guard",
@@ -158,6 +162,7 @@ public sealed class SteamPresenceWorker
         if (callback.Result != EResult.OK)
         {
             LastError = $"Logon failed: {callback.Result}";
+            _events.Add(_account.Username, "error", $"Logon failed: {callback.Result}");
             _notifier.Notify(
                 "Logon failed",
                 $"**{_account.Username}** — {callback.Result}",
@@ -194,6 +199,7 @@ public sealed class SteamPresenceWorker
             && DateTimeOffset.UtcNow - _lastConnectNotification > TimeSpan.FromMinutes(10))
         {
             _lastConnectNotification = DateTimeOffset.UtcNow;
+            _events.Add(_account.Username, "success", "Connected and shown in-game");
             _notifier.Notify(
                 "Connected",
                 $"**{PersonaName ?? _account.Username}** is now shown in-game",
@@ -270,6 +276,7 @@ public sealed class SteamPresenceWorker
                     CommitSession();
                     _announcer.ClearPresence(_client, _friends);
                     Status = WorkerStatus.Paused;
+                    _events.Add(_account.Username, "muted", "Paused (human break)");
 
                     List<(string, string)> fields = StatsFields();
                     fields.Insert(1, ("Session", FormatMinutes(sessionMinutes)));
@@ -286,6 +293,7 @@ public sealed class SteamPresenceWorker
                     _announcer.Announce(_client, _friends);
                     Status = WorkerStatus.InGame;
                     InGameSince = DateTimeOffset.UtcNow;
+                    _events.Add(_account.Username, "success", "Break over — back in-game");
                     _notifier.Notify(
                         "Break over",
                         $"**{PersonaName ?? _account.Username}** — back in-game",
@@ -405,6 +413,7 @@ public sealed class SteamPresenceWorker
                     && DateTimeOffset.UtcNow - _lastLogonAt > TimeSpan.FromMinutes(15))
                 {
                     _conflictNotified = false;
+                    _events.Add(_account.Username, "success", "Reconnected — session stable");
                     _notifier.Notify(
                         "Reconnected",
                         $"**{PersonaName ?? _account.Username}** — session stable, back in-game",
@@ -418,6 +427,7 @@ public sealed class SteamPresenceWorker
                         >= (long)(_account.GoalHours * 3600))
                 {
                     _logger.Information("Goal of {Goal}h reached — stopping worker", _account.GoalHours);
+                    _events.Add(_account.Username, "success", $"Goal of {_account.GoalHours} h reached — stopped");
                     _notifier.Notify(
                         "🎯 Goal reached",
                         $"**{PersonaName ?? _account.Username}** — {_account.GoalHours} h emulated, worker stopped",
@@ -524,6 +534,7 @@ public sealed class SteamPresenceWorker
         if (callback.PlayingBlocked && Status == WorkerStatus.InGame)
         {
             _logger.Information("Account is playing for real elsewhere — pausing emulation");
+            _events.Add(_account.Username, "info", "Playing for real elsewhere — emulation paused");
             CommitSession();
             _announcer.ClearPresence(_client, _friends);
             Status = WorkerStatus.PlayingElsewhere;
@@ -531,6 +542,7 @@ public sealed class SteamPresenceWorker
         else if (!callback.PlayingBlocked && Status == WorkerStatus.PlayingElsewhere)
         {
             _logger.Information("Real game session ended — resuming emulation");
+            _events.Add(_account.Username, "success", "Real game ended — emulation resumed");
             _announcer.Announce(_client, _friends);
             Status = WorkerStatus.InGame;
             InGameSince = DateTimeOffset.UtcNow;
@@ -563,6 +575,7 @@ public sealed class SteamPresenceWorker
             if (!_conflictNotified)
             {
                 _conflictNotified = true;
+                _events.Add(_account.Username, "warning", "Account in use elsewhere — backing off");
                 _notifier.Notify(
                     "Account in use elsewhere",
                     $"**{PersonaName ?? _account.Username}** — backing off, retrying every 5 min",
