@@ -1,10 +1,17 @@
 using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Configuration;
+using Presence.Stats;
 using Serilog;
 using SteamKit2.Authentication;
 
 namespace Presence.Steam;
+
+public sealed record AccountSnapshot(
+    WorkerStatus Status,
+    string? LastError,
+    long EmulatedMinutes,
+    long? SteamPlaytimeMinutes);
 
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
@@ -19,11 +26,39 @@ public sealed class PresenceManager
     private readonly object _gate = new();
     private readonly Dictionary<string, ManagedWorker> _workers = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly PlaytimeStatsStore _stats;
+
     public PresenceManager(PresenceOptions options, IAccountRepository repository, ILogger logger)
     {
         _options = options;
         _repository = repository;
         _logger = logger;
+        _stats = new PlaytimeStatsStore(options.StatsPath, logger);
+    }
+
+    public AccountSnapshot GetSnapshot(string username)
+    {
+        SteamPresenceWorker? worker;
+
+        lock (_gate)
+        {
+            worker = _workers.TryGetValue(username, out ManagedWorker? managed)
+                ? managed.Worker
+                : null;
+        }
+
+        long seconds = _stats.GetSeconds(username);
+
+        if (worker?.InGameSince is { } start)
+        {
+            seconds += (long)(DateTimeOffset.UtcNow - start).TotalSeconds;
+        }
+
+        return new AccountSnapshot(
+            worker?.Status ?? WorkerStatus.Stopped,
+            worker?.LastError,
+            seconds / 60,
+            worker?.SteamPlaytimeMinutes);
     }
 
     public bool IsRunning(string username)
@@ -70,7 +105,7 @@ public sealed class PresenceManager
             IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(account.AppId, accountLogger);
 
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, accountLogger);
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, accountLogger);
 
             CancellationTokenSource cts = new();
 
@@ -123,6 +158,7 @@ public sealed class PresenceManager
 
         string tokenPath = Path.Combine(_options.TokenDirectory, $"{username}.token");
         new FileTokenStore(tokenPath, _logger.ForContext("Account", username)).Delete();
+        _stats.Delete(username);
     }
 
     public async Task StartAllAutoStartAsync(CancellationToken cancellationToken)

@@ -29,11 +29,9 @@ public static class AccountEndpoints
             {
                 while (!context.RequestAborted.IsCancellationRequested)
                 {
-                    List<AccountDto> accounts = repository.GetAll().Select(account =>
-                    {
-                        (WorkerStatus status, string? lastError) = manager.GetStatus(account.Username);
-                        return AccountDto.From(account, status, lastError);
-                    }).ToList();
+                    List<AccountDto> accounts = repository.GetAll()
+                        .Select(account => AccountDto.From(account, manager.GetSnapshot(account.Username)))
+                        .ToList();
 
                     string json = JsonSerializer.Serialize(accounts, StreamJsonOptions);
 
@@ -60,11 +58,8 @@ public static class AccountEndpoints
 
         group.MapGet("/", (IAccountRepository repository, PresenceManager manager) =>
         {
-            IEnumerable<AccountDto> accounts = repository.GetAll().Select(account =>
-            {
-                (WorkerStatus status, string? lastError) = manager.GetStatus(account.Username);
-                return AccountDto.From(account, status, lastError);
-            });
+            IEnumerable<AccountDto> accounts = repository.GetAll()
+                .Select(account => AccountDto.From(account, manager.GetSnapshot(account.Username)));
 
             return Results.Ok(accounts);
         });
@@ -95,8 +90,9 @@ public static class AccountEndpoints
 
             repository.Upsert(account);
 
-            (WorkerStatus status, string? lastError) = manager.GetStatus(username);
-            return Results.Created($"/api/accounts/{Uri.EscapeDataString(username)}", AccountDto.From(account, status, lastError));
+            return Results.Created(
+                $"/api/accounts/{Uri.EscapeDataString(username)}",
+                AccountDto.From(account, manager.GetSnapshot(username)));
         });
 
         group.MapPut("/{username}", (
@@ -130,8 +126,7 @@ public static class AccountEndpoints
 
             repository.Upsert(updated);
 
-            (WorkerStatus status, string? lastError) = manager.GetStatus(username);
-            return Results.Ok(AccountDto.From(updated, status, lastError));
+            return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(username)));
         });
 
         group.MapDelete("/{username}", async (

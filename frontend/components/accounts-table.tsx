@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Pencil, Play, Square, Trash2 } from "lucide-react";
 
 import {
@@ -10,6 +11,7 @@ import {
   type AccountStatus,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { formatHours } from "@/lib/format";
 import { GameCapsule } from "@/components/game-capsule";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -139,11 +141,16 @@ export function AccountsTable({ accounts, onEdit, onError }: AccountsTableProps)
                       aria-hidden
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
+                      <Link
+                        href={`/accounts/${encodeURIComponent(account.username)}`}
+                        className="block truncate text-sm font-medium hover:text-primary hover:underline"
+                      >
                         {account.username}
-                      </p>
+                      </Link>
                       <p className="truncate text-xs text-muted-foreground">
                         {account.gameName ?? `App ${account.appId}`}
+                        <span className="mx-1.5">·</span>
+                        {formatHours(account.emulatedMinutes)} emulated
                         <span className="mx-1.5">·</span>
                         {account.autoStart ? "Auto-start" : "Manual"}
                       </p>

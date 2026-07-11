@@ -10,16 +10,20 @@ public sealed record AccountDto(
     bool HasPassword,
     bool AutoStart,
     string Status,
-    string? LastError)
+    string? LastError,
+    long EmulatedMinutes,
+    long? SteamPlaytimeMinutes)
 {
-    public static AccountDto From(AccountRecord account, WorkerStatus status, string? lastError) => new(
+    public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
         account.AppId,
         account.GameName,
         !string.IsNullOrEmpty(account.Password),
         account.AutoStart,
-        status.ToString(),
-        lastError);
+        snapshot.Status.ToString(),
+        snapshot.LastError,
+        snapshot.EmulatedMinutes,
+        snapshot.SteamPlaytimeMinutes);
 }
 
 public sealed record CreateAccountRequest(

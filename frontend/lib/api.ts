@@ -14,6 +14,8 @@ export interface Account {
   autoStart: boolean;
   status: AccountStatus;
   lastError: string | null;
+  emulatedMinutes: number;
+  steamPlaytimeMinutes: number | null;
 }
 
 export interface AccountInput {

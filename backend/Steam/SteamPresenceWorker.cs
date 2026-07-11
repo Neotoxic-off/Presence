@@ -1,7 +1,9 @@
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Stats;
 using Serilog;
 using SteamKit2;
+using SteamKit2.Internal;
 
 namespace Presence.Steam;
 
@@ -23,6 +25,7 @@ public sealed class SteamPresenceWorker
     private readonly SteamUser _user;
     private readonly SteamFriends _friends;
 
+    private readonly PlaytimeStatsStore _statsStore;
     private bool _running = true;
     private bool _stopping;
     private bool _sessionConflict;
@@ -31,14 +34,22 @@ public sealed class SteamPresenceWorker
 
     public string? LastError { get; private set; }
 
+    /// <summary>Start of the current in-game session, when one is active.</summary>
+    public DateTimeOffset? InGameSince { get; private set; }
+
+    /// <summary>Steam's own total playtime for the announced app, in minutes.</summary>
+    public long? SteamPlaytimeMinutes { get; private set; }
+
     public SteamPresenceWorker(
         AccountRecord account,
         TimeSpan reconnectDelay,
         IRefreshTokenProvider tokenProvider,
         ITokenStore tokenStore,
         IGamePresenceAnnouncer announcer,
+        PlaytimeStatsStore statsStore,
         ILogger logger)
     {
+        _statsStore = statsStore;
         _account = account;
         _reconnectDelay = reconnectDelay;
         _tokenProvider = tokenProvider;
@@ -129,6 +140,49 @@ public sealed class SteamPresenceWorker
         _logger.Information("Logged on");
         _announcer.Announce(_client, _friends);
         Status = WorkerStatus.InGame;
+        InGameSince = DateTimeOffset.UtcNow;
+        _ = FetchSteamPlaytimeAsync();
+    }
+
+    private void CommitSession()
+    {
+        if (InGameSince is { } start)
+        {
+            InGameSince = null;
+            _statsStore.AddSeconds(
+                _account.Username,
+                (long)(DateTimeOffset.UtcNow - start).TotalSeconds);
+        }
+    }
+
+    private async Task FetchSteamPlaytimeAsync()
+    {
+        try
+        {
+            SteamUnifiedMessages unified = _client.GetHandler<SteamUnifiedMessages>()!;
+            Player playerService = unified.CreateService<Player>();
+
+            CPlayer_GetOwnedGames_Request request = new()
+            {
+                steamid = _client.SteamID?.ConvertToUInt64() ?? 0,
+                include_played_free_games = true,
+                include_appinfo = false,
+            };
+            request.appids_filter.Add(_account.AppId);
+
+            var response = await playerService.GetOwnedGames(request);
+
+            if (response.Result == EResult.OK)
+            {
+                CPlayer_GetOwnedGames_Response.Game? game = response.Body.games
+                    .FirstOrDefault(owned => owned.appid == (int)_account.AppId);
+                SteamPlaytimeMinutes = game?.playtime_forever ?? 0;
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.Debug(exception, "Could not fetch Steam playtime");
+        }
     }
 
     private void OnLoggedOff(SteamUser.LoggedOffCallback callback)
@@ -146,6 +200,8 @@ public sealed class SteamPresenceWorker
 
     private async void OnDisconnected(SteamClient.DisconnectedCallback callback)
     {
+        CommitSession();
+
         if (callback.UserInitiated || _stopping)
         {
             _running = false;
