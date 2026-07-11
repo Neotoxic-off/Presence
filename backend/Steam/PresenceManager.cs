@@ -63,6 +63,23 @@ public sealed class PresenceManager
 
     public IReadOnlyList<ActivityEvent> GetRecentEvents(int limit) => _events.GetRecent(limit);
 
+    public void NotifyAppStarted()
+    {
+        int count = _repository.GetAll().Count;
+        _notifier.Notify(
+            "Presence started",
+            $"Service is up — managing {count} account{(count == 1 ? "" : "s")}.",
+            DiscordNotifier.Green);
+    }
+
+    public void NotifyAppStopping()
+    {
+        _notifier.Notify(
+            "Presence stopping",
+            "Service is shutting down — all presence sessions ended.",
+            DiscordNotifier.Orange);
+    }
+
     public bool SetManualPause(string username, bool paused)
     {
         lock (_gate)
@@ -306,7 +323,10 @@ public sealed class PresenceManager
         {
             if (!first)
             {
-                await Task.Delay(_options.StartStagger, cancellationToken);
+                // Stagger + jitter so accounts don't all log on at the same instant.
+                TimeSpan stagger =
+                    _options.StartStagger + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 4000));
+                await Task.Delay(stagger, cancellationToken);
             }
 
             first = false;

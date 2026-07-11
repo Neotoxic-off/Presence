@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/site-header";
 import { AccountsTable } from "@/components/accounts-table";
 import { TrendChart } from "@/components/trend-chart";
 import { ActivityLog } from "@/components/activity-log";
+import { GameBreakdown } from "@/components/game-breakdown";
 
 function StatTile({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -41,6 +42,12 @@ function derive(accounts: Account[]) {
   const topGame = [...gameTotals.entries()].sort((a, b) => b[1] - a[1])[0];
   const topGameName = topGame ? (gameNames.get(topGame[0]) ?? `App ${topGame[0]}`) : null;
 
+  const games = [...gameTotals.entries()].map(([appId, minutes]) => ({
+    appId,
+    minutes,
+    name: gameNames.get(appId) ?? `App ${appId}`,
+  }));
+
   const globalDaily = new Map<string, number>();
   accounts.forEach((a) =>
     a.daily.forEach((day) =>
@@ -49,7 +56,7 @@ function derive(accounts: Account[]) {
   );
   const dailyEntries = [...globalDaily.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 
-  return { inGame, totalEmulated, todayEmulated, topGame, topGameName, dailyEntries };
+  return { inGame, totalEmulated, todayEmulated, topGame, topGameName, dailyEntries, games };
 }
 
 export default function Dashboard() {
@@ -102,6 +109,7 @@ export default function Dashboard() {
             <TrendChart
               data={stats.dailyEntries.map(([date, minutes]) => ({ date, minutes }))}
             />
+            <GameBreakdown games={stats.games} />
           </div>
         )}
 

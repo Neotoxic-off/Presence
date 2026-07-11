@@ -38,6 +38,7 @@ public sealed class SteamPresenceWorker
     private bool _conflictNotified;
     private volatile bool _manualPaused;
     private volatile bool _playingElsewhere;
+    private int _reconnectAttempts;
 
     public WorkerStatus Status { get; private set; } = WorkerStatus.Stopped;
 
@@ -187,6 +188,7 @@ public sealed class SteamPresenceWorker
         LastError = null;
         _sessionConflict = false;
         _playingElsewhere = false;
+        _reconnectAttempts = 0; // healthy logon resets the backoff
         _logger.Information("Logged on");
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterAuths);
         _lastLogonAt = DateTimeOffset.UtcNow;
@@ -719,14 +721,31 @@ public sealed class SteamPresenceWorker
             return;
         }
 
-        // On a session conflict, back off: reconnecting fast just keeps kicking
-        // the other session back and forth.
-        TimeSpan delay = _sessionConflict && _reconnectDelay < TimeSpan.FromMinutes(5)
-            ? TimeSpan.FromMinutes(5)
-            : _reconnectDelay;
+        TimeSpan delay;
 
-        Status = _sessionConflict ? WorkerStatus.InUseElsewhere : WorkerStatus.Connecting;
-        _logger.Warning("Disconnected, reconnecting in {Delay}", delay);
+        if (_sessionConflict)
+        {
+            // Conflict: reconnecting fast just keeps kicking the other session.
+            delay = _reconnectDelay < TimeSpan.FromMinutes(5) ? TimeSpan.FromMinutes(5) : _reconnectDelay;
+            Status = WorkerStatus.InUseElsewhere;
+        }
+        else
+        {
+            // Transient failure (Steam down, rate-limited, CM dropped): exponential
+            // backoff capped at 5 min so we stop hammering the logon servers.
+            _reconnectAttempts++;
+            double seconds = Math.Min(
+                _reconnectDelay.TotalSeconds * Math.Pow(2, _reconnectAttempts - 1),
+                300);
+            delay = TimeSpan.FromSeconds(seconds);
+            Status = WorkerStatus.Connecting;
+        }
+
+        // Jitter so many accounts don't reconnect in lockstep (and look less botty).
+        delay += TimeSpan.FromMilliseconds(Random.Shared.Next(0, 8000));
+
+        _logger.Warning(
+            "Disconnected, reconnecting in {Delay} (attempt {Attempt})", delay, _reconnectAttempts);
         await Task.Delay(delay);
         _client.Connect();
     }

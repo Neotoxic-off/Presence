@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { listEvents, type ActivityEvent } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+const PAGE_SIZE = 8;
 
 const LEVEL_DOTS: Record<string, string> = {
   success: "bg-success",
@@ -31,10 +35,11 @@ interface ActivityLogProps {
 
 export function ActivityLog({ refreshKey }: ActivityLogProps) {
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    listEvents(40)
+    listEvents(200)
       .then((list) => {
         if (!cancelled) setEvents(list);
       })
@@ -46,18 +51,55 @@ export function ActivityLog({ refreshKey }: ActivityLogProps) {
     };
   }, [refreshKey]);
 
+  const pageCount = events ? Math.max(1, Math.ceil(events.length / PAGE_SIZE)) : 1;
+
+  // Keep the page in range as data changes.
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount - 1));
+  }, [pageCount]);
+
+  const visible = useMemo(
+    () => events?.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE) ?? [],
+    [events, page],
+  );
+
   return (
     <Card className="rise-in">
-      <CardHeader className="pb-4">
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-4">
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
           Activity log
         </CardTitle>
+        {events && events.length > PAGE_SIZE && (
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] tabular-nums text-muted-foreground/70">
+              {page + 1} / {pageCount}
+            </span>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Newer events"
+              disabled={page === 0}
+              onClick={() => setPage((current) => Math.max(0, current - 1))}
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Older events"
+              disabled={page >= pageCount - 1}
+              onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="p-0">
         {events === null ? (
           <ul className="divide-y divide-border/70 border-t border-border/70">
             {[0, 1, 2].map((index) => (
-              <li key={index} className="flex animate-pulse items-center gap-3 px-6 py-3">
+              <li key={index} className="flex animate-pulse items-center gap-3 px-6 py-3.5">
                 <div className="size-2 rounded-full bg-secondary/60" />
                 <div className="h-3 w-48 rounded bg-secondary/50" />
               </li>
@@ -66,10 +108,10 @@ export function ActivityLog({ refreshKey }: ActivityLogProps) {
         ) : events.length === 0 ? (
           <p className="px-6 pb-6 text-sm text-muted-foreground">No activity yet.</p>
         ) : (
-          <ul className="max-h-96 divide-y divide-border/70 overflow-y-auto border-t border-border/70 py-1">
-            {events.map((event, index) => (
+          <ul className="divide-y divide-border/70 border-t border-border/70 py-1">
+            {visible.map((event, index) => (
               <li
-                key={`${event.timestamp}-${index}`}
+                key={`${event.timestamp}-${page}-${index}`}
                 className="flex items-center gap-3 px-6 py-3.5 text-sm"
               >
                 <span
