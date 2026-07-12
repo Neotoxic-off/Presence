@@ -26,6 +26,19 @@ public sealed class DiscordNotifier
         _logger = logger;
     }
 
+    /// <summary>One embed of a webhook message.</summary>
+    public sealed record Embed(
+        string Title,
+        string Description,
+        uint Color,
+        string? ImageUrl = null,
+        string? ThumbnailUrl = null,
+        IReadOnlyList<(string Name, string Value)>? Fields = null,
+        string? AuthorName = null,
+        string? AuthorAvatarUrl = null,
+        string? AuthorUrl = null,
+        string? Url = null);
+
     public void Notify(
         string title,
         string description,
@@ -36,64 +49,95 @@ public sealed class DiscordNotifier
         string? authorName = null,
         string? authorAvatarUrl = null)
     {
-        if (string.IsNullOrWhiteSpace(_webhookUrl))
+        NotifyBatch([
+            new Embed(title, description, color, imageUrl, thumbnailUrl, fields, authorName, authorAvatarUrl),
+        ]);
+    }
+
+    /// <summary>
+    /// Sends several embeds in one webhook message (chunked by Discord's limit
+    /// of 10 embeds per message).
+    /// </summary>
+    public void NotifyBatch(IReadOnlyList<Embed> embeds)
+    {
+        if (string.IsNullOrWhiteSpace(_webhookUrl) || embeds.Count == 0)
         {
             return;
         }
 
+        foreach (Embed[] chunk in embeds.Chunk(10))
+        {
+            Dictionary<string, object> payload = new()
+            {
+                ["embeds"] = chunk.Select(BuildEmbed).ToArray(),
+            };
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Http.PostAsJsonAsync(_webhookUrl, payload);
+                }
+                catch (Exception exception)
+                {
+                    _logger.Debug(exception, "Discord webhook failed");
+                }
+            });
+        }
+    }
+
+    private static Dictionary<string, object> BuildEmbed(Embed spec)
+    {
         Dictionary<string, object> embed = new()
         {
-            ["title"] = title,
-            ["description"] = description,
-            ["color"] = color,
+            ["title"] = spec.Title,
+            ["description"] = spec.Description,
+            ["color"] = spec.Color,
             ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
-            ["footer"] = new { text = "Presence" },
+            ["footer"] = new { text = "Presence · Steam" },
         };
 
-        if (imageUrl is not null)
+        if (spec.Url is not null)
         {
-            embed["image"] = new { url = imageUrl };
+            embed["url"] = spec.Url;
         }
 
-        if (thumbnailUrl is not null)
+        if (spec.ImageUrl is not null)
         {
-            embed["thumbnail"] = new { url = thumbnailUrl };
+            embed["image"] = new { url = spec.ImageUrl };
         }
 
-        if (fields is { Count: > 0 })
+        if (spec.ThumbnailUrl is not null)
         {
-            embed["fields"] = fields
+            embed["thumbnail"] = new { url = spec.ThumbnailUrl };
+        }
+
+        if (spec.Fields is { Count: > 0 })
+        {
+            embed["fields"] = spec.Fields
                 .Select(field => new { name = field.Name, value = field.Value, inline = true })
                 .ToArray();
         }
 
-        Dictionary<string, object> payload = new()
+        // Player identity lives inside the embed (author line + avatar icon),
+        // so the webhook keeps its own bot name/avatar as the message sender.
+        if (!string.IsNullOrWhiteSpace(spec.AuthorName))
         {
-            ["embeds"] = new[] { embed },
-        };
+            Dictionary<string, object> author = new() { ["name"] = spec.AuthorName };
 
-        // Top-level username/avatar make the message appear to come from the
-        // player, with their Steam avatar as the author picture.
-        if (!string.IsNullOrWhiteSpace(authorName))
-        {
-            payload["username"] = authorName;
+            if (!string.IsNullOrWhiteSpace(spec.AuthorAvatarUrl))
+            {
+                author["icon_url"] = spec.AuthorAvatarUrl;
+            }
+
+            if (!string.IsNullOrWhiteSpace(spec.AuthorUrl))
+            {
+                author["url"] = spec.AuthorUrl;
+            }
+
+            embed["author"] = author;
         }
 
-        if (!string.IsNullOrWhiteSpace(authorAvatarUrl))
-        {
-            payload["avatar_url"] = authorAvatarUrl;
-        }
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Http.PostAsJsonAsync(_webhookUrl, payload);
-            }
-            catch (Exception exception)
-            {
-                _logger.Debug(exception, "Discord webhook failed");
-            }
-        });
+        return embed;
     }
 }

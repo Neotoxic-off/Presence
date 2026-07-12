@@ -17,6 +17,12 @@ public sealed record AccountRecord
 
     public uint AppId { get; init; } = DefaultAppId;
 
+    /// <summary>
+    /// Additional app ids announced alongside <see cref="AppId"/>. Steam credits
+    /// playtime on every announced game; stats and the goal track the primary one.
+    /// </summary>
+    public IReadOnlyList<uint> ExtraAppIds { get; init; } = [];
+
     /// <summary>Display name of the announced app, captured from the game search.</summary>
     public string? GameName { get; init; }
 
@@ -25,8 +31,18 @@ public sealed record AccountRecord
     /// <summary>
     /// Hours of "human" downtime per day (sleep window + random breaks).
     /// 0 disables humanization: the presence runs 24/7.
+    /// Only used when <see cref="Profile"/> is <see cref="BehaviorProfile.Custom"/>.
     /// </summary>
     public double HumanizeHoursPerDay { get; init; }
+
+    /// <summary>Play-schedule personality; non-Custom profiles ignore HumanizeHoursPerDay.</summary>
+    public BehaviorProfile Profile { get; init; } = BehaviorProfile.Custom;
+
+    /// <summary>
+    /// Optional rich presence key/values uploaded while in-game (game-specific
+    /// tokens, e.g. steam_display / status). Null or empty = none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? RichPresence { get; init; }
 
     /// <summary>Steam Guard TOTP shared secret (base64, from a maFile). Null = manual codes.</summary>
     public string? SharedSecret { get; init; }

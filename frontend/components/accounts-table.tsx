@@ -182,9 +182,20 @@ export function AccountsTable({
                           </span>
                         </Pill>
                         <PersonaPill state={account.personaState} />
-                        {account.humanizeHours > 0 && (
+                        {account.profile !== "Custom" ? (
                           <Pill tone="muted" icon={<Moon />}>
-                            {account.humanizeHours} h/day
+                            {account.profile}
+                          </Pill>
+                        ) : (
+                          account.humanizeHours > 0 && (
+                            <Pill tone="muted" icon={<Moon />}>
+                              {account.humanizeHours} h/day
+                            </Pill>
+                          )
+                        )}
+                        {account.extraAppIds.length > 0 && (
+                          <Pill tone="muted" icon={<Gamepad2 />}>
+                            +{account.extraAppIds.length}
                           </Pill>
                         )}
                       </div>

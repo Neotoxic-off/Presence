@@ -2,6 +2,7 @@ using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Configuration;
 using Presence.Notifications;
+using Presence.Security;
 using Presence.Stats;
 using Serilog;
 using SteamKit2.Authentication;
@@ -46,10 +47,15 @@ public sealed class PresenceManager
 
     private readonly PlaytimeStatsStore _stats;
 
-    public PresenceManager(PresenceOptions options, IAccountRepository repository, ILogger logger)
+    public PresenceManager(
+        PresenceOptions options,
+        IAccountRepository repository,
+        SecretCipher cipher,
+        ILogger logger)
     {
         _options = options;
         _repository = repository;
+        _cipher = cipher;
         _logger = logger;
         _stats = new PlaytimeStatsStore(options.StatsPath, logger);
         _notifier = new DiscordNotifier(options.DiscordWebhookUrl, logger);
@@ -61,6 +67,7 @@ public sealed class PresenceManager
     private readonly DiscordNotifier _notifier;
     private readonly GameNameResolver _gameNames;
     private readonly EventLog _events;
+    private readonly SecretCipher _cipher;
 
     public IReadOnlyList<ActivityEvent> GetRecentEvents(int limit) => _events.GetRecent(limit);
 
@@ -101,6 +108,16 @@ public sealed class PresenceManager
         {
             return _workers.TryGetValue(username, out ManagedWorker? managed)
                 ? managed.Worker.AvatarHash
+                : null;
+        }
+    }
+
+    public ulong? GetSteamId64(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed)
+                ? managed.Worker.SteamId64
                 : null;
         }
     }
@@ -198,12 +215,13 @@ public sealed class PresenceManager
             ILogger accountLogger = _logger.ForContext("Account", account.Username);
 
             string tokenPath = Path.Combine(_options.TokenDirectory, $"{account.Username}.token");
-            ITokenStore tokenStore = new FileTokenStore(tokenPath, accountLogger);
+            ITokenStore tokenStore = new FileTokenStore(tokenPath, _cipher, accountLogger);
             IAuthenticator guardAuthenticator = new SteamGuardAuthenticator(
                 account.SharedSecret, account.GuardCode, accountLogger);
             IRefreshTokenProvider tokenProvider = new RefreshTokenProvider(
                 account, tokenStore, guardAuthenticator, accountLogger);
-            IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(account.AppId, accountLogger);
+            IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(
+                [account.AppId, .. account.ExtraAppIds], account.RichPresence, accountLogger);
 
             SteamPresenceWorker worker = new(
                 account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, _gameNames, _events, accountLogger);
@@ -258,7 +276,7 @@ public sealed class PresenceManager
         }
 
         string tokenPath = Path.Combine(_options.TokenDirectory, $"{username}.token");
-        new FileTokenStore(tokenPath, _logger.ForContext("Account", username)).Delete();
+        new FileTokenStore(tokenPath, _cipher, _logger.ForContext("Account", username)).Delete();
         _stats.Delete(username);
     }
 
@@ -293,7 +311,7 @@ public sealed class PresenceManager
         }
 
         long totalMinutes = 0;
-        List<string> lines = new();
+        List<DiscordNotifier.Embed> embeds = new();
 
         foreach (AccountRecord account in accounts)
         {
@@ -303,14 +321,37 @@ public sealed class PresenceManager
 
             AccountSnapshot snapshot = GetSnapshot(account);
             string game = account.GameName ?? snapshot.ResolvedGameName ?? $"App {account.AppId}";
-            lines.Add(
-                $"**{snapshot.PersonaName ?? account.Username}** — {FormatHours(minutes)} on {game} ({snapshot.Status})");
+            string avatarUrl = SteamAvatars.UrlFor(GetAvatarHash(account.Username));
+
+            embeds.Add(new DiscordNotifier.Embed(
+                "📊 Daily recap",
+                string.Empty,
+                DiscordNotifier.Pink,
+                ThumbnailUrl: avatarUrl,
+                Fields:
+                [
+                    ("Game", $"[{game}](https://store.steampowered.com/app/{account.AppId})"),
+                    ("Yesterday", $"**{FormatHours(minutes)}**"),
+                    ("Status", snapshot.Status.ToString()),
+                ],
+                AuthorName: snapshot.PersonaName ?? account.Username,
+                AuthorAvatarUrl: avatarUrl,
+                AuthorUrl: GetSteamId64(account.Username) is { } steamId
+                    ? $"https://steamcommunity.com/profiles/{steamId}"
+                    : null));
         }
 
-        _notifier.Notify(
-            "📊 Daily recap",
-            string.Join("\n", lines) + $"\n\nTotal yesterday: **{FormatHours(totalMinutes)}**",
-            DiscordNotifier.Pink);
+        embeds.Add(new DiscordNotifier.Embed(
+            "📊 Daily recap — total",
+            string.Empty,
+            DiscordNotifier.Pink,
+            Fields:
+            [
+                ("Accounts", $"**{accounts.Count}**"),
+                ("Total yesterday", $"**{FormatHours(totalMinutes)}**"),
+            ]));
+
+        _notifier.NotifyBatch(embeds);
     }
 
     private static string FormatHours(long minutes) =>

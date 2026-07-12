@@ -1,6 +1,7 @@
 using Presence.Accounts;
 using Presence.Api;
 using Presence.Configuration;
+using Presence.Security;
 using Presence.Steam;
 using Serilog;
 using Serilog.Events;
@@ -29,13 +30,18 @@ internal static class Program
 
             PresenceOptions options = PresenceOptions.FromEnvironment();
 
+            SecretCipher cipher = new(options.SecretsKey, Log.ForContext<SecretCipher>());
+
             builder.Services.AddHttpClient();
             builder.Services.AddSingleton(options);
+            builder.Services.AddSingleton(cipher);
             builder.Services.AddSingleton<IAccountRepository>(
-                new JsonFileAccountRepository(options.AccountsPath, Log.ForContext<JsonFileAccountRepository>()));
+                new JsonFileAccountRepository(
+                    options.AccountsPath, cipher, Log.ForContext<JsonFileAccountRepository>()));
             builder.Services.AddSingleton(serviceProvider => new PresenceManager(
                 options,
                 serviceProvider.GetRequiredService<IAccountRepository>(),
+                cipher,
                 Log.ForContext<PresenceManager>()));
 
             WebApplication app = builder.Build();

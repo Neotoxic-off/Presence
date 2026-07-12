@@ -26,15 +26,20 @@ export interface ConnectionCounters {
   sessionConflicts: number;
 }
 
+export type BehaviorProfile = "Custom" | "Human" | "Nerd" | "Shared";
+
 export interface Account {
   username: string;
   personaName: string | null;
   personaState: string | null;
   appId: number;
+  extraAppIds: number[];
   gameName: string | null;
   hasPassword: boolean;
   autoStart: boolean;
   humanizeHours: number;
+  profile: BehaviorProfile;
+  richPresence: Record<string, string> | null;
   hasSharedSecret: boolean;
   goalHours: number;
   manuallyPaused: boolean;
@@ -52,9 +57,12 @@ export interface AccountInput {
   password?: string;
   guardCode?: string;
   appId?: number;
+  extraAppIds?: number[];
   gameName?: string;
   autoStart?: boolean;
   humanizeHours?: number;
+  profile?: BehaviorProfile;
+  richPresence?: Record<string, string>;
   sharedSecret?: string;
   goalHours?: number;
 }

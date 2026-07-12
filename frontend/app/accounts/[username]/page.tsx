@@ -253,9 +253,20 @@ export default function AccountDashboard() {
                     </span>{" "}
                     emulated
                   </Pill>
-                  {account.humanizeHours > 0 && (
+                  {account.profile !== "Custom" ? (
                     <Pill tone="muted" icon={<Moon />}>
-                      {account.humanizeHours} h breaks/day
+                      {account.profile} profile
+                    </Pill>
+                  ) : (
+                    account.humanizeHours > 0 && (
+                      <Pill tone="muted" icon={<Moon />}>
+                        {account.humanizeHours} h breaks/day
+                      </Pill>
+                    )
+                  )}
+                  {account.extraAppIds.length > 0 && (
+                    <Pill tone="muted" icon={<Gamepad2 />}>
+                      +{account.extraAppIds.length} games
                     </Pill>
                   )}
                 </div>

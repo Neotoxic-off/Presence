@@ -78,15 +78,20 @@ public static class AccountEndpoints
                 return Results.Conflict(new { error = $"account '{username}' already exists" });
             }
 
+            uint appId = request.AppId is > 0 ? request.AppId.Value : AccountRecord.DefaultAppId;
+
             AccountRecord account = new()
             {
                 Username = username,
                 Password = NullIfEmpty(request.Password),
                 GuardCode = NullIfEmpty(request.GuardCode),
-                AppId = request.AppId is > 0 ? request.AppId.Value : AccountRecord.DefaultAppId,
+                AppId = appId,
+                ExtraAppIds = SanitizeExtraAppIds(request.ExtraAppIds, appId),
                 GameName = NullIfEmpty(request.GameName),
                 AutoStart = request.AutoStart ?? true,
                 HumanizeHoursPerDay = Math.Clamp(request.HumanizeHours ?? 0, 0, 20),
+                Profile = ParseProfile(request.Profile) ?? BehaviorProfile.Custom,
+                RichPresence = SanitizeRichPresence(request.RichPresence),
                 SharedSecret = NullIfEmpty(request.SharedSecret),
                 GoalHours = Math.Clamp(request.GoalHours ?? 0, 0, 100000),
             };
@@ -123,11 +128,18 @@ public static class AccountEndpoints
                 Password = NullIfEmpty(request.Password) ?? existing.Password,
                 GuardCode = request.GuardCode is null ? existing.GuardCode : NullIfEmpty(request.GuardCode),
                 AppId = newAppId,
+                ExtraAppIds = request.ExtraAppIds is null
+                    ? existing.ExtraAppIds.Where(id => id != newAppId).ToArray()
+                    : SanitizeExtraAppIds(request.ExtraAppIds, newAppId),
                 GameName = newGameName,
                 AutoStart = request.AutoStart ?? existing.AutoStart,
                 HumanizeHoursPerDay = request.HumanizeHours is { } humanize
                     ? Math.Clamp(humanize, 0, 20)
                     : existing.HumanizeHoursPerDay,
+                Profile = ParseProfile(request.Profile) ?? existing.Profile,
+                RichPresence = request.RichPresence is null
+                    ? existing.RichPresence
+                    : SanitizeRichPresence(request.RichPresence),
                 SharedSecret = NullIfEmpty(request.SharedSecret) ?? existing.SharedSecret,
                 GoalHours = request.GoalHours is { } goal
                     ? Math.Clamp(goal, 0, 100000)
@@ -172,4 +184,23 @@ public static class AccountEndpoints
 
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static uint[] SanitizeExtraAppIds(uint[]? appIds, uint primaryAppId) =>
+        (appIds ?? [])
+            .Where(id => id > 0 && id != primaryAppId)
+            .Distinct()
+            .Take(30)
+            .ToArray();
+
+    private static BehaviorProfile? ParseProfile(string? profile) =>
+        Enum.TryParse(profile, ignoreCase: true, out BehaviorProfile parsed) ? parsed : null;
+
+    private static Dictionary<string, string>? SanitizeRichPresence(Dictionary<string, string>? pairs)
+    {
+        Dictionary<string, string>? cleaned = pairs?
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+            .ToDictionary(pair => pair.Key.Trim(), pair => pair.Value.Trim());
+
+        return cleaned is { Count: > 0 } ? cleaned : null;
+    }
 }

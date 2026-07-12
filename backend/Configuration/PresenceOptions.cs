@@ -16,6 +16,9 @@ public sealed record PresenceOptions
 
     public string? DiscordWebhookUrl { get; init; }
 
+    /// <summary>Key material for encrypting secrets at rest. Null = plaintext.</summary>
+    public string? SecretsKey { get; init; }
+
     public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>Delay between account start-ups, to avoid hammering Steam logon servers.</summary>
@@ -28,5 +31,6 @@ public sealed record PresenceOptions
         ImagesDirectory = Environment.GetEnvironmentVariable("IMAGES_DIR") ?? "/data/images",
         StatsPath = Environment.GetEnvironmentVariable("STATS_PATH") ?? "/data/stats.json",
         DiscordWebhookUrl = Environment.GetEnvironmentVariable("DISCORD_WEBHOOK_URL"),
+        SecretsKey = Environment.GetEnvironmentVariable("PRESENCE_SECRETS_KEY"),
     };
 }

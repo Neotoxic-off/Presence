@@ -59,12 +59,15 @@ public sealed class SteamPresenceWorker
     /// <summary>Hex SHA-1 of the current avatar, known once logged on.</summary>
     public string? AvatarHash { get; private set; }
 
-    private string? AvatarUrl =>
-        AvatarHash is null
-            ? null
-            : $"https://avatars.akamai.steamstatic.com/{AvatarHash}_full.jpg";
+    /// <summary>SteamID64 of the account, known once logged on.</summary>
+    public ulong? SteamId64 { get; private set; }
+
+    private string AvatarUrl => SteamAvatars.UrlFor(AvatarHash);
 
     private DateTimeOffset _lastProfileRefresh = DateTimeOffset.MinValue;
+    private DateTimeOffset? _humanBreakStartedAt;
+    private DateTimeOffset _lastTokenExpiryCheck = DateTimeOffset.MinValue;
+    private bool _tokenExpiryWarned;
 
     public SteamPresenceWorker(
         AccountRecord account,
@@ -118,7 +121,7 @@ public sealed class SteamPresenceWorker
 
         _client.Connect();
 
-        if (_account.HumanizeHoursPerDay > 0)
+        if (_account.HumanizeHoursPerDay > 0 || _account.Profile != BehaviorProfile.Custom)
         {
             _ = HumanizeLoopAsync(cancellationToken);
         }
@@ -196,6 +199,7 @@ public sealed class SteamPresenceWorker
         _logger.Information("Logged on");
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterAuths);
         _lastLogonAt = DateTimeOffset.UtcNow;
+        SteamId64 = _client.SteamID?.ConvertToUInt64();
         _ = FetchSteamPlaytimeAsync();
         RefreshProfile();
 
@@ -253,8 +257,9 @@ public sealed class SteamPresenceWorker
                 "Connected",
                 "Now shown in-game",
                 DiscordNotifier.Green,
-                $"https://cdn.akamai.steamstatic.com/steam/apps/{_account.AppId}/header.jpg",
-                StatsFields());
+                GameHeaderUrl,
+                StatsFields(),
+                titleUrl: StoreUrl);
         }
     }
 
@@ -314,24 +319,41 @@ public sealed class SteamPresenceWorker
         return seconds / 60;
     }
 
-    /// <summary>Sends a Discord embed authored by the player (name + avatar).</summary>
+    /// <summary>
+    /// Sends a Discord embed about this player, styled like a Steam profile
+    /// card: author line links to the profile, avatar always shown as the
+    /// thumbnail (default Steam avatar until known), title optionally linking
+    /// to the game's store page.
+    /// </summary>
     private void NotifyEvent(
         string title,
         string description,
         uint color,
         string? imageUrl = null,
-        IReadOnlyList<(string Name, string Value)>? fields = null)
+        IReadOnlyList<(string Name, string Value)>? fields = null,
+        string? titleUrl = null)
     {
-        _notifier.Notify(
-            title,
-            description,
-            color,
-            imageUrl: imageUrl,
-            thumbnailUrl: null,
-            fields: fields,
-            authorName: PersonaName ?? _account.Username,
-            authorAvatarUrl: AvatarUrl);
+        _notifier.NotifyBatch([
+            new DiscordNotifier.Embed(
+                title,
+                description,
+                color,
+                ImageUrl: imageUrl,
+                ThumbnailUrl: AvatarUrl,
+                Fields: fields,
+                AuthorName: PersonaName ?? _account.Username,
+                AuthorAvatarUrl: AvatarUrl,
+                AuthorUrl: SteamId64 is { } steamId
+                    ? $"https://steamcommunity.com/profiles/{steamId}"
+                    : null,
+                Url: titleUrl),
+        ]);
     }
+
+    private string StoreUrl => $"https://store.steampowered.com/app/{_account.AppId}";
+
+    private string GameHeaderUrl =>
+        $"https://cdn.akamai.steamstatic.com/steam/apps/{_account.AppId}/header.jpg";
 
     private List<(string Name, string Value)> StatsFields()
     {
@@ -339,20 +361,30 @@ public sealed class SteamPresenceWorker
             _account.GameName ?? _gameNames.GetName(_account.AppId) ?? $"App {_account.AppId}";
         long emulated = EmulatedMinutesTotal();
 
+        string gameValue = _account.ExtraAppIds.Count > 0
+            ? $"[{gameName}]({StoreUrl}) *+{_account.ExtraAppIds.Count} more*"
+            : $"[{gameName}]({StoreUrl})";
+
         List<(string, string)> fields =
         [
-            ("Game", $"{gameName} ({_account.AppId})"),
-            ("Emulated", FormatMinutes(emulated)),
-            ("On Steam", SteamPlaytimeMinutes is { } steam ? FormatMinutes(steam) : "—"),
+            ("Game", gameValue),
+            ("Emulated", $"**{FormatMinutes(emulated)}**"),
+            ("On Steam", SteamPlaytimeMinutes is { } steam ? $"**{FormatMinutes(steam)}**" : "—"),
         ];
 
         if (_account.GoalHours > 0)
         {
             double percent = Math.Min(100, emulated / (_account.GoalHours * 60) * 100);
-            fields.Add(("Goal", $"{percent:0} % of {_account.GoalHours} h"));
+            fields.Add(("Goal", $"{ProgressBar(percent)} {percent:0} % of {_account.GoalHours} h"));
         }
 
         return fields;
+    }
+
+    private static string ProgressBar(double percent)
+    {
+        int filled = (int)Math.Round(Math.Clamp(percent, 0, 100) / 20);
+        return new string('▰', filled) + new string('▱', 5 - filled);
     }
 
     /// <summary>
@@ -369,8 +401,7 @@ public sealed class SteamPresenceWorker
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 // Manual pause wins: keep it paused, never auto-resume under it.
-                bool shouldPause = _manualPaused
-                    || (_account.HumanizeHoursPerDay > 0 && IsInHumanBreak(now));
+                bool shouldPause = _manualPaused || IsInHumanBreak(now);
 
                 if (shouldPause && Status == WorkerStatus.InGame)
                 {
@@ -383,10 +414,20 @@ public sealed class SteamPresenceWorker
                     CommitSession();
                     _announcer.ClearPresence(_client, _friends);
                     Status = WorkerStatus.Paused;
+                    _humanBreakStartedAt = now;
                     _events.Add(_account.Username, "muted", "Paused (human break)");
 
                     List<(string, string)> fields = StatsFields();
                     fields.Insert(1, ("Session", FormatMinutes(sessionMinutes)));
+
+                    if (!_manualPaused && ScheduledBreakEndUtc(now) is { } breakEnd)
+                    {
+                        long breakMinutes = (long)(breakEnd - now).TotalMinutes;
+                        fields.Insert(
+                            2,
+                            ("Break", $"~{FormatMinutes(breakMinutes)} — back <t:{breakEnd.ToUnixTimeSeconds()}:t>"));
+                    }
+
                     NotifyEvent(
                         "Paused (human break)",
                         "Presence paused to look human",
@@ -400,11 +441,20 @@ public sealed class SteamPresenceWorker
                     Status = WorkerStatus.InGame;
                     InGameSince = DateTimeOffset.UtcNow;
                     _events.Add(_account.Username, "success", "Break over — back in-game");
+
+                    List<(string, string)> fields = StatsFields();
+
+                    if (_humanBreakStartedAt is { } breakStart)
+                    {
+                        fields.Insert(1, ("Was away", FormatMinutes((long)(now - breakStart).TotalMinutes)));
+                        _humanBreakStartedAt = null;
+                    }
+
                     NotifyEvent(
                         "Break over",
                         "Back in-game",
                         DiscordNotifier.Green,
-                        fields: StatsFields());
+                        fields: fields);
                 }
             }
         }
@@ -414,25 +464,61 @@ public sealed class SteamPresenceWorker
         }
     }
 
-    private bool IsInHumanBreak(DateTimeOffset nowUtc)
+    private bool IsInHumanBreak(DateTimeOffset nowUtc) => HumanBreakEndUtc(nowUtc) is not null;
+
+    /// <summary>
+    /// End (UTC) of the schedule window containing <paramref name="nowUtc"/>,
+    /// or null when no window is active. Windows come from the account's
+    /// behavior profile and are deterministic per account+day.
+    /// </summary>
+    private DateTimeOffset? HumanBreakEndUtc(DateTimeOffset nowUtc)
     {
         DateTime day = nowUtc.UtcDateTime.Date;
         double hoursNow = (nowUtc.UtcDateTime - day).TotalHours;
 
+        foreach ((double start, double duration) in ScheduleWindowsFor(day))
+        {
+            if (InWindow(hoursNow, start, duration))
+            {
+                return WindowEnd(day, start, duration);
+            }
+        }
+
+        // Yesterday's windows can spill past midnight into today.
+        foreach ((double start, double duration) in ScheduleWindowsFor(day.AddDays(-1)))
+        {
+            if (InWindow(hoursNow + 24, start, duration))
+            {
+                return WindowEnd(day.AddDays(-1), start, duration);
+            }
+        }
+
+        return null;
+    }
+
+    private IEnumerable<(double Start, double Duration)> ScheduleWindowsFor(DateTime day) =>
+        _account.Profile switch
+        {
+            BehaviorProfile.Human => HumanWindows(day),
+            BehaviorProfile.Nerd => NerdWindows(day),
+            BehaviorProfile.Shared => SharedWindows(day),
+            _ => CustomWindows(day),
+        };
+
+    /// <summary>Legacy schedule: HumanizeHoursPerDay = sleep (75 %) + two half-breaks.</summary>
+    private IEnumerable<(double Start, double Duration)> CustomWindows(DateTime day)
+    {
         double totalHours = Math.Min(_account.HumanizeHoursPerDay, 20);
+
+        if (totalHours <= 0)
+        {
+            yield break;
+        }
+
         double sleepHours = totalHours * 0.75;
         double breakHours = totalHours - sleepHours;
 
-        if (InWindow(hoursNow, SleepStartFor(day), sleepHours))
-        {
-            return true;
-        }
-
-        // Yesterday's sleep window can spill past midnight into today.
-        if (InWindow(hoursNow + 24, SleepStartFor(day.AddDays(-1)), sleepHours))
-        {
-            return true;
-        }
+        yield return (SleepStartFor(day), sleepHours);
 
         if (breakHours > 0)
         {
@@ -442,13 +528,112 @@ public sealed class SteamPresenceWorker
             double secondBreak = 16 + phase * 2 + breakRandom.NextDouble() * 3; // ~16:00-21:00
             double half = breakHours / 2;
 
-            if (InWindow(hoursNow, firstBreak, half) || InWindow(hoursNow, secondBreak, half))
-            {
-                return true;
-            }
+            yield return (firstBreak, half);
+            yield return (secondBreak, half);
+        }
+    }
+
+    /// <summary>
+    /// Normal person: ~8 h sleep, a work/school block on weekdays plus dinner,
+    /// longer outings on weekends. Plays ~4-7 h/day, more on weekends.
+    /// </summary>
+    private IEnumerable<(double Start, double Duration)> HumanWindows(DateTime day)
+    {
+        Random daily = new(DailySeed(day) ^ 0x48AB);
+        double phase = AccountPhase();
+
+        // Bedtime 22:30-00:30 per account, 7.5-8.5 h of sleep.
+        double bedtime = 22.5 + phase * 2 + (daily.NextDouble() - 0.5);
+        yield return (bedtime, 7.5 + daily.NextDouble());
+
+        bool weekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+
+        if (!weekend)
+        {
+            // Work/school ~08:15-17:30, then dinner.
+            double workStart = 8.25 + phase * 1.5 + (daily.NextDouble() - 0.5) * 0.5;
+            yield return (workStart, 8.5 + daily.NextDouble());
+            yield return (19 + daily.NextDouble(), 0.5 + daily.NextDouble() * 0.5);
+        }
+        else
+        {
+            // Two daytime outings + dinner.
+            yield return (10 + daily.NextDouble() * 2, 1.5 + daily.NextDouble() * 1.5);
+            yield return (15 + daily.NextDouble() * 2, 1 + daily.NextDouble() * 2);
+            yield return (19.5 + daily.NextDouble(), 0.5 + daily.NextDouble() * 0.5);
+        }
+    }
+
+    /// <summary>
+    /// Heavy gamer: sleeps late (01:30-03:30) and short (6-7.5 h), only meal
+    /// breaks during the day. Guarantees well over 8 h in-game (~15 h typical).
+    /// </summary>
+    private IEnumerable<(double Start, double Duration)> NerdWindows(DateTime day)
+    {
+        Random daily = new(DailySeed(day) ^ 0x4E5D);
+        double phase = AccountPhase();
+
+        // Bedtime past midnight: expressed as >24 h so it spills into the next day.
+        double bedtime = 25.5 + phase * 2 + (daily.NextDouble() - 0.5);
+        yield return (bedtime, 6 + daily.NextDouble() * 1.5);
+
+        // Lunch + dinner, occasionally a third short break.
+        yield return (12.5 + daily.NextDouble() * 1.5, 0.4 + daily.NextDouble() * 0.35);
+        yield return (19 + daily.NextDouble() * 1.5, 0.5 + daily.NextDouble() * 0.5);
+
+        if (daily.NextDouble() < 0.5)
+        {
+            yield return (16 + daily.NextDouble() * 2, 0.25 + daily.NextDouble() * 0.25);
+        }
+    }
+
+    /// <summary>
+    /// Shared account (several people trading off): no sleep window, just 3-6
+    /// short scattered gaps, rarely a longer one. ~21-23 h/day in-game.
+    /// </summary>
+    private IEnumerable<(double Start, double Duration)> SharedWindows(DateTime day)
+    {
+        Random daily = new(DailySeed(day) ^ 0x54A2);
+        int gaps = 3 + daily.Next(4);
+
+        for (int i = 0; i < gaps; i++)
+        {
+            yield return (daily.NextDouble() * 24, 0.25 + daily.NextDouble() * 0.75);
         }
 
-        return false;
+        if (daily.NextDouble() < 0.15)
+        {
+            yield return (daily.NextDouble() * 24, 1.5 + daily.NextDouble() * 1.5);
+        }
+    }
+
+    private static DateTimeOffset WindowEnd(DateTime day, double startHours, double durationHours) =>
+        new DateTimeOffset(day, TimeSpan.Zero).AddHours(startHours + durationHours);
+
+    /// <summary>
+    /// End of the current pause as announced: chains contiguous windows (e.g. a
+    /// break running into the sleep window) so the announced resume time matches
+    /// when the loop will actually resume.
+    /// </summary>
+    private DateTimeOffset? ScheduledBreakEndUtc(DateTimeOffset nowUtc)
+    {
+        DateTimeOffset? end = HumanBreakEndUtc(nowUtc);
+
+        // The loop re-checks every minute, so a window starting within a minute
+        // of the previous one keeps the presence paused with no new notification.
+        for (int guard = 0; guard < 8 && end is { } current; guard++)
+        {
+            DateTimeOffset? next = HumanBreakEndUtc(current.AddMinutes(1));
+
+            if (next is null || next <= current)
+            {
+                break;
+            }
+
+            end = next;
+        }
+
+        return end;
     }
 
     /// <summary>
@@ -551,6 +736,8 @@ public sealed class SteamPresenceWorker
                     RefreshProfile();
                 }
 
+                CheckTokenExpiry();
+
                 if (_account.GoalHours > 0
                     && _statsStore.GetSeconds(_account.Username, _account.AppId)
                         >= (long)(_account.GoalHours * 3600))
@@ -561,8 +748,9 @@ public sealed class SteamPresenceWorker
                         "🎯 Goal reached",
                         $"{_account.GoalHours} h emulated, worker stopped",
                         DiscordNotifier.Green,
-                        $"https://cdn.akamai.steamstatic.com/steam/apps/{_account.AppId}/header.jpg",
-                        StatsFields());
+                        GameHeaderUrl,
+                        StatsFields(),
+                        titleUrl: StoreUrl);
                     _stopping = true;
                     _user.LogOff();
                     _client.Disconnect();
@@ -574,6 +762,56 @@ public sealed class SteamPresenceWorker
         {
             // stopping
         }
+    }
+
+    /// <summary>
+    /// Once a day, parses the stored refresh token's JWT expiry and warns on
+    /// Discord (once) when it expires within 7 days.
+    /// </summary>
+    private void CheckTokenExpiry()
+    {
+        if (DateTimeOffset.UtcNow - _lastTokenExpiryCheck < TimeSpan.FromHours(24))
+        {
+            return;
+        }
+
+        _lastTokenExpiryCheck = DateTimeOffset.UtcNow;
+
+        if (SteamTokens.GetExpiry(_tokenStore.Load()) is not { } expiry)
+        {
+            return;
+        }
+
+        TimeSpan remaining = expiry - DateTimeOffset.UtcNow;
+
+        if (remaining > TimeSpan.FromDays(7))
+        {
+            _tokenExpiryWarned = false; // token was renewed since the last warning
+            return;
+        }
+
+        if (_tokenExpiryWarned)
+        {
+            return;
+        }
+
+        _tokenExpiryWarned = true;
+
+        bool canReauth = !string.IsNullOrEmpty(_account.Password)
+            && !string.IsNullOrEmpty(_account.SharedSecret);
+        string action = canReauth
+            ? "Password + shared secret are stored — re-auth will happen automatically."
+            : "Set a password (and ideally a shared secret) so re-auth can happen without you.";
+
+        _logger.Warning("Refresh token expires {Expiry} ({Days:0.#} days)", expiry, remaining.TotalDays);
+        _events.Add(
+            _account.Username,
+            "warning",
+            $"Refresh token expires in {Math.Max(0, remaining.TotalDays):0.#} day(s)");
+        NotifyEvent(
+            "Token expires soon",
+            $"Refresh token expires <t:{expiry.ToUnixTimeSeconds()}:R>. {action}",
+            DiscordNotifier.Orange);
     }
 
     private void CommitSession()

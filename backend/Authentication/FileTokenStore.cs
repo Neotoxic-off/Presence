@@ -1,3 +1,4 @@
+using Presence.Security;
 using Serilog;
 
 namespace Presence.Authentication;
@@ -5,11 +6,13 @@ namespace Presence.Authentication;
 public sealed class FileTokenStore : ITokenStore
 {
     private readonly string _path;
+    private readonly SecretCipher _cipher;
     private readonly ILogger _logger;
 
-    public FileTokenStore(string path, ILogger logger)
+    public FileTokenStore(string path, SecretCipher cipher, ILogger logger)
     {
         _path = path;
+        _cipher = cipher;
         _logger = logger;
     }
 
@@ -22,8 +25,16 @@ public sealed class FileTokenStore : ITokenStore
                 return null;
             }
 
+            string stored = File.ReadAllText(_path).Trim();
+
+            // Transparent migration of tokens written before encryption was enabled.
+            if (_cipher.CanEncrypt && !SecretCipher.IsProtected(stored))
+            {
+                Save(stored);
+            }
+
             _logger.Debug("Refresh token loaded from {Path}", _path);
-            return File.ReadAllText(_path).Trim();
+            return _cipher.Unprotect(stored);
         }
         catch (Exception exception)
         {
@@ -43,7 +54,7 @@ public sealed class FileTokenStore : ITokenStore
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_path, token);
+            File.WriteAllText(_path, _cipher.Protect(token));
             _logger.Information("Refresh token stored at {Path}", _path);
         }
         catch (Exception exception)
