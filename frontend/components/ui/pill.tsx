@@ -19,7 +19,7 @@ export function Pill({ tone = "neutral", icon, className, children, ...props }: 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium [&_svg]:size-3",
+        "inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-medium [&_svg]:size-3",
         TONES[tone],
         className,
       )}

@@ -39,21 +39,6 @@ public sealed class DiscordNotifier
         string? AuthorUrl = null,
         string? Url = null);
 
-    public void Notify(
-        string title,
-        string description,
-        uint color,
-        string? imageUrl = null,
-        string? thumbnailUrl = null,
-        IReadOnlyList<(string Name, string Value)>? fields = null,
-        string? authorName = null,
-        string? authorAvatarUrl = null)
-    {
-        NotifyBatch([
-            new Embed(title, description, color, imageUrl, thumbnailUrl, fields, authorName, authorAvatarUrl),
-        ]);
-    }
-
     /// <summary>
     /// Sends several embeds in one webhook message (chunked by Discord's limit
     /// of 10 embeds per message).

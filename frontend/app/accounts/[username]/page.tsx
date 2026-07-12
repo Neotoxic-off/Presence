@@ -13,6 +13,7 @@ import {
   updateAccount,
   type Account,
   type AccountStatus,
+  type BehaviorProfile,
 } from "@/lib/api";
 import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
@@ -22,7 +23,6 @@ import { TrendChart } from "@/components/trend-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/ui/pill";
 import { PersonaPill } from "@/components/persona-pill";
 
@@ -46,32 +46,49 @@ const STATUS_LABELS: Record<AccountStatus, string> = {
   InGame: "In-Game",
   Connecting: "Connecting",
   Authenticating: "Authenticating",
-  Paused: "Paused (human break)",
+  Paused: "Paused — human break",
   PlayingElsewhere: "Playing elsewhere",
-  InUseElsewhere: "In use",
+  InUseElsewhere: "In use elsewhere",
   Error: "Error",
-  Stopped: "Stopped",
+  Stopped: "Offline",
 };
 
-function HumanizeControl({
+/* Steam profile treatment: the avatar frame carries the state color. */
+const STATUS_RINGS: Record<AccountStatus, string> = {
+  InGame: "ring-success",
+  Connecting: "ring-warning",
+  Authenticating: "ring-warning",
+  Paused: "ring-muted-foreground/50",
+  PlayingElsewhere: "ring-primary",
+  InUseElsewhere: "ring-primary",
+  Error: "ring-destructive",
+  Stopped: "ring-border",
+};
+
+const PROFILE_HINTS: Record<BehaviorProfile, string> = {
+  Custom: "Downtime driven by the hours set on the edit form. 0 = always on.",
+  Human: "Sleeps 8 h, works weekdays — plays ~4-7 h/day.",
+  Nerd: "Sleeps late and short, meal breaks only — 8 h+ per day.",
+  Shared: "Several people trading off — near 24/7 with short gaps.",
+};
+
+function ProfileControl({
   username,
   initial,
   onError,
 }: {
   username: string;
-  initial: number;
+  initial: BehaviorProfile;
   onError: (message: string) => void;
 }) {
-  const [value, setValue] = useState(String(initial));
+  const [value, setValue] = useState<BehaviorProfile>(initial);
   const [saving, setSaving] = useState(false);
-  const dirty = (Number(value) || 0) !== initial;
+  const dirty = value !== initial;
 
   async function save() {
     setSaving(true);
     try {
-      await updateAccount(username, {
-        humanizeHours: Math.min(Math.max(Number(value) || 0, 0), 20),
-      });
+      await updateAccount(username, { profile: value });
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -82,29 +99,28 @@ function HumanizeControl({
   return (
     <Card className="rise-in">
       <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
-      <div>
-        <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-          Human breaks
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Sleep window + random daytime breaks, per account. 0 = always on.
-        </p>
-      </div>
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Input
-          type="number"
-          min={0}
-          max={20}
-          step={0.5}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          className="h-8 w-20"
-        />
-        h / day
-        <Button size="sm" onClick={() => void save()} disabled={!dirty || saving}>
-          {saving ? "Saving…" : "Save"}
-        </Button>
-      </div>
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+            Play schedule
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{PROFILE_HINTS[value]}</p>
+        </div>
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <select
+            value={value}
+            onChange={(event) => setValue(event.target.value as BehaviorProfile)}
+            aria-label="Behavior profile"
+            className="flex h-8 w-44 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <option value="Custom">Custom</option>
+            <option value="Human">Human</option>
+            <option value="Nerd">Nerd</option>
+            <option value="Shared">Shared account</option>
+          </select>
+          <Button size="sm" onClick={() => void save()} disabled={!dirty || saving}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
@@ -230,7 +246,7 @@ export default function AccountDashboard() {
               <PlayerAvatar
                 username={account.username}
                 name={account.personaName}
-                className="size-16 shrink-0 border border-border/60 text-lg"
+                className={`size-16 shrink-0 text-lg ring-2 ${STATUS_RINGS[account.status]}`}
               />
               <GameCapsule
                 key={account.appId}
@@ -355,10 +371,10 @@ export default function AccountDashboard() {
               />
             </div>
 
-            <HumanizeControl
-              key={`${account.username}-${account.humanizeHours}`}
+            <ProfileControl
+              key={`${account.username}-${account.profile}`}
               username={account.username}
-              initial={account.humanizeHours}
+              initial={account.profile}
               onError={setError}
             />
 

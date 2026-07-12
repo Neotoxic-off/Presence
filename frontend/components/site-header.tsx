@@ -25,7 +25,8 @@ export function SiteHeader() {
               Presence
             </span>
           </Link>
-          <nav className="flex items-center gap-1">
+          {/* Steam store-style nav: plain uppercase links, the active one carries the accent. */}
+          <nav className="flex h-14 items-stretch gap-5">
             {NAV.map((item) => {
               const active =
                 item.href === "/"
@@ -36,13 +37,19 @@ export function SiteHeader() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "rounded-md px-3 py-1.5 text-xs uppercase tracking-[0.15em] transition-colors",
+                    "relative flex items-center text-xs font-bold uppercase tracking-[0.15em] transition-colors",
                     active
-                      ? "bg-secondary text-foreground"
+                      ? "text-primary"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {item.label}
+                  {active && (
+                    <span
+                      className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
+                      aria-hidden
+                    />
+                  )}
                 </Link>
               );
             })}

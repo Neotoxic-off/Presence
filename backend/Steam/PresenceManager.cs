@@ -74,18 +74,23 @@ public sealed class PresenceManager
     public void NotifyAppStarted()
     {
         int count = _repository.GetAll().Count;
-        _notifier.Notify(
-            "Presence started",
-            $"Service is up — managing {count} account{(count == 1 ? "" : "s")}.",
-            DiscordNotifier.Green);
+        _notifier.NotifyBatch([
+            new DiscordNotifier.Embed(
+                "Presence started",
+                "Service is up.",
+                DiscordNotifier.Green,
+                Fields: [("Accounts", $"**{count}**")]),
+        ]);
     }
 
     public void NotifyAppStopping()
     {
-        _notifier.Notify(
-            "Presence stopping",
-            "Service is shutting down — all presence sessions ended.",
-            DiscordNotifier.Orange);
+        _notifier.NotifyBatch([
+            new DiscordNotifier.Embed(
+                "Presence stopping",
+                "Service is shutting down — all presence sessions ended.",
+                DiscordNotifier.Orange),
+        ]);
     }
 
     public bool SetManualPause(string username, bool paused)

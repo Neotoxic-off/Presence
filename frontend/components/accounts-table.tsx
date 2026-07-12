@@ -1,7 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Clock, Gamepad2, Moon, Pause, Pencil, Play, Square, Trash2 } from "lucide-react";
+import {
+  Clock,
+  EllipsisVertical,
+  Gamepad2,
+  Moon,
+  Pause,
+  Pencil,
+  Play,
+  Square,
+  Trash2,
+} from "lucide-react";
 
 import {
   deleteAccount,
@@ -16,46 +26,45 @@ import { cn } from "@/lib/utils";
 import { formatHours } from "@/lib/format";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
 import { PersonaPill } from "@/components/persona-pill";
-
-const STATUS_VARIANTS: Record<
-  AccountStatus,
-  "default" | "success" | "warning" | "destructive" | "muted"
-> = {
-  InGame: "success",
-  Connecting: "warning",
-  Authenticating: "warning",
-  Paused: "muted",
-  PlayingElsewhere: "default",
-  InUseElsewhere: "default",
-  Error: "destructive",
-  Stopped: "muted",
-};
 
 const STATUS_LABELS: Record<AccountStatus, string> = {
   InGame: "In-Game",
   Connecting: "Connecting",
   Authenticating: "Authenticating",
-  Paused: "Paused (human break)",
+  Paused: "Paused — human break",
   PlayingElsewhere: "Playing elsewhere",
-  InUseElsewhere: "In use",
+  InUseElsewhere: "In use elsewhere",
   Error: "Error",
-  Stopped: "Stopped",
+  Stopped: "Offline",
 };
 
-const STATUS_DOTS: Record<AccountStatus, string> = {
-  InGame: "bg-success pulse-dot",
-  Connecting: "bg-warning",
-  Authenticating: "bg-warning",
-  Paused: "bg-muted-foreground/60",
-  PlayingElsewhere: "bg-primary",
-  InUseElsewhere: "bg-primary",
-  Error: "bg-destructive",
-  Stopped: "bg-muted-foreground/40",
+/* Steam friends-list treatment: the avatar frame and the status line
+   carry the state color; in-game is green, just like on Steam. */
+const STATUS_RINGS: Record<AccountStatus, string> = {
+  InGame: "ring-success",
+  Connecting: "ring-warning",
+  Authenticating: "ring-warning",
+  Paused: "ring-muted-foreground/50",
+  PlayingElsewhere: "ring-primary",
+  InUseElsewhere: "ring-primary",
+  Error: "ring-destructive",
+  Stopped: "ring-border",
+};
+
+const STATUS_TEXT: Record<AccountStatus, string> = {
+  InGame: "text-success",
+  Connecting: "text-warning",
+  Authenticating: "text-warning",
+  Paused: "text-muted-foreground",
+  PlayingElsewhere: "text-primary",
+  InUseElsewhere: "text-primary",
+  Error: "text-destructive",
+  Stopped: "text-muted-foreground/70",
 };
 
 interface AccountsTableProps {
@@ -151,35 +160,44 @@ export function AccountsTable({
                   />
 
                   <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <div className="relative shrink-0">
-                      <PlayerAvatar
-                        username={account.username}
-                        name={account.personaName}
-                        className="size-9"
-                      />
-                      <span
-                        className={cn(
-                          "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-card",
-                          STATUS_DOTS[account.status],
-                        )}
-                        aria-hidden
-                      />
-                    </div>
+                    <PlayerAvatar
+                      username={account.username}
+                      name={account.personaName}
+                      className={cn(
+                        "size-10 shrink-0 ring-2",
+                        STATUS_RINGS[account.status],
+                      )}
+                    />
                     <div className="min-w-0">
                       <Link
                         href={`/accounts/${encodeURIComponent(account.username)}`}
-                        className="block truncate text-sm font-bold hover:text-primary hover:underline"
+                        className={cn(
+                          "block truncate text-sm font-bold hover:underline",
+                          inGame ? "text-success" : "hover:text-primary",
+                        )}
                       >
                         {account.personaName ?? account.username}
                       </Link>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <Pill icon={<Gamepad2 />}>
-                          {account.gameName ?? `App ${account.appId}`}
-                        </Pill>
+                      <p
+                        className={cn(
+                          "truncate text-xs",
+                          STATUS_TEXT[account.status],
+                        )}
+                      >
+                        {STATUS_LABELS[account.status]}
+                        {inGame && ` · ${account.gameName ?? `App ${account.appId}`}`}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {!inGame && (
+                          <Pill icon={<Gamepad2 />}>
+                            {account.gameName ?? `App ${account.appId}`}
+                          </Pill>
+                        )}
                         <Pill tone="primary" icon={<Clock />}>
                           <span className="font-semibold">
                             {formatHours(account.emulatedMinutes)}
                           </span>
+                          &nbsp;on record
                         </Pill>
                         <PersonaPill state={account.personaState} />
                         {account.profile !== "Custom" ? (
@@ -202,72 +220,64 @@ export function AccountsTable({
                     </div>
                   </div>
 
-                  <Badge variant={STATUS_VARIANTS[account.status]}>
-                    {STATUS_LABELS[account.status]}
-                  </Badge>
-
                   {!readOnly && (
                     <div className="flex items-center gap-1.5">
                       {running ? (
                         <Button
-                          size="icon"
+                          size="sm"
                           variant="secondary"
                           aria-label={`Stop ${account.username}`}
-                          title="Stop"
                           onClick={() => void run(() => stopAccount(account.username))}
                         >
-                          <Square />
+                          <Square /> Stop
                         </Button>
                       ) : (
                         <Button
-                          size="icon"
+                          size="sm"
                           aria-label={`Start ${account.username}`}
-                          title="Start"
                           onClick={() => void run(() => startAccount(account.username))}
                         >
-                          <Play />
+                          <Play /> Start
                         </Button>
                       )}
-                      {running &&
-                        (account.manuallyPaused ? (
+                      <Menu
+                        trigger={
                           <Button
                             size="icon"
-                            aria-label={`Resume ${account.username}`}
-                            title="Resume presence"
-                            onClick={() => void run(() => resumeAccount(account.username))}
+                            variant="ghost"
+                            aria-label={`More actions for ${account.username}`}
                           >
-                            <Play />
+                            <EllipsisVertical />
                           </Button>
-                        ) : (
-                          <Button
-                            size="icon"
-                            variant="secondary"
-                            aria-label={`Pause ${account.username}`}
-                            title="Pause presence (lets you launch the real game)"
-                            onClick={() => void run(() => pauseAccount(account.username))}
-                          >
-                            <Pause />
-                          </Button>
-                        ))}
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Edit ${account.username}`}
-                        title="Edit"
-                        onClick={() => onEdit?.(account)}
+                        }
                       >
-                        <Pencil />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Delete ${account.username}`}
-                        title="Delete"
-                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => handleDelete(account)}
-                      >
-                        <Trash2 />
-                      </Button>
+                        {running &&
+                          (account.manuallyPaused ? (
+                            <MenuItem
+                              onClick={() =>
+                                void run(() => resumeAccount(account.username))
+                              }
+                            >
+                              <Play /> Resume presence
+                            </MenuItem>
+                          ) : (
+                            <MenuItem
+                              title="Lets you launch the real game"
+                              onClick={() =>
+                                void run(() => pauseAccount(account.username))
+                              }
+                            >
+                              <Pause /> Pause presence
+                            </MenuItem>
+                          ))}
+                        <MenuItem onClick={() => onEdit?.(account)}>
+                          <Pencil /> Edit account
+                        </MenuItem>
+                        <MenuSeparator />
+                        <MenuItem destructive onClick={() => handleDelete(account)}>
+                          <Trash2 /> Delete account
+                        </MenuItem>
+                      </Menu>
                     </div>
                   )}
 

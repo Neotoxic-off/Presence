@@ -152,8 +152,9 @@ public sealed class SteamPresenceWorker
             _events.Add(_account.Username, "error", "Authentication failed");
             NotifyEvent(
                 "Authentication failed",
-                "Check password / Steam Guard",
-                DiscordNotifier.Red);
+                "Steam rejected the credentials.",
+                DiscordNotifier.Red,
+                fields: [("Action", "Check password / Steam Guard")]);
             _stopping = true;
             _client.Disconnect();
             return;
@@ -175,8 +176,9 @@ public sealed class SteamPresenceWorker
             _events.Add(_account.Username, "error", $"Logon failed: {callback.Result}");
             NotifyEvent(
                 "Logon failed",
-                $"{callback.Result}",
-                DiscordNotifier.Red);
+                "Steam refused the logon.",
+                DiscordNotifier.Red,
+                fields: [("Result", $"`{callback.Result}`")]);
             _logger.Error(
                 "Logon failed: {Result} / {ExtendedResult}",
                 callback.Result,
@@ -810,8 +812,9 @@ public sealed class SteamPresenceWorker
             $"Refresh token expires in {Math.Max(0, remaining.TotalDays):0.#} day(s)");
         NotifyEvent(
             "Token expires soon",
-            $"Refresh token expires <t:{expiry.ToUnixTimeSeconds()}:R>. {action}",
-            DiscordNotifier.Orange);
+            action,
+            DiscordNotifier.Orange,
+            fields: [("Expires", $"<t:{expiry.ToUnixTimeSeconds()}:R>")]);
     }
 
     private void CommitSession()
@@ -987,8 +990,9 @@ public sealed class SteamPresenceWorker
         {
             NotifyEvent(
                 "Logged off",
-                $"{callback.Result}",
-                DiscordNotifier.Orange);
+                "Steam ended the session.",
+                DiscordNotifier.Orange,
+                fields: [("Result", $"`{callback.Result}`")]);
         }
     }
 
