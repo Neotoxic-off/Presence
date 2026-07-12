@@ -41,10 +41,7 @@ export function GameCapsule({ appId, className }: GameCapsuleProps) {
       src={`/api/apps/${appId}/image`}
       alt=""
       loading="lazy"
-      className={cn(
-        "capsule-hover shrink-0 rounded-sm border border-border/60 object-cover",
-        className,
-      )}
+      className={cn("shrink-0 rounded-sm border border-border/60 object-cover", className)}
       onError={() => setFailed(true)}
     />
   );

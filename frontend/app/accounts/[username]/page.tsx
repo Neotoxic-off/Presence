@@ -46,23 +46,11 @@ const STATUS_LABELS: Record<AccountStatus, string> = {
   InGame: "In-Game",
   Connecting: "Connecting",
   Authenticating: "Authenticating",
-  Paused: "Paused — human break",
+  Paused: "Paused (human break)",
   PlayingElsewhere: "Playing elsewhere",
-  InUseElsewhere: "In use elsewhere",
+  InUseElsewhere: "In use",
   Error: "Error",
-  Stopped: "Offline",
-};
-
-/* Steam profile treatment: the avatar frame carries the state color. */
-const STATUS_RINGS: Record<AccountStatus, string> = {
-  InGame: "ring-success",
-  Connecting: "ring-warning",
-  Authenticating: "ring-warning",
-  Paused: "ring-muted-foreground/50",
-  PlayingElsewhere: "ring-primary",
-  InUseElsewhere: "ring-primary",
-  Error: "ring-destructive",
-  Stopped: "ring-border",
+  Stopped: "Stopped",
 };
 
 const PROFILE_HINTS: Record<BehaviorProfile, string> = {
@@ -246,7 +234,7 @@ export default function AccountDashboard() {
               <PlayerAvatar
                 username={account.username}
                 name={account.personaName}
-                className={`size-16 shrink-0 text-lg ring-2 ${STATUS_RINGS[account.status]}`}
+                className="size-16 shrink-0 border border-border/60 text-lg"
               />
               <GameCapsule
                 key={account.appId}

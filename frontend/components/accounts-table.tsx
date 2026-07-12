@@ -26,45 +26,59 @@ import { cn } from "@/lib/utils";
 import { formatHours } from "@/lib/format";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
 import { PersonaPill } from "@/components/persona-pill";
 
+const STATUS_VARIANTS: Record<
+  AccountStatus,
+  "default" | "success" | "warning" | "destructive" | "muted"
+> = {
+  InGame: "success",
+  Connecting: "warning",
+  Authenticating: "warning",
+  Paused: "muted",
+  PlayingElsewhere: "default",
+  InUseElsewhere: "default",
+  Error: "destructive",
+  Stopped: "muted",
+};
+
 const STATUS_LABELS: Record<AccountStatus, string> = {
   InGame: "In-Game",
   Connecting: "Connecting",
   Authenticating: "Authenticating",
-  Paused: "Paused — human break",
+  Paused: "Paused (human break)",
   PlayingElsewhere: "Playing elsewhere",
-  InUseElsewhere: "In use elsewhere",
+  InUseElsewhere: "In use",
   Error: "Error",
-  Stopped: "Offline",
+  Stopped: "Stopped",
 };
 
-/* Steam friends-list treatment: the avatar frame and the status line
-   carry the state color; in-game is green, just like on Steam. */
-const STATUS_RINGS: Record<AccountStatus, string> = {
-  InGame: "ring-success",
-  Connecting: "ring-warning",
-  Authenticating: "ring-warning",
-  Paused: "ring-muted-foreground/50",
-  PlayingElsewhere: "ring-primary",
-  InUseElsewhere: "ring-primary",
-  Error: "ring-destructive",
-  Stopped: "ring-border",
+const STATUS_DOTS: Record<AccountStatus, string> = {
+  InGame: "bg-success pulse-dot",
+  Connecting: "bg-warning",
+  Authenticating: "bg-warning",
+  Paused: "bg-muted-foreground/60",
+  PlayingElsewhere: "bg-primary",
+  InUseElsewhere: "bg-primary",
+  Error: "bg-destructive",
+  Stopped: "bg-muted-foreground/40",
 };
 
-const STATUS_TEXT: Record<AccountStatus, string> = {
-  InGame: "text-success",
-  Connecting: "text-warning",
-  Authenticating: "text-warning",
-  Paused: "text-muted-foreground",
-  PlayingElsewhere: "text-primary",
-  InUseElsewhere: "text-primary",
-  Error: "text-destructive",
-  Stopped: "text-muted-foreground/70",
+/* Active accounts first, problems surfaced before idle ones. */
+const STATUS_ORDER: Record<AccountStatus, number> = {
+  InGame: 0,
+  Connecting: 1,
+  Authenticating: 1,
+  PlayingElsewhere: 2,
+  InUseElsewhere: 2,
+  Paused: 3,
+  Error: 4,
+  Stopped: 5,
 };
 
 interface AccountsTableProps {
@@ -133,7 +147,15 @@ export function AccountsTable({
           </div>
         ) : (
           <ul className="divide-y divide-border/70 border-t border-border/70">
-            {accounts.map((account) => {
+            {[...accounts]
+              .sort(
+                (a, b) =>
+                  STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+                  (a.personaName ?? a.username).localeCompare(
+                    b.personaName ?? b.username,
+                  ),
+              )
+              .map((account) => {
               const inGame = account.status === "InGame";
               const running =
                 account.status !== "Stopped" && account.status !== "Error";
@@ -160,46 +182,38 @@ export function AccountsTable({
                   />
 
                   <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <PlayerAvatar
-                      username={account.username}
-                      name={account.personaName}
-                      className={cn(
-                        "size-10 shrink-0 ring-2",
-                        STATUS_RINGS[account.status],
-                      )}
-                    />
+                    <div className="relative shrink-0">
+                      <PlayerAvatar
+                        username={account.username}
+                        name={account.personaName}
+                        className="size-9"
+                      />
+                      <span
+                        className={cn(
+                          "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-card",
+                          STATUS_DOTS[account.status],
+                        )}
+                        aria-hidden
+                      />
+                    </div>
                     <div className="min-w-0">
                       <Link
                         href={`/accounts/${encodeURIComponent(account.username)}`}
-                        className={cn(
-                          "block truncate text-sm font-bold hover:underline",
-                          inGame ? "text-success" : "hover:text-primary",
-                        )}
+                        className="block truncate text-sm font-bold hover:text-primary hover:underline"
                       >
                         {account.personaName ?? account.username}
                       </Link>
-                      <p
-                        className={cn(
-                          "truncate text-xs",
-                          STATUS_TEXT[account.status],
-                        )}
-                      >
-                        {STATUS_LABELS[account.status]}
-                        {inGame && ` · ${account.gameName ?? `App ${account.appId}`}`}
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {!inGame && (
-                          <Pill icon={<Gamepad2 />}>
-                            {account.gameName ?? `App ${account.appId}`}
-                          </Pill>
-                        )}
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <Pill icon={<Gamepad2 />}>
+                          {account.gameName ?? `App ${account.appId}`}
+                          {account.extraAppIds.length > 0 &&
+                            ` +${account.extraAppIds.length}`}
+                        </Pill>
                         <Pill tone="primary" icon={<Clock />}>
                           <span className="font-semibold">
                             {formatHours(account.emulatedMinutes)}
                           </span>
-                          &nbsp;on record
                         </Pill>
-                        <PersonaPill state={account.personaState} />
                         {account.profile !== "Custom" ? (
                           <Pill tone="muted" icon={<Moon />}>
                             {account.profile}
@@ -211,14 +225,14 @@ export function AccountsTable({
                             </Pill>
                           )
                         )}
-                        {account.extraAppIds.length > 0 && (
-                          <Pill tone="muted" icon={<Gamepad2 />}>
-                            +{account.extraAppIds.length}
-                          </Pill>
-                        )}
+                        <PersonaPill state={account.personaState} />
                       </div>
                     </div>
                   </div>
+
+                  <Badge variant={STATUS_VARIANTS[account.status]}>
+                    {STATUS_LABELS[account.status]}
+                  </Badge>
 
                   {!readOnly && (
                     <div className="flex items-center gap-1.5">

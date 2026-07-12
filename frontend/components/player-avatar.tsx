@@ -25,7 +25,7 @@ export function PlayerAvatar({ username, name, className }: PlayerAvatarProps) {
       <div
         aria-hidden
         className={cn(
-          "flex items-center justify-center rounded-sm bg-secondary text-xs font-semibold text-muted-foreground",
+          "flex items-center justify-center rounded-full bg-secondary text-xs font-semibold text-muted-foreground",
           className,
         )}
       >
@@ -40,7 +40,7 @@ export function PlayerAvatar({ username, name, className }: PlayerAvatarProps) {
       src={`/api/players/${encodeURIComponent(username)}/avatar`}
       alt=""
       loading="lazy"
-      className={cn("rounded-sm object-cover", className)}
+      className={cn("rounded-full object-cover", className)}
       onError={() => setFailed(true)}
     />
   );
