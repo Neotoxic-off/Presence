@@ -56,8 +56,7 @@ internal static class Program
 
             app.Lifetime.ApplicationStarted.Register(() =>
             {
-                manager.NotifyAppStarted();
-                _ = manager.StartAllAutoStartAsync(app.Lifetime.ApplicationStopping);
+                _ = manager.StartAndAnnounceAsync(app.Lifetime.ApplicationStopping);
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
             });
 

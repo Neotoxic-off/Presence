@@ -35,7 +35,8 @@ public sealed class SteamPresenceWorker
     private bool _sessionConflict;
     private DateTimeOffset _lastConnectNotification = DateTimeOffset.MinValue;
     private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
-    private bool _conflictNotified;
+    private volatile bool _conflictNotified;
+    private volatile bool _recoveryPending;
     private volatile bool _manualPaused;
     private volatile bool _playingElsewhere;
     private int _reconnectAttempts;
@@ -234,6 +235,14 @@ public sealed class SteamPresenceWorker
             _announcer.ClearPresence(_client, _friends);
             Status = WorkerStatus.PlayingElsewhere;
             _events.Add(_account.Username, "info", "Playing for real elsewhere — staying paused");
+
+            // A conflict episode is still open: watch for the real session to end,
+            // so the recovery is announced whenever the presence comes back.
+            if (_conflictNotified)
+            {
+                _ = ConfirmRecoveryAsync();
+            }
+
             return;
         }
 
@@ -241,28 +250,43 @@ public sealed class SteamPresenceWorker
         Status = WorkerStatus.InGame;
         InGameSince = DateTimeOffset.UtcNow;
 
-        // Recovering from a conflict: confirm the session held ~90s, then send a
-        // single "Reconnected" (avoids flap spam without a 15-minute silence).
+        if (!_conflictNotified)
+        {
+            // During a conflict episode the kick/relogon cycle would flood the log.
+            _events.Add(_account.Username, "success", "Connected and shown in-game");
+        }
+
+        AnnounceInGame("Connected", "Now shown in-game", rateLimited: true);
+    }
+
+    /// <summary>
+    /// Every return to the in-game state funnels here. During an open conflict
+    /// episode the regular notice is replaced by a recovery watcher, so the
+    /// account is never silently back in-game.
+    /// </summary>
+    private void AnnounceInGame(string title, string description, bool rateLimited)
+    {
         if (_conflictNotified)
         {
             _ = ConfirmRecoveryAsync();
+            return;
         }
 
-        // Rate-limited, and silent during a conflict episode (the kick/relogon
-        // cycle would otherwise flood the webhook).
-        if (!_conflictNotified
-            && DateTimeOffset.UtcNow - _lastConnectNotification > TimeSpan.FromMinutes(10))
+        // Rate-limited on reconnects: a flapping connection would flood the webhook.
+        if (rateLimited
+            && DateTimeOffset.UtcNow - _lastConnectNotification <= TimeSpan.FromMinutes(10))
         {
-            _lastConnectNotification = DateTimeOffset.UtcNow;
-            _events.Add(_account.Username, "success", "Connected and shown in-game");
-            NotifyEvent(
-                "Connected",
-                "Now shown in-game",
-                DiscordNotifier.Green,
-                GameHeaderUrl,
-                StatsFields(),
-                titleUrl: StoreUrl);
+            return;
         }
+
+        _lastConnectNotification = DateTimeOffset.UtcNow;
+        NotifyEvent(
+            title,
+            description,
+            DiscordNotifier.Green,
+            GameHeaderUrl,
+            StatsFields(),
+            titleUrl: StoreUrl);
     }
 
     public uint AppId => _account.AppId;
@@ -859,23 +883,60 @@ public sealed class SteamPresenceWorker
         }
     }
 
+    /// <summary>
+    /// Closes a conflict episode: waits for the presence to hold in-game for 90
+    /// uninterrupted seconds, then announces the recovery once. A human break or
+    /// a real play session in between only postpones the confirmation — it never
+    /// cancels it, which used to leave the account silent for good. Gives up only
+    /// when the account is kicked again (a new logon starts a fresh watcher).
+    /// </summary>
     private async Task ConfirmRecoveryAsync()
     {
-        DateTimeOffset loggedOnAt = _lastLogonAt;
-        await Task.Delay(TimeSpan.FromSeconds(90));
-
-        // Still up, same session, not kicked again → the conflict is over.
-        if (_conflictNotified
-            && Status == WorkerStatus.InGame
-            && _lastLogonAt == loggedOnAt)
+        if (_recoveryPending)
         {
-            _conflictNotified = false;
-            _events.Add(_account.Username, "success", "Reconnected — session stable");
-            NotifyEvent(
-                "Reconnected",
-                "Session stable, back in-game",
-                DiscordNotifier.Green,
-                fields: StatsFields());
+            return; // one watcher per conflict episode
+        }
+
+        _recoveryPending = true;
+
+        try
+        {
+            DateTimeOffset loggedOnAt = _lastLogonAt;
+            DateTimeOffset? inGameSince = null;
+
+            while (_running && !_stopping && _conflictNotified && _lastLogonAt == loggedOnAt)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10));
+
+                if (Status != WorkerStatus.InGame)
+                {
+                    inGameSince = null; // paused / playing elsewhere: wait it out
+                    continue;
+                }
+
+                inGameSince ??= DateTimeOffset.UtcNow;
+
+                if (DateTimeOffset.UtcNow - inGameSince < TimeSpan.FromSeconds(90))
+                {
+                    continue;
+                }
+
+                _conflictNotified = false;
+                _lastConnectNotification = DateTimeOffset.UtcNow;
+                _events.Add(_account.Username, "success", "Reconnected — session stable");
+                NotifyEvent(
+                    "Reconnected",
+                    "Session stable, back in-game",
+                    DiscordNotifier.Green,
+                    GameHeaderUrl,
+                    StatsFields(),
+                    titleUrl: StoreUrl);
+                return;
+            }
+        }
+        finally
+        {
+            _recoveryPending = false;
         }
     }
 
@@ -949,6 +1010,7 @@ public sealed class SteamPresenceWorker
             _announcer.Announce(_client, _friends);
             Status = WorkerStatus.InGame;
             InGameSince = DateTimeOffset.UtcNow;
+            AnnounceInGame("Back in-game", "Real game ended, emulation resumed", rateLimited: false);
         }
     }
 

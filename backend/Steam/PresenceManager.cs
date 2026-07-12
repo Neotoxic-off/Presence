@@ -71,17 +71,81 @@ public sealed class PresenceManager
 
     public IReadOnlyList<ActivityEvent> GetRecentEvents(int limit) => _events.GetRecent(limit);
 
-    public void NotifyAppStarted()
+    /// <summary>
+    /// Starts the auto-start accounts, then reports the roster on Discord once
+    /// the workers have had time to log on — sending it any earlier would just
+    /// report every account as stopped.
+    /// </summary>
+    public async Task StartAndAnnounceAsync(CancellationToken cancellationToken)
     {
-        int count = _repository.GetAll().Count;
-        _notifier.NotifyBatch([
+        try
+        {
+            await StartAllAutoStartAsync(cancellationToken);
+            await Task.Delay(TimeSpan.FromSeconds(20), cancellationToken);
+            NotifyAppStarted();
+        }
+        catch (OperationCanceledException)
+        {
+            // shutting down before the roster could be sent
+        }
+    }
+
+    private void NotifyAppStarted()
+    {
+        IReadOnlyList<AccountRecord> accounts = _repository.GetAll();
+        int live = accounts.Count(account => IsRunning(account.Username));
+
+        List<DiscordNotifier.Embed> embeds =
+        [
             new DiscordNotifier.Embed(
                 "Presence started",
                 "Service is up.",
                 DiscordNotifier.Green,
-                Fields: [("Accounts", $"**{count}**")]),
-        ]);
+                Fields:
+                [
+                    ("Accounts", $"**{accounts.Count}**"),
+                    ("Running", $"**{live}**"),
+                ]),
+        ];
+
+        foreach (AccountRecord account in accounts)
+        {
+            AccountSnapshot snapshot = GetSnapshot(account);
+            string game = account.GameName ?? snapshot.ResolvedGameName ?? $"App {account.AppId}";
+            string avatarUrl = SteamAvatars.UrlFor(GetAvatarHash(account.Username));
+            string status = snapshot.Status == WorkerStatus.Stopped && !account.AutoStart
+                ? "Stopped — auto-start off"
+                : snapshot.Status.ToString();
+
+            embeds.Add(new DiscordNotifier.Embed(
+                status,
+                snapshot.LastError ?? string.Empty,
+                StatusColor(snapshot.Status),
+                ThumbnailUrl: avatarUrl,
+                Fields:
+                [
+                    ("Game", $"[{game}](https://store.steampowered.com/app/{account.AppId})"),
+                    ("Emulated", $"**{FormatHours(snapshot.EmulatedMinutes)}**"),
+                    ("Profile", account.Profile.ToString()),
+                ],
+                AuthorName: snapshot.PersonaName ?? account.Username,
+                AuthorAvatarUrl: avatarUrl,
+                AuthorUrl: GetSteamId64(account.Username) is { } steamId
+                    ? $"https://steamcommunity.com/profiles/{steamId}"
+                    : null));
+        }
+
+        _notifier.NotifyBatch(embeds);
     }
+
+    private static uint StatusColor(WorkerStatus status) => status switch
+    {
+        WorkerStatus.InGame => DiscordNotifier.Green,
+        WorkerStatus.Connecting or WorkerStatus.Authenticating => DiscordNotifier.Orange,
+        WorkerStatus.PlayingElsewhere or WorkerStatus.InUseElsewhere => DiscordNotifier.Pink,
+        WorkerStatus.Error => DiscordNotifier.Red,
+        _ => DiscordNotifier.Gray,
+    };
 
     public void NotifyAppStopping()
     {
