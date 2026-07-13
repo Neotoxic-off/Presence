@@ -84,6 +84,7 @@ const STATUS_ORDER: Record<AccountStatus, number> = {
 interface AccountsTableProps {
   accounts: Account[] | null;
   onEdit?: (account: Account) => void;
+  onConfigureGames?: (account: Account) => void;
   onError: (message: string) => void;
   // Dashboard view: hide start/stop/edit/delete, keep it monitoring-only.
   readOnly?: boolean;
@@ -93,6 +94,7 @@ interface AccountsTableProps {
 export function AccountsTable({
   accounts,
   onEdit,
+  onConfigureGames,
   onError,
   readOnly = false,
   emptyHint = "No accounts yet. Add one below to get started.",
@@ -205,7 +207,9 @@ export function AccountsTable({
                       </Link>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <Pill icon={<Gamepad2 />}>
-                          {account.gameName ?? `App ${account.appId}`}
+                          {account.appId === 0
+                            ? "No game yet"
+                            : (account.gameName ?? `App ${account.appId}`)}
                           {account.extraAppIds.length > 0 &&
                             ` +${account.extraAppIds.length}`}
                         </Pill>
@@ -244,6 +248,14 @@ export function AccountsTable({
                           onClick={() => void run(() => stopAccount(account.username))}
                         >
                           <Square /> Stop
+                        </Button>
+                      ) : account.appId === 0 && onConfigureGames ? (
+                        <Button
+                          size="sm"
+                          aria-label={`Pick games for ${account.username}`}
+                          onClick={() => onConfigureGames(account)}
+                        >
+                          <Gamepad2 /> Pick games
                         </Button>
                       ) : (
                         <Button
@@ -284,6 +296,11 @@ export function AccountsTable({
                               <Pause /> Pause presence
                             </MenuItem>
                           ))}
+                        {onConfigureGames && (
+                          <MenuItem onClick={() => onConfigureGames(account)}>
+                            <Gamepad2 /> Games…
+                          </MenuItem>
+                        )}
                         <MenuItem onClick={() => onEdit?.(account)}>
                           <Pencil /> Edit account
                         </MenuItem>

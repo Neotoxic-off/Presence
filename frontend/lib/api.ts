@@ -72,6 +72,18 @@ export interface AppSearchResult {
   name: string;
 }
 
+export interface CatalogEntry {
+  appId: number;
+  name: string;
+}
+
+export interface CatalogPage {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: CatalogEntry[];
+}
+
 const BASE = "/api/accounts";
 
 async function ensureOk(response: Response): Promise<Response> {
@@ -123,6 +135,22 @@ export async function searchApps(query: string): Promise<AppSearchResult[]> {
     }),
   );
   return (await response.json()) as AppSearchResult[];
+}
+
+export async function browseCatalog(
+  query: string,
+  page = 0,
+  pageSize = 60,
+): Promise<CatalogPage> {
+  const params = new URLSearchParams({
+    query,
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  const response = await ensureOk(
+    await fetch(`/api/apps/catalog?${params}`, { cache: "no-store" }),
+  );
+  return (await response.json()) as CatalogPage;
 }
 
 export async function createAccount(input: AccountInput): Promise<void> {

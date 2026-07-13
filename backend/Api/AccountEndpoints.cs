@@ -78,7 +78,9 @@ public static class AccountEndpoints
                 return Results.Conflict(new { error = $"account '{username}' already exists" });
             }
 
-            uint appId = request.AppId is > 0 ? request.AppId.Value : AccountRecord.DefaultAppId;
+            // Accounts are created bare (credentials only); games are picked
+            // afterwards from the catalog. AppId 0 = not configured yet.
+            uint appId = request.AppId is > 0 ? request.AppId.Value : 0;
 
             AccountRecord account = new()
             {
@@ -166,8 +168,25 @@ public static class AccountEndpoints
             return Results.NoContent();
         });
 
-        group.MapPost("/{username}/start", (string username, PresenceManager manager) =>
-            manager.Start(username) ? Results.Ok() : Results.NotFound());
+        group.MapPost("/{username}/start", (
+            string username,
+            IAccountRepository repository,
+            PresenceManager manager) =>
+        {
+            AccountRecord? account = repository.Get(username);
+
+            if (account is null)
+            {
+                return Results.NotFound();
+            }
+
+            if (account.AppId == 0)
+            {
+                return Results.BadRequest(new { error = "no game configured — pick one from the catalog first" });
+            }
+
+            return manager.Start(username) ? Results.Ok() : Results.NotFound();
+        });
 
         group.MapPost("/{username}/stop", async (string username, PresenceManager manager) =>
             await manager.StopAsync(username) ? Results.Ok() : Results.NotFound());

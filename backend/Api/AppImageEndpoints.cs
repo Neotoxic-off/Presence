@@ -15,6 +15,7 @@ public static class AppImageEndpoints
     {
         app.MapGet("/api/apps/{appId:long}/image", async (
             long appId,
+            string? variant,
             HttpContext context,
             PresenceOptions options,
             IHttpClientFactory httpClientFactory,
@@ -25,8 +26,13 @@ public static class AppImageEndpoints
                 return Results.NotFound();
             }
 
+            // "portrait" = the 600x900 library cover (Steam library grid look);
+            // default = the small landscape capsule.
+            bool portrait = string.Equals(variant, "portrait", StringComparison.OrdinalIgnoreCase);
+
             Directory.CreateDirectory(options.ImagesDirectory);
-            string path = Path.Combine(options.ImagesDirectory, $"{appId}.jpg");
+            string path = Path.Combine(
+                options.ImagesDirectory, portrait ? $"{appId}_portrait.jpg" : $"{appId}.jpg");
 
             if (!File.Exists(path))
             {
@@ -36,7 +42,7 @@ public static class AppImageEndpoints
                     if (!File.Exists(path))
                     {
                         byte[]? image = await DownloadAsync(
-                            httpClientFactory.CreateClient(), appId, cancellationToken);
+                            httpClientFactory.CreateClient(), appId, portrait, cancellationToken);
 
                         if (image is null)
                         {
@@ -117,17 +123,24 @@ public static class AppImageEndpoints
     private static async Task<byte[]?> DownloadAsync(
         HttpClient client,
         long appId,
+        bool portrait,
         CancellationToken cancellationToken)
     {
         // Try several artwork sizes: some newer/unreleased apps miss
         // capsule_231x87 or header.jpg but still ship the larger capsules.
-        string[] urls =
-        [
-            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_231x87.jpg",
-            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg",
-            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_616x353.jpg",
-            $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
-        ];
+        string[] urls = portrait
+            ?
+            [
+                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
+                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900_2x.jpg",
+            ]
+            :
+            [
+                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_231x87.jpg",
+                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg",
+                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_616x353.jpg",
+                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
+            ];
 
         foreach (string url in urls)
         {

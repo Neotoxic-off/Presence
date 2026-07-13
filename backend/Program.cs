@@ -38,6 +38,10 @@ internal static class Program
             builder.Services.AddSingleton<IAccountRepository>(
                 new JsonFileAccountRepository(
                     options.AccountsPath, cipher, Log.ForContext<JsonFileAccountRepository>()));
+            builder.Services.AddSingleton(serviceProvider => new SteamAppCatalog(
+                serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                options.CatalogPath,
+                Log.ForContext<SteamAppCatalog>()));
             builder.Services.AddSingleton(serviceProvider => new PresenceManager(
                 options,
                 serviceProvider.GetRequiredService<IAccountRepository>(),
@@ -49,6 +53,7 @@ internal static class Program
             app.UseAdminKeyAuth();
             app.MapAccountEndpoints();
             app.MapAppSearchEndpoints();
+            app.MapAppCatalogEndpoints();
             app.MapAppImageEndpoints();
             app.MapAuthEndpoints();
 

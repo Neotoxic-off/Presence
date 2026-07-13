@@ -17,6 +17,7 @@ import {
 } from "@/lib/api";
 import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
+import { GameCatalog } from "@/components/game-catalog";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { TrendChart } from "@/components/trend-chart";
@@ -142,6 +143,7 @@ export default function AccountDashboard() {
   const [error, setError] = useState<string | null>(null);
   // Frozen copy while editing, so live SSE pushes don't reset the form fields.
   const [editTarget, setEditTarget] = useState<Account | null>(null);
+  const [catalogOpen, setCatalogOpen] = useState(false);
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -281,6 +283,15 @@ export default function AccountDashboard() {
               <Button
                 size="icon"
                 variant="ghost"
+                aria-label="Pick games"
+                title="Pick games from the catalog"
+                onClick={() => setCatalogOpen(true)}
+              >
+                <Gamepad2 />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
                 aria-label="Edit account"
                 title="Edit account"
                 onClick={() =>
@@ -322,6 +333,17 @@ export default function AccountDashboard() {
                 editing={editTarget}
                 onSaved={() => setEditTarget(null)}
                 onCancelEdit={() => setEditTarget(null)}
+              />
+            )}
+
+            {catalogOpen && (
+              <GameCatalog
+                username={account.username}
+                appId={account.appId}
+                gameName={account.gameName}
+                extraAppIds={account.extraAppIds}
+                onClose={() => setCatalogOpen(false)}
+                onSaved={() => setCatalogOpen(false)}
               />
             )}
 

@@ -269,7 +269,8 @@ public sealed class PresenceManager
     {
         AccountRecord? account = _repository.Get(username);
 
-        if (account is null)
+        // AppId 0 = account created but no game picked yet; nothing to announce.
+        if (account is null || account.AppId == 0)
         {
             return false;
         }
@@ -431,7 +432,7 @@ public sealed class PresenceManager
         IReadOnlyList<AccountRecord> accounts = _repository.GetAll();
         bool first = true;
 
-        foreach (AccountRecord account in accounts.Where(account => account.AutoStart))
+        foreach (AccountRecord account in accounts.Where(account => account.AutoStart && account.AppId > 0))
         {
             if (!first)
             {
