@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
@@ -15,16 +16,36 @@ interface MenuProps {
 /**
  * Minimal dropdown styled after the Steam friends-list context menu:
  * flat dark panel, tight rows, accent highlight on hover.
+ *
+ * The panel is portaled to <body>: rows in the accounts list animate in
+ * (rise-in), which gives every row its own stacking context, so an absolutely
+ * positioned panel would be painted under the following rows no matter its
+ * z-index.
  */
 export function Menu({ trigger, children, className }: MenuProps) {
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  function toggle() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (rect) {
+      setPosition({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+      setOpen(true);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
 
     function handlePointerDown(event: MouseEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) {
         setOpen(false);
       }
     }
@@ -35,11 +56,20 @@ export function Menu({ trigger, children, className }: MenuProps) {
       }
     }
 
+    // The panel is fixed-positioned: close instead of drifting on scroll/resize.
+    function handleClose() {
+      setOpen(false);
+    }
+
     document.addEventListener("mousedown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleClose, true);
+    window.addEventListener("resize", handleClose);
     return () => {
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleClose, true);
+      window.removeEventListener("resize", handleClose);
     };
   }, [open]);
 
@@ -49,22 +79,27 @@ export function Menu({ trigger, children, className }: MenuProps) {
         role="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
       >
         {trigger}
       </div>
-      {open && (
-        <div
-          role="menu"
-          className={cn(
-            "menu-in absolute right-0 top-full z-30 mt-1 min-w-44 rounded-md border border-border bg-popover py-1 shadow-[0_10px_28px_-8px_oklch(0_0_0/0.75)]",
-            className,
-          )}
-          onClick={() => setOpen(false)}
-        >
-          {children}
-        </div>
-      )}
+      {open &&
+        position &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ top: position.top, right: position.right }}
+            className={cn(
+              "menu-in fixed z-50 min-w-44 rounded-md border border-border bg-popover py-1 shadow-[0_10px_28px_-8px_oklch(0_0_0/0.75)]",
+              className,
+            )}
+            onClick={() => setOpen(false)}
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
