@@ -46,6 +46,7 @@ internal static class Program
                 options,
                 serviceProvider.GetRequiredService<IAccountRepository>(),
                 cipher,
+                serviceProvider.GetRequiredService<IHttpClientFactory>(),
                 Log.ForContext<PresenceManager>()));
 
             WebApplication app = builder.Build();

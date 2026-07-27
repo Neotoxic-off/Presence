@@ -65,6 +65,47 @@ public static class AppImageEndpoints
             return Results.File(path, "image/jpeg");
         });
 
+        // Achievement artwork. The icon name comes straight from the game's
+        // stats schema, so it is checked against the expected hash-like shape
+        // before it ever reaches the filesystem or the CDN.
+        app.MapGet("/api/apps/{appId:long}/achievement/{icon}", async (
+            long appId,
+            string icon,
+            HttpContext context,
+            PresenceOptions options,
+            IHttpClientFactory httpClientFactory,
+            CancellationToken cancellationToken) =>
+        {
+            if (appId <= 0 || !IsSafeIconName(icon))
+            {
+                return Results.NotFound();
+            }
+
+            string directory = Path.Combine(options.ImagesDirectory, "achievements");
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, $"{appId}_{icon}");
+
+            if (!File.Exists(path))
+            {
+                try
+                {
+                    byte[] bytes = await httpClientFactory.CreateClient().GetByteArrayAsync(
+                        $"https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/{appId}/{icon}",
+                        cancellationToken);
+                    await File.WriteAllBytesAsync(path, bytes, cancellationToken);
+                }
+                catch (Exception exception)
+                    when (exception is HttpRequestException or TaskCanceledException)
+                {
+                    context.Response.Headers.CacheControl = "public, max-age=86400";
+                    return Results.NotFound();
+                }
+            }
+
+            context.Response.Headers.CacheControl = "public, max-age=604800, immutable";
+            return Results.File(path, "image/jpeg");
+        });
+
         // Player avatar, cached in the volume and refreshed when the hash
         // changes (the worker re-checks the profile once a day).
         app.MapGet("/api/players/{username}/avatar", async (
@@ -119,6 +160,13 @@ public static class AppImageEndpoints
             return Results.File(avatarPath, "image/jpeg");
         });
     }
+
+    /// <summary>Hash-like file name only — no path separators, no traversal.</summary>
+    private static bool IsSafeIconName(string icon) =>
+        icon.Length is > 4 and <= 128
+        && icon.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+        && icon.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.')
+        && !icon.Contains("..", StringComparison.Ordinal);
 
     private static async Task<byte[]?> DownloadAsync(
         HttpClient client,

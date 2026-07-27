@@ -47,4 +47,10 @@ public sealed record AccountRecord
 
     /// <summary>Target emulated hours on the current app; the worker stops when reached. 0 = no goal.</summary>
     public double GoalHours { get; init; }
+
+    /// <summary>
+    /// Api name of the achievement being chased on <see cref="AppId"/>, shown
+    /// front and center on the profile. Null = none picked.
+    /// </summary>
+    public string? PinnedAchievement { get; init; }
 }

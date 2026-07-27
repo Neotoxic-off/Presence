@@ -28,6 +28,33 @@ export interface ConnectionCounters {
 
 export type BehaviorProfile = "Custom" | "Human" | "Nerd" | "Shared";
 
+export interface Achievement {
+  apiName: string;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  iconGray: string | null;
+  hidden: boolean;
+  unlocked: boolean;
+  /** Unix seconds, null while locked. */
+  unlockedAt: number | null;
+  /** Share of owners holding it — null when Steam publishes no rate. */
+  globalPercent: number | null;
+}
+
+export interface AchievementProgress {
+  unlocked: number;
+  total: number;
+  pinned: Achievement | null;
+}
+
+export interface AchievementList {
+  /** False while the worker is stopped or has not read the schema yet. */
+  ready: boolean;
+  pinnedAchievement: string | null;
+  achievements: Achievement[];
+}
+
 export interface Account {
   username: string;
   personaName: string | null;
@@ -50,6 +77,9 @@ export interface Account {
   emulatedByGame: GamePlaytime[];
   daily: DailyPlaytime[];
   counters: ConnectionCounters;
+  pinnedAchievement: string | null;
+  /** Counts + the pinned achievement; null when the game has none or is offline. */
+  achievements: AchievementProgress | null;
 }
 
 export interface AccountInput {
@@ -204,6 +234,31 @@ export async function pauseAccount(username: string): Promise<void> {
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/pause`, {
       method: "POST",
+    }),
+  );
+}
+
+export async function listAchievements(
+  username: string,
+): Promise<AchievementList> {
+  const response = await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}/achievements`, {
+      cache: "no-store",
+    }),
+  );
+  return (await response.json()) as AchievementList;
+}
+
+/** Pass null to unpin. */
+export async function pinAchievement(
+  username: string,
+  apiName: string | null,
+): Promise<void> {
+  await ensureOk(
+    await fetch(`${BASE}/${encodeURIComponent(username)}/pin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ apiName }),
     }),
   );
 }

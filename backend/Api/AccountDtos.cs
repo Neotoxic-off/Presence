@@ -24,7 +24,9 @@ public sealed record AccountDto(
     long? SteamPlaytimeMinutes,
     IReadOnlyList<GamePlaytime> EmulatedByGame,
     IReadOnlyList<DailyPlaytime> Daily,
-    ConnectionCounters Counters)
+    ConnectionCounters Counters,
+    string? PinnedAchievement,
+    AchievementProgress? Achievements)
 {
     public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
@@ -47,8 +49,23 @@ public sealed record AccountDto(
         snapshot.SteamPlaytimeMinutes,
         snapshot.EmulatedByGame,
         snapshot.Daily,
-        snapshot.Counters);
+        snapshot.Counters,
+        account.PinnedAchievement,
+        snapshot.Achievements);
 }
+
+/// <summary>Pins the achievement to chase, or clears it when the name is empty.</summary>
+public sealed record PinAchievementRequest(string? ApiName);
+
+/// <summary>
+/// Achievement list for one account. <paramref name="Ready"/> is false while
+/// the worker is stopped or still fetching, which is a normal state rather
+/// than an error.
+/// </summary>
+public sealed record AchievementListResponse(
+    bool Ready,
+    string? PinnedAchievement,
+    IReadOnlyList<AchievementInfo> Achievements);
 
 public sealed record CreateAccountRequest(
     string? Username,

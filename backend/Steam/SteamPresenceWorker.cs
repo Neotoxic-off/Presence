@@ -25,6 +25,8 @@ public sealed class SteamPresenceWorker
     private readonly CallbackManager _callbacks;
     private readonly SteamUser _user;
     private readonly SteamFriends _friends;
+    private readonly UserStatsHandler _userStats;
+    private readonly AchievementRates _achievementRates;
 
     private readonly PlaytimeStatsStore _statsStore;
     private readonly DiscordNotifier _notifier;
@@ -63,6 +65,15 @@ public sealed class SteamPresenceWorker
     /// <summary>SteamID64 of the account, known once logged on.</summary>
     public ulong? SteamId64 { get; private set; }
 
+    /// <summary>
+    /// Achievements of the primary app for this account, easiest first (by the
+    /// share of owners holding them). Empty until the first refresh lands.
+    /// </summary>
+    public IReadOnlyList<AchievementInfo> Achievements { get; private set; } = [];
+
+    /// <summary>When the achievement list was last read from Steam.</summary>
+    public DateTimeOffset? AchievementsUpdatedAt { get; private set; }
+
     private string AvatarUrl => SteamAvatars.UrlFor(AvatarHash);
 
     private DateTimeOffset _lastProfileRefresh = DateTimeOffset.MinValue;
@@ -80,8 +91,10 @@ public sealed class SteamPresenceWorker
         DiscordNotifier notifier,
         GameNameResolver gameNames,
         EventLog events,
+        AchievementRates achievementRates,
         ILogger logger)
     {
+        _achievementRates = achievementRates;
         _statsStore = statsStore;
         _notifier = notifier;
         _gameNames = gameNames;
@@ -94,9 +107,11 @@ public sealed class SteamPresenceWorker
         _logger = logger;
 
         _client = new SteamClient();
+        _client.AddHandler(new UserStatsHandler());
         _callbacks = new CallbackManager(_client);
         _user = _client.GetHandler<SteamUser>()!;
         _friends = _client.GetHandler<SteamFriends>()!;
+        _userStats = _client.GetHandler<UserStatsHandler>()!;
 
         _callbacks.Subscribe<SteamClient.ConnectedCallback>(OnConnected);
         _callbacks.Subscribe<SteamClient.DisconnectedCallback>(OnDisconnected);
@@ -129,6 +144,7 @@ public sealed class SteamPresenceWorker
 
         _ = FlushStatsLoopAsync(cancellationToken);
         _ = PersonaVariationLoopAsync(cancellationToken);
+        _ = AchievementLoopAsync(cancellationToken);
 
         while (_running)
         {
@@ -204,6 +220,7 @@ public sealed class SteamPresenceWorker
         _lastLogonAt = DateTimeOffset.UtcNow;
         SteamId64 = _client.SteamID?.ConvertToUInt64();
         _ = FetchSteamPlaytimeAsync();
+        _ = RefreshAchievementsAsync();
         RefreshProfile();
 
         // Honour a manual pause across reconnects: don't re-announce.
@@ -880,6 +897,84 @@ public sealed class SteamPresenceWorker
         catch (Exception exception)
         {
             _logger.Debug(exception, "Could not fetch Steam playtime");
+        }
+    }
+
+    /// <summary>
+    /// Re-reads the achievements every 2 minutes while the session is live, so
+    /// anything unlocked in the real game shows up on the profile on its own.
+    /// </summary>
+    private async Task AchievementLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && _running)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(2), cancellationToken);
+
+                if (_client.SteamID is not null)
+                {
+                    await RefreshAchievementsAsync();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopping
+        }
+    }
+
+    /// <summary>
+    /// Pulls the achievement schema and unlock bits over the live session (no
+    /// Web API key, works on private profiles), then merges in the global
+    /// unlock rates and orders the list easiest first.
+    /// </summary>
+    private async Task RefreshAchievementsAsync()
+    {
+        if (_account.AppId == 0 || _client.SteamID is not { } steamId)
+        {
+            return;
+        }
+
+        try
+        {
+            CMsgClientGetUserStatsResponse? response = await _userStats.GetUserStatsAsync(
+                _account.AppId, steamId, TimeSpan.FromSeconds(20), CancellationToken.None);
+
+            if (response is null)
+            {
+                _logger.Debug("No user stats response for app {AppId}", _account.AppId);
+                return;
+            }
+
+            IReadOnlyList<AchievementInfo> parsed = AchievementSchema.Parse(response);
+
+            if (parsed.Count == 0)
+            {
+                // Game without achievements, or not owned by this account.
+                Achievements = [];
+                AchievementsUpdatedAt = DateTimeOffset.UtcNow;
+                return;
+            }
+
+            IReadOnlyDictionary<string, double> rates =
+                await _achievementRates.GetAsync(_account.AppId, CancellationToken.None);
+
+            Achievements = parsed
+                .Select(achievement => rates.TryGetValue(achievement.ApiName, out double percent)
+                    ? achievement with { GlobalPercent = percent }
+                    : achievement)
+                // Easiest first: the more owners hold it, the easier it is.
+                // Rate-less achievements sort last rather than pretending to be hard.
+                .OrderByDescending(achievement => achievement.GlobalPercent ?? -1)
+                .ThenBy(achievement => achievement.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            AchievementsUpdatedAt = DateTimeOffset.UtcNow;
+        }
+        catch (Exception exception)
+        {
+            _logger.Debug(exception, "Could not refresh achievements");
         }
     }
 

@@ -30,7 +30,8 @@ public sealed record AccountSnapshot(
     long? SteamPlaytimeMinutes,
     IReadOnlyList<GamePlaytime> EmulatedByGame,
     IReadOnlyList<DailyPlaytime> Daily,
-    ConnectionCounters Counters);
+    ConnectionCounters Counters,
+    AchievementProgress? Achievements);
 
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
@@ -51,12 +52,14 @@ public sealed class PresenceManager
         PresenceOptions options,
         IAccountRepository repository,
         SecretCipher cipher,
+        IHttpClientFactory httpClientFactory,
         ILogger logger)
     {
         _options = options;
         _repository = repository;
         _cipher = cipher;
         _logger = logger;
+        _achievementRates = new AchievementRates(httpClientFactory, logger);
         _stats = new PlaytimeStatsStore(options.StatsPath, logger);
         _notifier = new DiscordNotifier(options.DiscordWebhookUrl, logger);
         string dataDir = Path.GetDirectoryName(options.StatsPath) ?? "/data";
@@ -68,6 +71,7 @@ public sealed class PresenceManager
     private readonly GameNameResolver _gameNames;
     private readonly EventLog _events;
     private readonly SecretCipher _cipher;
+    private readonly AchievementRates _achievementRates;
 
     public IReadOnlyList<ActivityEvent> GetRecentEvents(int limit) => _events.GetRecent(limit);
 
@@ -244,7 +248,46 @@ public sealed class PresenceManager
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterConnects),
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterAuths),
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterDisconnects),
-                counters.GetValueOrDefault(PlaytimeStatsStore.CounterSessionConflicts)));
+                counters.GetValueOrDefault(PlaytimeStatsStore.CounterSessionConflicts)),
+            BuildAchievementProgress(worker, account.PinnedAchievement));
+    }
+
+    /// <summary>
+    /// Counts + the pinned achievement only: the full list would bloat every
+    /// SSE frame, so the profile page fetches it separately and re-fetches when
+    /// these counts move.
+    /// </summary>
+    private static AchievementProgress? BuildAchievementProgress(
+        SteamPresenceWorker? worker,
+        string? pinnedApiName)
+    {
+        IReadOnlyList<AchievementInfo> achievements = worker?.Achievements ?? [];
+
+        if (achievements.Count == 0)
+        {
+            return null;
+        }
+
+        return new AchievementProgress(
+            achievements.Count(achievement => achievement.Unlocked),
+            achievements.Count,
+            pinnedApiName is null
+                ? null
+                : achievements.FirstOrDefault(achievement => achievement.ApiName == pinnedApiName));
+    }
+
+    /// <summary>
+    /// Achievements of the account's app, easiest first. Empty while the worker
+    /// is stopped or has not read them yet.
+    /// </summary>
+    public IReadOnlyList<AchievementInfo> GetAchievements(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed)
+                ? managed.Worker.Achievements
+                : [];
+        }
     }
 
     public bool IsRunning(string username)
@@ -294,7 +337,7 @@ public sealed class PresenceManager
                 [account.AppId, .. account.ExtraAppIds], account.RichPresence, accountLogger);
 
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, _gameNames, _events, accountLogger);
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, _gameNames, _events, _achievementRates, accountLogger);
 
             CancellationTokenSource cts = new();
 

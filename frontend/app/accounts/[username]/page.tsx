@@ -17,6 +17,7 @@ import {
 } from "@/lib/api";
 import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
+import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
@@ -385,6 +386,15 @@ export default function AccountDashboard() {
               key={`${account.username}-${account.profile}`}
               username={account.username}
               initial={account.profile}
+              onError={setError}
+            />
+
+            <Achievements
+              key={account.appId}
+              username={account.username}
+              appId={account.appId}
+              progress={account.achievements}
+              pinnedApiName={account.pinnedAchievement}
               onError={setError}
             />
 

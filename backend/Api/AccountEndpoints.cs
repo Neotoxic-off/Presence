@@ -197,6 +197,47 @@ public static class AccountEndpoints
         group.MapPost("/{username}/resume", (string username, PresenceManager manager) =>
             manager.SetManualPause(username, false) ? Results.Ok() : Results.NotFound());
 
+        // Full achievement list, easiest first. Lives outside the SSE frame,
+        // which only carries the counts and the pinned one.
+        group.MapGet("/{username}/achievements", (
+            string username,
+            IAccountRepository repository,
+            PresenceManager manager) =>
+        {
+            AccountRecord? account = repository.Get(username);
+
+            if (account is null)
+            {
+                return Results.NotFound();
+            }
+
+            IReadOnlyList<AchievementInfo> achievements = manager.GetAchievements(username);
+
+            return Results.Ok(new AchievementListResponse(
+                achievements.Count > 0,
+                account.PinnedAchievement,
+                achievements));
+        });
+
+        group.MapPost("/{username}/pin", (
+            string username,
+            PinAchievementRequest request,
+            IAccountRepository repository,
+            PresenceManager manager) =>
+        {
+            AccountRecord? account = repository.Get(username);
+
+            if (account is null)
+            {
+                return Results.NotFound();
+            }
+
+            AccountRecord updated = account with { PinnedAchievement = NullIfEmpty(request.ApiName) };
+            repository.Upsert(updated);
+
+            return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(updated)));
+        });
+
         app.MapGet("/api/events", (int? limit, PresenceManager manager) =>
             Results.Ok(manager.GetRecentEvents(limit ?? 50)));
     }
