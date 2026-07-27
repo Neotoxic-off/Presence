@@ -51,6 +51,8 @@ export interface AchievementProgress {
 export interface AchievementList {
   /** False while the worker is stopped or has not read the schema yet. */
   ready: boolean;
+  /** Whether a worker is live, which tells "still loading" from "unreadable". */
+  connected: boolean;
   pinnedAchievement: string | null;
   achievements: Achievement[];
 }

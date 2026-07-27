@@ -64,6 +64,7 @@ public sealed record PinAchievementRequest(string? ApiName);
 /// </summary>
 public sealed record AchievementListResponse(
     bool Ready,
+    bool Connected,
     string? PinnedAchievement,
     IReadOnlyList<AchievementInfo> Achievements);
 

@@ -215,6 +215,7 @@ public static class AccountEndpoints
 
             return Results.Ok(new AchievementListResponse(
                 achievements.Count > 0,
+                manager.IsRunning(username),
                 account.PinnedAchievement,
                 achievements));
         });

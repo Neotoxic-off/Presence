@@ -33,9 +33,6 @@ public sealed record AchievementProgress(int Unlocked, int Total, AchievementInf
 /// </summary>
 public static class AchievementSchema
 {
-    /// <summary>Achievement bitfield stat, as opposed to an int/float stat.</summary>
-    private const int BitfieldStatType = 4;
-
     public static IReadOnlyList<AchievementInfo> Parse(
         CMsgClientGetUserStatsResponse response,
         ILogger? logger = null)
@@ -86,21 +83,33 @@ public static class AchievementSchema
         }
 
         List<AchievementInfo> achievements = [];
+        int statIndex = -1;
 
         foreach (KeyValue stat in root["stats"].Children)
         {
-            if (stat["type"].AsInteger() != BitfieldStatType ||
-                !uint.TryParse(stat.Name, out uint statId))
+            statIndex++;
+            KeyValue bits = stat["bits"];
+
+            // A stat carrying bits is an achievement bitfield. Games don't all
+            // declare type 4 on it, so the bits themselves are the signal.
+            if (bits == KeyValue.Invalid || bits.Children.Count == 0)
             {
                 continue;
             }
 
-            foreach (KeyValue bit in stat["bits"].Children)
+            // Stat id keys the unlock blocks; it is normally the child's own
+            // name, with the declared id then the position as fallbacks.
+            uint statId =
+                uint.TryParse(stat.Name, out uint namedId) ? namedId
+                : stat["id"] != KeyValue.Invalid ? (uint)stat["id"].AsInteger()
+                : (uint)statIndex;
+
+            int bitOrdinal = -1;
+
+            foreach (KeyValue bit in bits.Children)
             {
-                if (!int.TryParse(bit.Name, out int bitIndex))
-                {
-                    continue;
-                }
+                bitOrdinal++;
+                int bitIndex = int.TryParse(bit.Name, out int namedBit) ? namedBit : bitOrdinal;
 
                 string? apiName = bit["name"].AsString();
 
@@ -137,8 +146,50 @@ public static class AchievementSchema
             root["stats"].Children.Count,
             achievements.Count(achievement => achievement.Unlocked));
 
+        if (achievements.Count == 0 && root["stats"].Children.Count > 0)
+        {
+            logger?.Debug("Stats schema sample: {Sample}", Describe(root["stats"], 0));
+        }
+
         return achievements;
     }
+
+    /// <summary>
+    /// Bounded text dump of a schema subtree, for when a game's layout doesn't
+    /// match what the parser expects. Depth and breadth are clamped so a 700 KB
+    /// schema can't flood the log.
+    /// </summary>
+    private static string Describe(KeyValue node, int depth)
+    {
+        const int MaxDepth = 5;
+        const int MaxChildren = 2;
+
+        string indent = new(' ', depth * 2);
+        string name = node.Name ?? "?";
+
+        if (node.Children.Count == 0)
+        {
+            return $"{indent}{name} = \"{Truncate(node.Value)}\"";
+        }
+
+        if (depth >= MaxDepth)
+        {
+            return $"{indent}{name} {{ …{node.Children.Count} children }}";
+        }
+
+        IEnumerable<string> lines = node.Children
+            .Take(MaxChildren)
+            .Select(child => Describe(child, depth + 1));
+
+        string more = node.Children.Count > MaxChildren
+            ? $"\n{indent}  …{node.Children.Count - MaxChildren} more"
+            : string.Empty;
+
+        return $"{indent}{name} {{\n{string.Join('\n', lines)}{more}\n{indent}}}";
+    }
+
+    private static string Truncate(string? value) =>
+        value is { Length: > 60 } ? value[..60] + "…" : value ?? string.Empty;
 
     /// <summary>
     /// Schema strings are either a plain value or a per-language subtree;

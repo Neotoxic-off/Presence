@@ -118,6 +118,7 @@ export function Achievements({
 }: AchievementsProps) {
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [ready, setReady] = useState(true);
+  const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>("locked");
 
@@ -129,6 +130,7 @@ export function Achievements({
       const result = await listAchievements(username);
       setAchievements(result.achievements);
       setReady(result.ready);
+      setConnected(result.connected);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -165,7 +167,9 @@ export function Achievements({
           <p className="text-xs text-muted-foreground">
             {ready
               ? "This game ships no achievements."
-              : "Read from the live session — available once the account is connected."}
+              : connected
+                ? "Steam returned no achievements for this game on this account — it likely doesn't own it."
+                : "Read from the live session — available once the account is connected."}
           </p>
         </CardContent>
       </Card>
