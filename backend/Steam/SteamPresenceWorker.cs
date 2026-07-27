@@ -112,6 +112,7 @@ public sealed class SteamPresenceWorker
         _user = _client.GetHandler<SteamUser>()!;
         _friends = _client.GetHandler<SteamFriends>()!;
         _userStats = _client.GetHandler<UserStatsHandler>()!;
+        _userStats.Logger = logger;
 
         _callbacks.Subscribe<SteamClient.ConnectedCallback>(OnConnected);
         _callbacks.Subscribe<SteamClient.DisconnectedCallback>(OnDisconnected);
@@ -943,11 +944,13 @@ public sealed class SteamPresenceWorker
 
             if (response is null)
             {
-                _logger.Debug("No user stats response for app {AppId}", _account.AppId);
+                _logger.Warning(
+                    "No user stats response for app {AppId} — achievements stay empty",
+                    _account.AppId);
                 return;
             }
 
-            IReadOnlyList<AchievementInfo> parsed = AchievementSchema.Parse(response);
+            IReadOnlyList<AchievementInfo> parsed = AchievementSchema.Parse(response, _logger);
 
             if (parsed.Count == 0)
             {

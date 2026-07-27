@@ -15,6 +15,9 @@ public sealed class UserStatsHandler : ClientMsgHandler
     private readonly ConcurrentDictionary<ulong, TaskCompletionSource<CMsgClientGetUserStatsResponse>>
         _pending = new();
 
+    /// <summary>Set to trace request/response matching; null keeps the handler quiet.</summary>
+    public ILogger? Logger { get; set; }
+
     /// <summary>Null when Steam stays silent within <paramref name="timeout"/>.</summary>
     public async Task<CMsgClientGetUserStatsResponse?> GetUserStatsAsync(
         uint appId,
@@ -29,12 +32,18 @@ public sealed class UserStatsHandler : ClientMsgHandler
 
         try
         {
-            ClientMsgProtobuf<CMsgClientGetUserStats> request = new(EMsg.ClientGetUserStats);
+            ClientMsgProtobuf<CMsgClientGetUserStats> request = new(EMsg.ClientGetUserStats)
+            {
+                SourceJobID = Client.GetNextJobID(),
+            };
             request.Body.game_id = appId;
             request.Body.steam_id_for_user = steamId.ConvertToUInt64();
-            // -1 / 0: we hold no cached schema, so send the whole thing.
+            // -1 / 0: we hold no cached schema, so ask for the whole thing.
             request.Body.schema_local_version = -1;
             request.Body.crc_stats = 0;
+
+            Logger?.Debug(
+                "Requesting user stats for app {AppId} as {SteamId}", appId, steamId.ConvertToUInt64());
 
             Client.Send(request);
 
@@ -59,10 +68,35 @@ public sealed class UserStatsHandler : ClientMsgHandler
 
         ClientMsgProtobuf<CMsgClientGetUserStatsResponse> response = new(packetMsg);
 
+        Logger?.Debug(
+            "User stats response: game {GameId}, result {Result}, schema {SchemaBytes} bytes, "
+            + "{Blocks} achievement blocks",
+            response.Body.game_id,
+            response.Body.eresult,
+            response.Body.schema?.Length ?? 0,
+            response.Body.achievement_blocks.Count);
+
         if (_pending.TryRemove(response.Body.game_id, out
             TaskCompletionSource<CMsgClientGetUserStatsResponse>? completion))
         {
             completion.TrySetResult(response.Body);
+            return;
+        }
+
+        // Steam answers with a packed GameID rather than the plain app id for
+        // some apps. A single request is in flight per app, so the lone waiter
+        // owns the response whatever id came back.
+        if (_pending.Count == 1)
+        {
+            ulong key = _pending.Keys.First();
+
+            if (_pending.TryRemove(key, out completion))
+            {
+                Logger?.Debug(
+                    "Matched user stats response {GameId} to pending app {AppId}",
+                    response.Body.game_id, key);
+                completion.TrySetResult(response.Body);
+            }
         }
     }
 }

@@ -36,10 +36,13 @@ public static class AchievementSchema
     /// <summary>Achievement bitfield stat, as opposed to an int/float stat.</summary>
     private const int BitfieldStatType = 4;
 
-    public static IReadOnlyList<AchievementInfo> Parse(CMsgClientGetUserStatsResponse response)
+    public static IReadOnlyList<AchievementInfo> Parse(
+        CMsgClientGetUserStatsResponse response,
+        ILogger? logger = null)
     {
         if (response.schema is not { Length: > 0 } schema)
         {
+            logger?.Debug("User stats response carries no schema");
             return [];
         }
 
@@ -49,7 +52,29 @@ public static class AchievementSchema
 
         if (!root.TryReadAsBinary(stream))
         {
+            logger?.Debug("Could not read the stats schema as binary KeyValues");
             return [];
+        }
+
+        // The blob is rooted at the app id; some responses nest the payload one
+        // level deeper, so fall back to the first child holding a stats node.
+        if (root["stats"] == KeyValue.Invalid)
+        {
+            KeyValue? nested = root.Children
+                .FirstOrDefault(child => child["stats"] != KeyValue.Invalid);
+
+            if (nested is not null)
+            {
+                root = nested;
+            }
+            else
+            {
+                logger?.Debug(
+                    "Stats schema has no 'stats' node; root '{Root}' holds [{Children}]",
+                    root.Name,
+                    string.Join(", ", root.Children.Select(child => child.Name)));
+                return [];
+            }
         }
 
         // achievement_blocks[i].unlock_time[bit] = unlock timestamp, 0 = locked.
@@ -105,6 +130,12 @@ public static class AchievementSchema
                     null));
             }
         }
+
+        logger?.Debug(
+            "Parsed {Count} achievements from {StatCount} stats ({Unlocked} unlocked)",
+            achievements.Count,
+            root["stats"].Children.Count,
+            achievements.Count(achievement => achievement.Unlocked));
 
         return achievements;
     }
