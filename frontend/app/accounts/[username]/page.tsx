@@ -95,19 +95,19 @@ function ProfileControl({
 
   return (
     <Card className="rise-in">
-      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
         <div>
           <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
             Play schedule
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{PROFILE_HINTS[value]}</p>
         </div>
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <div className="flex w-full items-center gap-2 text-sm text-muted-foreground sm:w-auto">
           <select
             value={value}
             onChange={(event) => setValue(event.target.value as BehaviorProfile)}
             aria-label="Behavior profile"
-            className="flex h-8 w-44 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="flex h-8 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring sm:w-44 sm:flex-none"
           >
             <option value="Custom">Custom</option>
             <option value="Human">Human</option>
@@ -132,7 +132,7 @@ interface StatTileProps {
 function StatTile({ label, value, hint }: StatTileProps) {
   return (
     <Card className="rise-in">
-      <CardContent className="space-y-1 p-5">
+      <CardContent className="space-y-1 p-4 sm:p-5">
         <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
           {label}
         </p>
@@ -215,23 +215,25 @@ export default function AccountDashboard() {
   return (
     <div className="min-h-dvh">
       <header className="sticky top-0 z-10 border-b border-border/70 bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-6">
-          <div className="flex items-center gap-3">
-            <span className="glow-dot size-2 rounded-full bg-primary" aria-hidden />
-            <span className="text-sm font-semibold uppercase tracking-[0.35em]">
+        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <span className="glow-dot size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+            <span className="truncate text-xs font-semibold uppercase tracking-[0.2em] sm:text-sm sm:tracking-[0.35em]">
               Presence
             </span>
           </div>
           <Link
             href="/"
-            className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.2em] text-muted-foreground transition-colors hover:text-foreground"
+            className="flex shrink-0 items-center gap-1.5 text-[11px] uppercase tracking-[0.2em] text-muted-foreground transition-colors hover:text-foreground"
           >
-            <ArrowLeft className="size-3.5" /> All accounts
+            <ArrowLeft className="size-3.5" />
+            <span className="hidden xs:inline">All accounts</span>
+            <span className="xs:hidden">Back</span>
           </Link>
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-6 px-6 py-10">
+      <main className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-10">
         {error && (
           <p className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
             {error}
@@ -244,23 +246,28 @@ export default function AccountDashboard() {
           </p>
         ) : (
           <>
-            <div className="rise-in flex flex-wrap items-center gap-5">
+            {/* Phone: avatar + capsule on one line, identity under it, actions
+                last. From sm up the three blocks sit side by side. */}
+            <div className="rise-in flex flex-wrap items-center gap-4 sm:gap-5">
               <PlayerAvatar
                 username={account.username}
                 name={account.personaName}
-                className="size-16 shrink-0 border border-border/60 text-lg"
+                className="size-14 shrink-0 border border-border/60 text-lg sm:size-16"
               />
               <GameCapsule
                 key={account.appId}
                 appId={account.appId}
-                className="h-16 w-[170px]"
+                className="h-14 w-[150px] shrink-0 sm:h-16 sm:w-[170px]"
               />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2.5">
-                  <h1 className="truncate text-xl font-bold tracking-tight">
+              <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="min-w-0 truncate text-xl font-bold tracking-tight">
                     {account.personaName ?? account.username}
                   </h1>
-                  <Badge variant={STATUS_VARIANTS[account.status]}>
+                  <Badge
+                    variant={STATUS_VARIANTS[account.status]}
+                    className="shrink-0"
+                  >
                     {STATUS_LABELS[account.status]}
                   </Badge>
                 </div>
@@ -295,7 +302,7 @@ export default function AccountDashboard() {
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex w-full items-center gap-2 sm:w-auto">
                 <Button
                   size="icon"
                   variant="ghost"
@@ -318,12 +325,16 @@ export default function AccountDashboard() {
                 </Button>
                 {running &&
                   (account.manuallyPaused ? (
-                    <Button onClick={() => void run(() => resumeAccount(account.username))}>
+                    <Button
+                      className="flex-1 sm:flex-none"
+                      onClick={() => void run(() => resumeAccount(account.username))}
+                    >
                       <Play /> Resume
                     </Button>
                   ) : (
                     <Button
                       variant="secondary"
+                      className="flex-1 sm:flex-none"
                       title="Lets you launch the real game without disconnecting"
                       onClick={() => void run(() => pauseAccount(account.username))}
                     >
@@ -333,12 +344,16 @@ export default function AccountDashboard() {
                 {running ? (
                   <Button
                     variant="secondary"
+                    className="flex-1 sm:flex-none"
                     onClick={() => void run(() => stopAccount(account.username))}
                   >
                     <Square /> Stop
                   </Button>
                 ) : (
-                  <Button onClick={() => void run(() => startAccount(account.username))}>
+                  <Button
+                    className="flex-1 sm:flex-none"
+                    onClick={() => void run(() => startAccount(account.username))}
+                  >
                     <Play /> Start
                   </Button>
                 )}

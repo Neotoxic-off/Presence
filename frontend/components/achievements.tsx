@@ -206,7 +206,7 @@ export function Achievements({
   if (!ready || total === 0) {
     return (
       <Card className="rise-in">
-        <CardContent className="space-y-1 p-5">
+        <CardContent className="space-y-1 p-4 sm:p-5">
           <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
             Achievements
           </p>
@@ -235,9 +235,9 @@ export function Achievements({
 
   return (
     <Card className="rise-in">
-      <CardContent className="space-y-4 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-baseline gap-2.5">
+      <CardContent className="space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
             <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
               Achievements
             </p>
@@ -296,7 +296,7 @@ export function Achievements({
             </div>
             <p
               className={cn(
-                "shrink-0 text-sm tabular-nums",
+                "hidden shrink-0 text-sm tabular-nums xs:block",
                 rarityClass(pinned.globalPercent),
               )}
               title="Share of players who unlocked it"
@@ -317,7 +317,7 @@ export function Achievements({
           </div>
         )}
 
-        <p className="-mb-2 pr-1 text-right text-[10px] uppercase tracking-wider text-muted-foreground">
+        <p className="hidden pr-1 text-right text-[10px] uppercase tracking-wider text-muted-foreground sm:block">
           % of players
         </p>
 

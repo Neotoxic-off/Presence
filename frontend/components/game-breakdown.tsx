@@ -46,8 +46,8 @@ export function GameBreakdown({ games }: { games: GameSlice[] }) {
   const total = slices.reduce((sum, s) => sum + s.minutes, 0);
 
   return (
-    <Card className="rise-in col-span-2 sm:col-span-4">
-      <CardContent className="p-5">
+    <Card className="rise-in">
+      <CardContent className="p-4 sm:p-5">
         <div className="flex items-baseline justify-between">
           <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
             Emulated by game

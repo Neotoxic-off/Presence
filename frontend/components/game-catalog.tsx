@@ -161,7 +161,7 @@ export function GameCatalog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm sm:p-8"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-0 backdrop-blur-sm sm:p-6 md:p-8"
       role="dialog"
       aria-modal="true"
       aria-label={`Game catalog for ${username}`}
@@ -169,16 +169,16 @@ export function GameCatalog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="rise-in flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+      <div className="rise-in flex h-dvh w-full max-w-5xl flex-col overflow-hidden border border-border bg-card shadow-2xl sm:h-full sm:rounded-xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-border/70 px-5 py-4">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-3 sm:px-5 sm:py-4">
           <div className="min-w-0 flex-1">
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
               Game catalog
             </h2>
             <p className="truncate text-sm font-bold">{username}</p>
           </div>
-          <div className="relative w-full sm:w-72">
+          <div className="relative order-3 w-full sm:order-none sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               autoFocus
@@ -194,7 +194,7 @@ export function GameCatalog({
         </div>
 
         {/* Grid */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {items.length === 0 && !loading ? (
             <p className="py-16 text-center text-sm text-muted-foreground">
               {error ?? "No games match this search."}
@@ -204,7 +204,7 @@ export function GameCatalog({
               <p className="mb-3 text-[11px] uppercase tracking-[0.2em] text-muted-foreground/70">
                 {total.toLocaleString()} {total === 1 ? "game" : "games"}
               </p>
-              <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+              <ul className="grid grid-cols-2 gap-3 xs:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
                 {items.map((entry) => {
                   const selection = selectionOf(entry);
                   return (
@@ -286,7 +286,7 @@ export function GameCatalog({
         </div>
 
         {/* Footer: current pick + save */}
-        <div className="border-t border-border/70 px-5 py-4">
+        <div className="border-t border-border/70 px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               {selectedCount === 0 ? (
@@ -312,11 +312,15 @@ export function GameCatalog({
                 </>
               )}
             </div>
-            <div className="flex shrink-0 gap-2">
-              <Button variant="outline" onClick={onClose}>
+            <div className="flex w-full shrink-0 gap-2 sm:w-auto">
+              <Button variant="outline" className="flex-1 sm:flex-none" onClick={onClose}>
                 Cancel
               </Button>
-              <Button onClick={() => void handleSave()} disabled={saving || !primary}>
+              <Button
+                className="flex-1 sm:flex-none"
+                onClick={() => void handleSave()}
+                disabled={saving || !primary}
+              >
                 {saving ? "Saving…" : "Save games"}
               </Button>
             </div>

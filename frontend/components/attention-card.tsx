@@ -26,8 +26,8 @@ function reason(account: Account): string {
 
 function AllHealthy() {
   return (
-    <Card className="rise-in col-span-2">
-      <CardContent className="flex items-center gap-3 p-5">
+    <Card className="rise-in">
+      <CardContent className="flex items-center gap-3 p-4 sm:p-5">
         <ShieldCheck className="size-4 shrink-0 text-success" />
         <div>
           <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
@@ -75,8 +75,8 @@ export function AttentionCard({ accounts }: { accounts: Account[] }) {
   }
 
   return (
-    <Card className="rise-in col-span-2 border-warning/40">
-      <CardContent className="space-y-3 p-5">
+    <Card className="rise-in border-warning/40">
+      <CardContent className="space-y-3 p-4 sm:p-5">
         <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-warning">
           <TriangleAlert className="size-3.5" /> Needs attention · {flagged.length}
         </p>

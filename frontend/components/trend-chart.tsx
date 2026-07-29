@@ -64,8 +64,8 @@ export function TrendChart({ data, title = "Emulated trend — last 14 days" }: 
   const avg = data.length ? total / data.length : 0;
 
   return (
-    <Card className="rise-in col-span-2 sm:col-span-4">
-      <CardContent className="p-5">
+    <Card className="rise-in">
+      <CardContent className="p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
             {title}
@@ -86,7 +86,7 @@ export function TrendChart({ data, title = "Emulated trend — last 14 days" }: 
 
         <div className="mt-3 flex gap-2">
           {/* Y-axis labels, aligned to the gridlines (PAD-inset top/bottom). */}
-          <div className="flex h-40 w-12 shrink-0 flex-col justify-between py-[7px] text-right text-[10px] tabular-nums text-muted-foreground/70">
+          <div className="flex h-32 w-9 shrink-0 flex-col justify-between py-[7px] text-right text-[10px] tabular-nums text-muted-foreground/70 sm:h-40 sm:w-12">
             <span>{formatHours(max)}</span>
             <span>{formatHours(max / 2)}</span>
             <span>0</span>
@@ -95,7 +95,7 @@ export function TrendChart({ data, title = "Emulated trend — last 14 days" }: 
           <div className="min-w-0 flex-1">
           <svg
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            className="block h-40 w-full"
+            className="block h-32 w-full sm:h-40"
             preserveAspectRatio="none"
             onMouseLeave={() => setHover(null)}
           >
@@ -162,7 +162,7 @@ export function TrendChart({ data, title = "Emulated trend — last 14 days" }: 
           </div>
         </div>
 
-        <div className="ml-14 mt-1 flex justify-between text-[10px] text-muted-foreground">
+        <div className="ml-11 mt-1 flex justify-between text-[10px] text-muted-foreground sm:ml-14">
           <span>{dayLabel(data[0]?.date ?? "")}</span>
           <span>{dayLabel(data[data.length - 1]?.date ?? "")}</span>
         </div>

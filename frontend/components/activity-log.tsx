@@ -65,7 +65,7 @@ export function ActivityLog({ refreshKey }: ActivityLogProps) {
 
   return (
     <Card className="rise-in">
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-4">
+      <CardHeader className="flex-row items-center justify-between space-y-0 p-4 pb-4 sm:p-6 sm:pb-4">
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
           Activity log
         </CardTitle>
@@ -99,20 +99,20 @@ export function ActivityLog({ refreshKey }: ActivityLogProps) {
         {events === null ? (
           <ul className="divide-y divide-border/70 border-t border-border/70">
             {[0, 1, 2].map((index) => (
-              <li key={index} className="flex animate-pulse items-center gap-3 px-6 py-3.5">
+              <li key={index} className="flex animate-pulse items-center gap-3 px-4 py-3.5 sm:px-6">
                 <div className="size-2 rounded-full bg-secondary/60" />
                 <div className="h-3 w-48 rounded bg-secondary/50" />
               </li>
             ))}
           </ul>
         ) : events.length === 0 ? (
-          <p className="px-6 pb-6 text-sm text-muted-foreground">No activity yet.</p>
+          <p className="px-4 pb-6 text-sm text-muted-foreground sm:px-6">No activity yet.</p>
         ) : (
           <ul className="divide-y divide-border/70 border-t border-border/70 py-1">
             {visible.map((event, index) => (
               <li
                 key={`${event.timestamp}-${page}-${index}`}
-                className="flex items-center gap-3 px-6 py-3.5 text-sm"
+                className="flex items-center gap-3 px-4 py-3.5 text-sm sm:px-6"
               >
                 <span
                   className={cn(

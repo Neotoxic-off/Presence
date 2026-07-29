@@ -118,7 +118,7 @@ export function AccountsTable({
 
   return (
     <Card className="rise-in">
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-4">
+      <CardHeader className="flex-row items-center justify-between space-y-0 p-4 pb-4 sm:p-6 sm:pb-4">
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
           Accounts
         </CardTitle>
@@ -134,7 +134,7 @@ export function AccountsTable({
             {[0, 1].map((index) => (
               <li
                 key={index}
-                className="flex animate-pulse items-center gap-5 px-6 py-4"
+                className="flex animate-pulse items-center gap-5 px-4 py-4 sm:px-6"
               >
                 <div className="h-11 w-[116px] rounded-sm bg-secondary/60" />
                 <div className="space-y-2">
@@ -145,7 +145,7 @@ export function AccountsTable({
             ))}
           </ul>
         ) : accounts.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-6 pb-10 pt-6 text-center">
+          <div className="flex flex-col items-center gap-2 px-4 pb-10 pt-6 text-center sm:px-6">
             <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
             <p className="text-sm text-muted-foreground">{emptyHint}</p>
           </div>
@@ -168,7 +168,7 @@ export function AccountsTable({
                 <li
                   key={account.username}
                   className={cn(
-                    "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-4 transition-colors hover:bg-secondary/30",
+                    "rise-in relative flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-4 transition-colors hover:bg-secondary/30 sm:px-6",
                     inGame && "bg-success/[0.05]",
                   )}
                 >
@@ -182,10 +182,12 @@ export function AccountsTable({
                   <GameCapsule
                     key={account.appId}
                     appId={account.appId}
-                    className="h-11 w-[116px]"
+                    className="order-1 h-10 w-[104px] shrink-0 sm:order-none sm:h-11 sm:w-[116px]"
                   />
 
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                  {/* Identity and pills take the whole width on a phone, then
+                      sit beside the capsule once there is room. */}
+                  <div className="order-3 flex min-w-0 flex-1 basis-full items-center gap-3 sm:order-none sm:basis-auto">
                     <div className="relative shrink-0">
                       <PlayerAvatar
                         username={account.username}
@@ -200,7 +202,7 @@ export function AccountsTable({
                         aria-hidden
                       />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <Link
                         href={`/accounts/${encodeURIComponent(account.username)}`}
                         className="block truncate text-sm font-bold hover:text-primary hover:underline"
@@ -242,12 +244,15 @@ export function AccountsTable({
                     </div>
                   </div>
 
-                  <Badge variant={STATUS_VARIANTS[account.status]}>
+                  <Badge
+                    variant={STATUS_VARIANTS[account.status]}
+                    className="order-2 ml-auto shrink-0 sm:order-none sm:ml-0"
+                  >
                     {STATUS_LABELS[account.status]}
                   </Badge>
 
                   {!readOnly && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="order-4 ml-auto flex shrink-0 items-center gap-1.5 sm:order-none">
                       {running ? (
                         <Button
                           size="sm"
@@ -321,7 +326,7 @@ export function AccountsTable({
                   )}
 
                   {account.lastError && (
-                    <p className="w-full pl-5 text-xs text-destructive">
+                    <p className="order-5 w-full break-words text-xs text-destructive sm:order-none sm:pl-5">
                       {account.lastError}
                     </p>
                   )}

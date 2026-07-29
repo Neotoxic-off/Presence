@@ -26,6 +26,8 @@
 }
 
 @theme inline {
+  /* Small phones (iPhone SE is 375 px) need one step below Tailwind's `sm`. */
+  --breakpoint-xs: 26rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -68,6 +70,17 @@ body {
     );
   background-attachment: fixed;
   color: var(--foreground);
+}
+
+/* Edge-to-edge scrollers (tab strips, pill rows) without a visible bar. */
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scroll-x::-webkit-scrollbar {
+  display: none;
 }
 
 /* Subtle top highlight + lift on cards for depth on the dark surface. */

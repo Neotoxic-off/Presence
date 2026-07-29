@@ -54,8 +54,8 @@ function GoalLine({ row }: { row: GoalRow }) {
     <div className="flex items-center gap-3">
       <GameCapsule appId={row.appId} className="h-8 w-[84px]" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="truncate text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <p className="min-w-0 truncate text-sm">
             {row.gameName}
             <Link
               href={`/accounts/${encodeURIComponent(row.username)}`}
@@ -94,8 +94,8 @@ export function GoalsCard({ accounts }: { accounts: Account[] }) {
   }
 
   return (
-    <Card className="rise-in col-span-2 sm:col-span-4">
-      <CardContent className="space-y-3 p-5">
+    <Card className="rise-in">
+      <CardContent className="space-y-3 p-4 sm:p-5">
         <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
           <Target className="size-3.5" /> Hour goals · {rows.length}
         </p>

@@ -78,7 +78,7 @@ export function GameGoals({ account, onError }: GameGoalsProps) {
 
   return (
     <Card className="rise-in">
-      <CardContent className="space-y-4 p-5">
+      <CardContent className="space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
@@ -101,9 +101,9 @@ export function GameGoals({ account, onError }: GameGoalsProps) {
             const done = goal > 0 && percent >= 100;
 
             return (
-              <div key={appId} className="flex items-center gap-3">
+              <div key={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <GameCapsule appId={appId} className="h-8 w-[84px]" />
-                <div className="min-w-0 flex-1">
+                <div className="order-3 min-w-0 basis-full xs:order-none xs:basis-auto xs:flex-1">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="truncate text-sm">
                       {nameOf(appId)}
@@ -128,7 +128,7 @@ export function GameGoals({ account, onError }: GameGoalsProps) {
                     />
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="ml-auto flex shrink-0 items-center gap-1.5">
                   <Input
                     type="number"
                     min={0}

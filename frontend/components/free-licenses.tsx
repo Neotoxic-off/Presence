@@ -43,7 +43,7 @@ export function FreeLicenses({
 
   return (
     <Card className="rise-in">
-      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
             <Gift className="size-3.5" /> Free licenses

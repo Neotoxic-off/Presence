@@ -4,6 +4,7 @@ import { CalendarClock, Clock, Gamepad2, Radio, Trophy } from "lucide-react";
 
 import { type Account } from "@/lib/api";
 import { formatHours } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { Card, CardContent } from "@/components/ui/card";
 import { SiteHeader } from "@/components/site-header";
@@ -23,19 +24,22 @@ interface Tile {
   /** Smaller second half of the number, e.g. the "/ 12" of "8 / 12". */
   suffix?: string;
   hint?: string;
+  className?: string;
 }
 
 function StatTile(tile: Tile) {
-  const { label, icon, value, suffix, hint } = tile;
+  const { label, icon, value, suffix, hint, className } = tile;
 
   return (
-    <Card className="rise-in">
-      <CardContent className="space-y-1 p-5">
+    <Card className={cn("rise-in", className)}>
+      <CardContent className="space-y-1 p-4 sm:p-5">
         <div className="flex items-center gap-2 text-muted-foreground">
-          <span className="text-primary/80 [&_svg]:size-3.5">{icon}</span>
-          <p className="text-[11px] font-medium uppercase tracking-[0.2em]">{label}</p>
+          <span className="shrink-0 text-primary/80 [&_svg]:size-3.5">{icon}</span>
+          <p className="min-w-0 text-[11px] font-medium uppercase tracking-[0.2em]">
+            {label}
+          </p>
         </div>
-        <p className="truncate text-2xl font-bold tabular-nums">
+        <p className="truncate text-2xl font-bold tabular-nums" title={value}>
           {value}
           {suffix && <span className="text-sm text-muted-foreground"> {suffix}</span>}
         </p>
@@ -151,12 +155,26 @@ function Overview({ accounts }: { accounts: Account[] | null }) {
   }
 
   const stats = derive(accounts);
+  const tiles = summaryTiles(stats, accounts.length);
 
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-      {summaryTiles(stats, accounts.length).map((tile) => (
-        <StatTile key={tile.label} {...tile} />
-      ))}
+    <div className="space-y-4">
+      {/* Two per row on a phone, one row of five once there is width; the odd
+          last tile spans instead of leaving a hole. */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        {tiles.map((tile, index) => (
+          <StatTile
+            key={tile.label}
+            {...tile}
+            className={
+              index === tiles.length - 1 && tiles.length % 2 === 1
+                ? "col-span-2 lg:col-span-1"
+                : undefined
+            }
+          />
+        ))}
+      </div>
+
       <AttentionCard accounts={accounts} />
       <FreeGamesCard accounts={accounts} />
       <GoalsCard accounts={accounts} />
@@ -173,7 +191,7 @@ export default function Dashboard() {
     <div className="min-h-dvh">
       <SiteHeader />
 
-      <main className="mx-auto max-w-4xl space-y-6 px-6 py-10">
+      <main className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-10">
         <ErrorBanner message={error} />
 
         <Overview accounts={accounts} />

@@ -27,7 +27,10 @@ function GameRow({ game }: { game: FreeGame }) {
       >
         {game.name}
       </a>
-      <Badge variant={game.permanentlyFree ? "muted" : "success"}>
+      <Badge
+        variant={game.permanentlyFree ? "muted" : "success"}
+        className="hidden shrink-0 xs:inline-flex"
+      >
         {game.permanentlyFree ? "Free-to-play" : "Free to keep"}
       </Badge>
     </li>
@@ -92,20 +95,20 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
   }
 
   return (
-    <Card className="rise-in col-span-2 sm:col-span-4">
-      <CardContent className="space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <Card className="rise-in">
+      <CardContent className="space-y-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
             <Gift className="size-3.5" /> Free right now · {games.length}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-1 items-center justify-end gap-2">
             {running.length > 0 && (
               <>
                 <select
                   value={target || running[0].username}
                   onChange={(event) => setTarget(event.target.value)}
                   aria-label="Account to claim on"
-                  className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring sm:flex-none"
                 >
                   {running.map((account) => (
                     <option key={account.username} value={account.username}>

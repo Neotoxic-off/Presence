@@ -38,7 +38,8 @@ export function Tabs<T extends string>({
       role="tablist"
       aria-label="Account sections"
       className={cn(
-        "flex items-center gap-1 overflow-x-auto border-b border-border/70",
+        // Edge-to-edge scroller on a phone so a long strip never widens the page.
+        "scroll-x -mx-4 flex items-center gap-1 border-b border-border/70 px-4 sm:mx-0 sm:px-0",
         className,
       )}
     >
