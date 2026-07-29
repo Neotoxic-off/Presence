@@ -111,7 +111,7 @@ public static class AccountEndpoints
                 AccountDto.From(account, manager.GetSnapshot(account)));
         });
 
-        group.MapPut("/{username}", (
+        group.MapPut("/{username}", async (
             string username,
             UpdateAccountRequest request,
             IAccountRepository repository,
@@ -124,7 +124,17 @@ public static class AccountEndpoints
                 return Results.NotFound();
             }
 
-            uint newAppId = request.AppId is > 0 ? request.AppId.Value : existing.AppId;
+            // An explicit appId of 0 removes the announced game. The first extra
+            // takes its place when there is one, so dropping the main game does
+            // not silently discard the others; with none left the account goes
+            // back to "no game configured" and its worker stops.
+            uint newAppId = request.AppId switch
+            {
+                > 0 => request.AppId.Value,
+                0 => (request.ExtraAppIds ?? existing.ExtraAppIds.ToArray())
+                    .FirstOrDefault(appId => appId > 0),
+                _ => existing.AppId,
+            };
 
             // Keep the stored game name only while it still matches the app id;
             // a raw numeric app id change without a name clears it.
@@ -172,6 +182,10 @@ public static class AccountEndpoints
             };
 
             repository.Upsert(updated);
+
+            // Push the change into the live session: swapping the announced game
+            // in place avoids a stop/start, which would cost a full Steam relogon.
+            await manager.ApplyUpdateAsync(updated);
 
             return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(updated)));
         });

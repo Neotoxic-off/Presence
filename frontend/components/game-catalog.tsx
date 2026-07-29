@@ -137,16 +137,15 @@ export function GameCatalog({
   }
 
   async function handleSave() {
-    if (!primary) {
-      setError("Pick at least one game — it becomes the main announced one.");
-      return;
-    }
     setSaving(true);
     setError(null);
     try {
+      // appId 0 = no game: the backend clears it and the running session stops.
+      // A swap keeps the session logged on, so no game change costs a relogon.
       await updateAccount(username, {
-        appId: primary.appId,
-        gameName: /^\d+$/.test(primary.name) ? undefined : primary.name,
+        appId: primary?.appId ?? 0,
+        gameName:
+          primary && !/^\d+$/.test(primary.name) ? primary.name : undefined,
         extraAppIds: extras.map((extra) => extra.appId),
       });
       onSaved();
@@ -291,7 +290,9 @@ export function GameCatalog({
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               {selectedCount === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  Pick the games this account plays — first one becomes the main game.
+                  {appId > 0
+                    ? "No game selected — saving removes the current one and stops the presence."
+                    : "Pick the games this account plays — first one becomes the main game."}
                 </p>
               ) : (
                 <>
@@ -318,10 +319,11 @@ export function GameCatalog({
               </Button>
               <Button
                 className="flex-1 sm:flex-none"
+                variant={primary ? "default" : "destructive"}
                 onClick={() => void handleSave()}
-                disabled={saving || !primary}
+                disabled={saving || (!primary && appId === 0)}
               >
-                {saving ? "Saving…" : "Save games"}
+                {saving ? "Saving…" : primary ? "Save games" : "Remove game"}
               </Button>
             </div>
           </div>

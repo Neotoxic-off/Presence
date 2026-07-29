@@ -12,9 +12,16 @@ public interface IGamePresenceAnnouncer
 
     /// <summary>
     /// Narrows (or restores) the announced apps — used when one of them reaches
-    /// its goal and should stop collecting playtime.
+    /// its goal and should stop collecting playtime, or when the account swaps
+    /// its games while the session stays logged on.
     /// </summary>
     void SetApps(IReadOnlyList<uint> appIds);
+
+    /// <summary>
+    /// Replaces the rich presence tokens uploaded with the next announce. Null
+    /// or empty = none.
+    /// </summary>
+    void SetRichPresence(IReadOnlyDictionary<string, string>? richPresence);
 
     void Announce(SteamClient client, SteamFriends friends);
 

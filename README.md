@@ -58,7 +58,7 @@ image and no CORS is involved. The backend is also published on
 |---|---|---|
 | GET | `/api/accounts` | List accounts with live status |
 | POST | `/api/accounts` | Add account |
-| PUT | `/api/accounts/{username}` | Update password / guard code / app id / auto-start |
+| PUT | `/api/accounts/{username}` | Update password / guard code / app id / auto-start — a game change is applied to the live session, `appId: 0` removes the game |
 | DELETE | `/api/accounts/{username}` | Stop, delete account + its token |
 | POST | `/api/accounts/{username}/start` | Start the worker |
 | POST | `/api/accounts/{username}/stop` | Stop the worker |
@@ -115,16 +115,23 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
   card comes from a sweep of the store's own search (price filter free +
   specials) every 6 h, each candidate confirmed against `appdetails`
   (`is_free`, or a 100 % discount). Results are cached in `/data/free-games.json`
-  and new ones are announced on Discord. Only permanently-free titles are sent
-  to `RequestFreeLicense`: a limited "free to keep" promotion is a store-side
-  purchase the client session cannot make, so those are listed, badged
-  **store only**, and reported as skipped rather than counted as added — take
-  them from the real Steam client.
+  and new ones are announced on Discord. Every listed game is offered to
+  `RequestFreeLicense`, one app per request (a batch carries a single result
+  code, so one bad id used to bury the rest), and a grant counts whether Steam
+  answers with the app or with the package that carries it. What Steam does
+  refuse is badged **store only** and reported as skipped rather than counted as
+  added — take those from the real Steam client.
 - **Auto-add** (checkbox on the *Free right now* card, persisted in
   `/data/free-games-settings.json`, initial value from `AUTO_CLAIM_FREE_GAMES`):
   every sweep that turns up a game which wasn't free before claims it on all
   accounts that are logged on at that moment. Stopped accounts are not queued —
   they get nothing until you claim manually.
+- **Changing the emulated game is live**: saving the catalog swaps the announced
+  games on the running session (`ClientGamesPlayed` is re-sent), so no logoff /
+  relogon and no fresh Steam authentication. Time banked so far is credited to
+  the games announced until then, and the achievements / Steam playtime of the
+  old game are dropped. Deselecting everything removes the game (`appId: 0`) and
+  stops that account's presence.
 - **Demo account**: open the UI with `?demo=1` to add an offline fake account
   (`?demo=0` removes it, the choice is remembered). It is built in the browser,
   never reaches the backend, and its buttons do nothing — it exists to see every

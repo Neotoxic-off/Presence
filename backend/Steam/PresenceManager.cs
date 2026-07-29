@@ -210,6 +210,39 @@ public sealed class PresenceManager
         return false;
     }
 
+    /// <summary>
+    /// Pushes edited settings into the running worker so a game change takes
+    /// effect on the live session — no stop/start, so Steam is not asked for a
+    /// fresh logon. False when the account has no live worker (nothing to do:
+    /// the next start reads the stored record anyway).
+    /// </summary>
+    public async Task<bool> ApplyUpdateAsync(AccountRecord updated)
+    {
+        SteamPresenceWorker? worker;
+
+        lock (_gate)
+        {
+            worker = _workers.TryGetValue(updated.Username, out ManagedWorker? managed)
+                && !managed.RunTask.IsCompleted
+                    ? managed.Worker
+                    : null;
+        }
+
+        if (worker is null)
+        {
+            return false;
+        }
+
+        // The worker shuts itself down when the update leaves no game to
+        // announce; join it so the entry doesn't linger as "running".
+        if (!worker.ApplyAccountUpdate(updated))
+        {
+            await StopAsync(updated.Username);
+        }
+
+        return true;
+    }
+
     public string? GetAvatarHash(string username)
     {
         lock (_gate)

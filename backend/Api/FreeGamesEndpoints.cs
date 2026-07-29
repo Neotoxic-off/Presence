@@ -73,37 +73,35 @@ public static class FreeGamesEndpoints
 
     /// <summary>
     /// Asks Steam for the free licenses of <paramref name="games"/> on one
-    /// account. Only permanently-free titles are sent: a limited "free to keep"
-    /// promotion is a store-side purchase, and <c>RequestFreeLicense</c> drops
-    /// it without a word — so those ids come back as <c>StoreOnly</c> instead of
-    /// being reported as added.
+    /// account. Every game is offered, including limited "free to keep"
+    /// promotions: plenty of them are grantable over the client session, and
+    /// pre-filtering them on the <c>is_free</c> flag reported claimable games as
+    /// store-only. A promotion Steam did refuse comes back as <c>StoreOnly</c>,
+    /// so the count never implies a giveaway landed on the account.
     /// </summary>
     public static async Task<FreeLicenseResult> ClaimAsync(
         PresenceManager manager,
         string username,
         IReadOnlyList<FreeGame> games)
     {
-        uint[] claimable = games
-            .Where(game => game.PermanentlyFree)
+        uint[] requested = games
             .Select(game => game.AppId)
+            .Where(appId => appId > 0)
+            .Distinct()
             .ToArray();
 
-        uint[] storeOnly = games
-            .Where(game => !game.PermanentlyFree)
-            .Select(game => game.AppId)
-            .ToArray();
-
-        if (claimable.Length == 0)
+        if (requested.Length == 0)
         {
-            return new FreeLicenseResult(
-                false,
-                [],
-                "Nothing here can be claimed over the client session — these giveaways "
-                + "only exist as a store button, take them from the Steam client",
-                storeOnly);
+            return new FreeLicenseResult(false, [], "Nothing to claim", []);
         }
 
-        FreeLicenseResult result = await manager.RequestFreeLicensesAsync(username, claimable);
+        FreeLicenseResult result = await manager.RequestFreeLicensesAsync(username, requested);
+
+        uint[] storeOnly = games
+            .Where(game => !game.PermanentlyFree && !result.Granted.Contains(game.AppId))
+            .Select(game => game.AppId)
+            .Distinct()
+            .ToArray();
 
         return result with { StoreOnly = storeOnly };
     }

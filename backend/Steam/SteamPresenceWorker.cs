@@ -14,7 +14,12 @@ namespace Presence.Steam;
 /// </summary>
 public sealed class SteamPresenceWorker
 {
-    private readonly AccountRecord _account;
+    /// <summary>
+    /// Live account settings. Swapped in place by <see cref="ApplyAccountUpdate"/>
+    /// so a game change reaches the running session without a reconnect.
+    /// </summary>
+    private AccountRecord _account;
+
     private readonly TimeSpan _reconnectDelay;
     private readonly IRefreshTokenProvider _tokenProvider;
     private readonly ITokenStore _tokenStore;
@@ -38,6 +43,12 @@ public sealed class SteamPresenceWorker
     /// app drops out of the list as soon as it reaches its own goal.
     /// </summary>
     private readonly List<uint> _activeApps;
+
+    /// <summary>
+    /// Guards <see cref="_activeApps"/>: the goal check runs on the callback
+    /// thread while a live game swap comes in from the API thread.
+    /// </summary>
+    private readonly object _appsGate = new();
 
     /// <summary>Achievements already unlocked at the previous refresh; null until the first one.</summary>
     private HashSet<string>? _unlockedBaseline;
@@ -333,6 +344,84 @@ public sealed class SteamPresenceWorker
     public uint AppId => _account.AppId;
 
     public bool IsManuallyPaused => _manualPaused;
+
+    /// <summary>
+    /// Applies edited settings to the live session. The announced games are
+    /// swapped in place — the running session keeps its logon, so changing the
+    /// emulated game costs no logoff/relogon (and no fresh Steam authentication).
+    /// Playtime collected so far is credited to the games announced until now.
+    /// Returns false when nothing is left to announce and the worker shut down.
+    /// </summary>
+    public bool ApplyAccountUpdate(AccountRecord updated)
+    {
+        lock (_appsGate)
+        {
+            _account = updated;
+            _announcer.SetRichPresence(updated.RichPresence);
+
+            List<uint> apps = new List<uint> { updated.AppId }
+                .Concat(updated.ExtraAppIds)
+                .Where(appId => appId > 0)
+                .Distinct()
+                .Where(appId => !IsGoalReached(appId))
+                .ToList();
+
+            if (apps.SequenceEqual(_activeApps))
+            {
+                // Only non-presence fields moved; the session keeps running as is.
+                return true;
+            }
+
+            // Whatever is banked so far belongs to the games announced until now.
+            CommitSession();
+
+            _activeApps.Clear();
+            _activeApps.AddRange(apps);
+            _announcer.SetApps(_activeApps);
+
+            // Achievements and Steam's own playtime track the primary app, which
+            // may have just changed — drop them instead of showing the old game's.
+            Achievements = [];
+            AchievementsUpdatedAt = null;
+            _unlockedBaseline = null;
+            SteamPlaytimeMinutes = null;
+
+            if (apps.Count == 0)
+            {
+                _logger.Information("No game left to announce — stopping worker");
+                _events.Add(_account.Username, "muted", "Game removed — presence stopped");
+
+                if (_client.SteamID is not null)
+                {
+                    _announcer.ClearPresence(_client, _friends);
+                }
+
+                Status = WorkerStatus.Stopped;
+                _stopping = true;
+                _user.LogOff();
+                _client.Disconnect();
+                return false;
+            }
+
+            _logger.Information("Announced games swapped live to {AppIds}", _activeApps);
+            _events.Add(
+                _account.Username,
+                "info",
+                $"Now emulating {NameOf(updated.AppId)}");
+
+            if (_client.SteamID is not null && !_stopping && !_manualPaused && !_playingElsewhere)
+            {
+                _announcer.Announce(_client, _friends);
+                Status = WorkerStatus.InGame;
+                InGameSince = DateTimeOffset.UtcNow;
+
+                _ = RefreshAchievementsAsync();
+                _ = FetchSteamPlaytimeAsync();
+            }
+
+            return true;
+        }
+    }
 
     /// <summary>
     /// Manually releases the in-game session (so the real client can launch the
@@ -690,7 +779,14 @@ public sealed class SteamPresenceWorker
     /// </summary>
     private void CreditSeconds(long seconds)
     {
-        foreach (uint appId in _activeApps.ToArray())
+        uint[] apps;
+
+        lock (_appsGate)
+        {
+            apps = _activeApps.ToArray();
+        }
+
+        foreach (uint appId in apps)
         {
             _statsStore.AddSeconds(_account.Username, appId, seconds);
         }
@@ -711,7 +807,12 @@ public sealed class SteamPresenceWorker
     /// </summary>
     private bool CheckGoals()
     {
-        List<uint> reached = _activeApps.Where(IsGoalReached).ToList();
+        List<uint> reached;
+
+        lock (_appsGate)
+        {
+            reached = _activeApps.Where(IsGoalReached).ToList();
+        }
 
         if (reached.Count == 0)
         {
@@ -720,7 +821,11 @@ public sealed class SteamPresenceWorker
 
         foreach (uint appId in reached)
         {
-            _activeApps.Remove(appId);
+            lock (_appsGate)
+            {
+                _activeApps.Remove(appId);
+            }
+
             double goal = _account.GoalFor(appId);
 
             _logger.Information(
@@ -981,42 +1086,92 @@ public sealed class SteamPresenceWorker
             return new FreeLicenseResult(false, [], "Account is not logged on");
         }
 
-        try
+        SteamApps steamApps = _client.GetHandler<SteamApps>()!;
+        List<uint> granted = [];
+        List<uint> grantedPackages = [];
+        List<string> failures = [];
+        bool first = true;
+
+        // One request per app: Steam answers a whole batch with a single result
+        // code, so one ungrantable id used to bury every other grant.
+        foreach (uint appId in appIds.Where(id => id > 0).Distinct().Take(50))
         {
-            // Steam rejects oversized batches; 20 covers the announced games.
-            SteamApps.FreeLicenseCallback callback = await _client
-                .GetHandler<SteamApps>()!
-                .RequestFreeLicense(appIds.Take(20).ToList());
-
-            List<uint> granted = callback.GrantedApps.ToList();
-
-            if (granted.Count > 0)
+            if (!first)
             {
-                _logger.Information("Free licenses granted for {AppIds}", granted);
-                _events.Add(
-                    _account.Username,
-                    "success",
-                    $"Free license added — {string.Join(", ", granted.Select(NameOf))}");
-                NotifyEvent(
-                    "🎁 Free license added",
-                    string.Join(", ", granted.Select(NameOf)),
-                    DiscordNotifier.Green,
-                    fields: [("Result", $"`{callback.Result}`")]);
+                // Steam rate-limits license requests fired back to back.
+                await Task.Delay(TimeSpan.FromMilliseconds(400));
             }
 
-            return new FreeLicenseResult(
-                callback.Result == EResult.OK,
-                granted,
-                callback.Result == EResult.OK && granted.Count == 0
-                    ? "Steam granted nothing — these games are not free (or already owned)"
-                    : callback.Result.ToString());
+            first = false;
+
+            try
+            {
+                SteamApps.FreeLicenseCallback callback =
+                    await steamApps.RequestFreeLicense([appId]);
+
+                // A free-on-demand app is granted as the *package* that carries
+                // it, and Steam then leaves granted_appids empty. Counting only
+                // GrantedApps reported every successful claim as "granted
+                // nothing — not free (or already owned)".
+                if (callback.GrantedApps.Count > 0 || callback.GrantedPackages.Count > 0)
+                {
+                    granted.Add(appId);
+                    grantedPackages.AddRange(callback.GrantedPackages);
+                }
+                else
+                {
+                    failures.Add($"{NameOf(appId)} — {DescribeFreeLicense(callback.Result)}");
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger.Warning(exception, "Free license request failed for {AppId}", appId);
+                failures.Add($"{NameOf(appId)} — {exception.Message}");
+            }
         }
-        catch (Exception exception)
+
+        if (granted.Count > 0)
         {
-            _logger.Warning(exception, "Free license request failed");
-            return new FreeLicenseResult(false, [], exception.Message);
+            _logger.Information(
+                "Free licenses granted for apps {AppIds} (packages {Packages})",
+                granted,
+                grantedPackages);
+            _events.Add(
+                _account.Username,
+                "success",
+                $"Free license added — {string.Join(", ", granted.Select(NameOf))}");
+            NotifyEvent(
+                "🎁 Free license added",
+                string.Join(", ", granted.Select(NameOf)),
+                DiscordNotifier.Green,
+                fields: grantedPackages.Count > 0
+                    ? [("Packages", $"`{string.Join(", ", grantedPackages.Distinct())}`")]
+                    : null);
         }
+
+        string message = granted.Count > 0
+            ? failures.Count == 0
+                ? $"Added {granted.Count} game(s)"
+                : $"Added {granted.Count} game(s); skipped {string.Join("; ", failures)}"
+            : $"Nothing added — {string.Join("; ", failures)}";
+
+        return new FreeLicenseResult(granted.Count > 0, granted, message);
     }
+
+    /// <summary>
+    /// Plain-language reason for an app Steam refused to grant. An <c>OK</c> with
+    /// no grant means the request was accepted but produced no new license —
+    /// the account already holds it.
+    /// </summary>
+    private static string DescribeFreeLicense(EResult result) => result switch
+    {
+        EResult.OK => "already on the account",
+        EResult.AccessDenied or EResult.InvalidState or EResult.Invalid or EResult.Fail =>
+            "not free on demand — claim it from the store page",
+        EResult.RateLimitExceeded => "rate limited by Steam, retry in a minute",
+        EResult.Timeout => "Steam did not answer in time",
+        _ => result.ToString(),
+    };
 
     /// <summary>Public CDN URL of an achievement icon, for Discord thumbnails.</summary>
     private string? AchievementIconUrl(AchievementInfo achievement) =>
