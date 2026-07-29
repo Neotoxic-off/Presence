@@ -22,16 +22,53 @@ public sealed class PlaytimeStatsStore
         public Dictionary<string, Dictionary<string, long>> Counters { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>Daily buckets older than this are folded into one bucket per month.</summary>
+    private static readonly TimeSpan DailyDetail = TimeSpan.FromDays(90);
+
+    /// <summary>Writes are coalesced over this window — a worker ticks every 5 min per app.</summary>
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(30);
+
     private readonly string _path;
     private readonly ILogger _logger;
     private readonly object _gate = new();
     private readonly StoreShape _data;
+    private readonly Timer _saveTimer;
+    private bool _dirty;
+    private DateTime _lastCompaction = DateTime.MinValue;
 
     public PlaytimeStatsStore(string path, ILogger logger)
     {
         _path = path;
         _logger = logger;
         _data = Load();
+        _saveTimer = new Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
+
+        lock (_gate)
+        {
+            if (Compact())
+            {
+                WriteToDisk();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes pending changes right away — called on shutdown so a stop never
+    /// costs the last few minutes of stats.
+    /// </summary>
+    public void Flush()
+    {
+        lock (_gate)
+        {
+            if (!_dirty)
+            {
+                return;
+            }
+
+            Compact();
+            WriteToDisk();
+            _dirty = false;
+        }
     }
 
     public long GetSeconds(string username, uint appId)
@@ -178,7 +215,71 @@ public sealed class PlaytimeStatsStore
         return new StoreShape();
     }
 
+    /// <summary>
+    /// Marks the store dirty and arms the write timer. Every running account
+    /// commits playtime for each of its announced games every 5 minutes, so
+    /// writing on the spot would rewrite the whole file dozens of times a
+    /// minute; one write per <see cref="SaveDelay"/> is enough.
+    /// </summary>
     private void Save()
+    {
+        if (_dirty)
+        {
+            return; // a write is already pending
+        }
+
+        _dirty = true;
+        _saveTimer.Change(SaveDelay, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>
+    /// Folds day buckets older than <see cref="DailyDetail"/> into a single
+    /// bucket per month (keyed on the 1st), so a long-running install doesn't
+    /// grow one entry per day per game forever. Runs at most once a day.
+    /// True when something moved. Caller holds the lock.
+    /// </summary>
+    private bool Compact()
+    {
+        DateTime today = DateTime.UtcNow.Date;
+
+        if (_lastCompaction == today)
+        {
+            return false;
+        }
+
+        _lastCompaction = today;
+        string cutoff = today.Subtract(DailyDetail).ToString("yyyy-MM-dd");
+        bool changed = false;
+
+        foreach (var apps in _data.Playtime.Values)
+        {
+            foreach ((string appId, var days) in apps)
+            {
+                List<string> old = days.Keys
+                    .Where(date => string.CompareOrdinal(date, cutoff) < 0 && !date.EndsWith("-01"))
+                    .ToList();
+
+                foreach (string date in old)
+                {
+                    string month = date[..7] + "-01";
+                    days[month] = days.GetValueOrDefault(month) + days[date];
+                    days.Remove(date);
+                    changed = true;
+                }
+
+                apps[appId] = days;
+            }
+        }
+
+        if (changed)
+        {
+            _logger.Information("Compacted stats older than {Cutoff} into monthly buckets", cutoff);
+        }
+
+        return changed;
+    }
+
+    private void WriteToDisk()
     {
         try
         {

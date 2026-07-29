@@ -82,20 +82,26 @@ public static class AccountEndpoints
             // afterwards from the catalog. AppId 0 = not configured yet.
             uint appId = request.AppId is > 0 ? request.AppId.Value : 0;
 
+            uint[] extraAppIds = SanitizeExtraAppIds(request.ExtraAppIds, appId);
+            Dictionary<uint, double> goals = GoalSanitizer.Sanitize(
+                request.GoalHoursByApp, request.GoalHours, appId, extraAppIds);
+
             AccountRecord account = new()
             {
                 Username = username,
                 Password = NullIfEmpty(request.Password),
                 GuardCode = NullIfEmpty(request.GuardCode),
                 AppId = appId,
-                ExtraAppIds = SanitizeExtraAppIds(request.ExtraAppIds, appId),
+                ExtraAppIds = extraAppIds,
                 GameName = NullIfEmpty(request.GameName),
                 AutoStart = request.AutoStart ?? true,
                 HumanizeHoursPerDay = Math.Clamp(request.HumanizeHours ?? 0, 0, 20),
                 Profile = ParseProfile(request.Profile) ?? BehaviorProfile.Custom,
                 RichPresence = SanitizeRichPresence(request.RichPresence),
                 SharedSecret = NullIfEmpty(request.SharedSecret),
-                GoalHours = Math.Clamp(request.GoalHours ?? 0, 0, 100000),
+                DiscordWebhookUrl = ValidWebhook(request.DiscordWebhookUrl),
+                GoalHours = goals.GetValueOrDefault(appId),
+                GoalHoursByApp = goals,
             };
 
             repository.Upsert(account);
@@ -125,14 +131,28 @@ public static class AccountEndpoints
             string? newGameName = NullIfEmpty(request.GameName)
                 ?? (newAppId == existing.AppId ? existing.GameName : null);
 
+            uint[] newExtraAppIds = request.ExtraAppIds is null
+                ? existing.ExtraAppIds.Where(id => id != newAppId).ToArray()
+                : SanitizeExtraAppIds(request.ExtraAppIds, newAppId);
+
+            // Goals are kept per app: an untouched request keeps the stored map
+            // (minus games that are no longer announced), a sent one replaces it.
+            Dictionary<uint, double> newGoals = GoalSanitizer.Sanitize(
+                request.GoalHoursByApp
+                    ?? existing.GoalHoursByApp.ToDictionary(pair => pair.Key, pair => pair.Value),
+                request.GoalHours,
+                newAppId,
+                newExtraAppIds,
+                // Only when the client sent no map: a map that drops the primary
+                // app is an explicit "no goal", not a missing legacy value.
+                legacyGoalHours: request.GoalHoursByApp is null ? existing.GoalHours : null);
+
             AccountRecord updated = existing with
             {
                 Password = NullIfEmpty(request.Password) ?? existing.Password,
                 GuardCode = request.GuardCode is null ? existing.GuardCode : NullIfEmpty(request.GuardCode),
                 AppId = newAppId,
-                ExtraAppIds = request.ExtraAppIds is null
-                    ? existing.ExtraAppIds.Where(id => id != newAppId).ToArray()
-                    : SanitizeExtraAppIds(request.ExtraAppIds, newAppId),
+                ExtraAppIds = newExtraAppIds,
                 GameName = newGameName,
                 AutoStart = request.AutoStart ?? existing.AutoStart,
                 HumanizeHoursPerDay = request.HumanizeHours is { } humanize
@@ -143,9 +163,12 @@ public static class AccountEndpoints
                     ? existing.RichPresence
                     : SanitizeRichPresence(request.RichPresence),
                 SharedSecret = NullIfEmpty(request.SharedSecret) ?? existing.SharedSecret,
-                GoalHours = request.GoalHours is { } goal
-                    ? Math.Clamp(goal, 0, 100000)
-                    : existing.GoalHours,
+                // Sent-but-empty clears the per-account webhook; absent keeps it.
+                DiscordWebhookUrl = request.DiscordWebhookUrl is null
+                    ? existing.DiscordWebhookUrl
+                    : ValidWebhook(request.DiscordWebhookUrl),
+                GoalHours = newGoals.GetValueOrDefault(newAppId),
+                GoalHoursByApp = newGoals,
             };
 
             repository.Upsert(updated);
@@ -239,12 +262,62 @@ public static class AccountEndpoints
             return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(updated)));
         });
 
+        // Claims the free-to-play licenses of the announced games (or of the
+        // ids passed in the body) on the live session.
+        group.MapPost("/{username}/licenses", async (
+            string username,
+            FreeLicenseRequest? request,
+            IAccountRepository repository,
+            PresenceManager manager) =>
+        {
+            AccountRecord? account = repository.Get(username);
+
+            if (account is null)
+            {
+                return Results.NotFound();
+            }
+
+            uint[] appIds = (request?.AppIds is { Length: > 0 } requested
+                    ? requested
+                    : [account.AppId, .. account.ExtraAppIds])
+                .Where(appId => appId > 0)
+                .Distinct()
+                .ToArray();
+
+            FreeLicenseResult result = await manager.RequestFreeLicensesAsync(username, appIds);
+
+            return result.Ok
+                ? Results.Ok(result)
+                : Results.BadRequest(new { error = result.Message });
+        });
+
         app.MapGet("/api/events", (int? limit, PresenceManager manager) =>
             Results.Ok(manager.GetRecentEvents(limit ?? 50)));
     }
 
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Keeps only real Discord webhook URLs — the value is posted to blindly by
+    /// the notifier, so anything else would turn the app into a request proxy.
+    /// </summary>
+    private static string? ValidWebhook(string? url)
+    {
+        string? trimmed = NullIfEmpty(url);
+
+        if (trimmed is null)
+        {
+            return null;
+        }
+
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? parsed)
+            && parsed.Scheme == Uri.UriSchemeHttps
+            && parsed.Host is "discord.com" or "discordapp.com" or "ptb.discord.com"
+            && parsed.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.Ordinal)
+                ? trimmed
+                : null;
+    }
 
     private static uint[] SanitizeExtraAppIds(uint[]? appIds, uint primaryAppId) =>
         (appIds ?? [])

@@ -1,0 +1,302 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Presence.Notifications;
+
+namespace Presence.Steam;
+
+/// <summary>
+/// A game Steam is currently giving away or that turned free-to-play.
+/// <paramref name="PermanentlyFree"/> tells a plain F2P title from a limited
+/// "free to keep" promotion — the latter is worth claiming today.
+/// </summary>
+public sealed record FreeGame(
+    uint AppId,
+    string Name,
+    bool PermanentlyFree,
+    string FirstSeen);
+
+/// <summary>
+/// Watches Steam for games that cost nothing right now.
+///
+/// Valve publishes no "went free" feed, so this polls the store's own search
+/// endpoint (price filter "free", specials only) and confirms every candidate
+/// against appdetails — a 100 % discount or an <c>is_free</c> flag. Results are
+/// cached on disk and refreshed a few times a day; the store rate-limits hard,
+/// so candidates are confirmed one at a time with a pause in between.
+///
+/// Claiming is a separate step: a worker asks Steam for the free license
+/// (see <see cref="SteamPresenceWorker.RequestFreeLicensesAsync"/>). Promotions
+/// that only exist as a store-side button can be detected here but not claimed
+/// over the client session.
+/// </summary>
+public sealed partial class FreeGamesWatcher(
+    IHttpClientFactory httpClientFactory,
+    string cachePath,
+    DiscordNotifier notifier,
+    ILogger logger)
+{
+    /// <summary>Store search, JSON envelope with a rendered result list inside.</summary>
+    private const string SearchUrl =
+        "https://store.steampowered.com/search/results/"
+        + "?query&start=0&count=50&dynamic_data=&sort_by=_ASC&category1=998"
+        + "&maxprice=free&specials=1&infinite=1";
+
+    private const string AppDetailsUrl =
+        "https://store.steampowered.com/api/appdetails?filters=basic,price_overview&appids=";
+
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(6);
+    private static readonly TimeSpan ConfirmDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>The store answers 429 well before this; it is a safety net, not a target.</summary>
+    private const int MaxCandidates = 40;
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly object _gate = new();
+    private List<FreeGame> _games = [];
+    private DateTimeOffset _lastRefresh = DateTimeOffset.MinValue;
+
+    public IReadOnlyList<FreeGame> Current
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _games.ToList();
+            }
+        }
+    }
+
+    public DateTimeOffset? LastRefresh => _lastRefresh == DateTimeOffset.MinValue ? null : _lastRefresh;
+
+    /// <summary>Refreshes on start, then every few hours, until the app stops.</summary>
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        LoadFromDisk();
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (DateTimeOffset.UtcNow - _lastRefresh >= RefreshInterval)
+                {
+                    await RefreshAsync(cancellationToken);
+                }
+
+                await Task.Delay(TimeSpan.FromMinutes(30), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // shutting down
+        }
+    }
+
+    public async Task<IReadOnlyList<FreeGame>> RefreshAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            HttpClient client = httpClientFactory.CreateClient();
+            client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
+
+            string body = await client.GetStringAsync(SearchUrl, cancellationToken);
+            IReadOnlyList<uint> candidates = ParseCandidates(body).Take(MaxCandidates).ToList();
+
+            logger.Information("Free-games sweep: {Count} candidate(s) from the store search", candidates.Count);
+
+            List<FreeGame> confirmed = [];
+
+            foreach (uint appId in candidates)
+            {
+                if (await ConfirmAsync(appId, client, cancellationToken) is { } game)
+                {
+                    confirmed.Add(game);
+                }
+
+                await Task.Delay(ConfirmDelay, cancellationToken);
+            }
+
+            Publish(confirmed);
+            return confirmed;
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.Warning(exception, "Free-games sweep failed; keeping the previous list");
+            return Current;
+        }
+    }
+
+    /// <summary>
+    /// App ids out of the search response. The endpoint wraps rendered rows in
+    /// JSON, and each row carries its app id in a data attribute.
+    /// </summary>
+    public static IReadOnlyList<uint> ParseCandidates(string searchResponse)
+    {
+        string html = searchResponse;
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(searchResponse);
+
+            if (document.RootElement.TryGetProperty("results_html", out JsonElement results))
+            {
+                html = results.GetString() ?? string.Empty;
+            }
+        }
+        catch (JsonException)
+        {
+            // Already HTML (or something else entirely) — scan it as-is.
+        }
+
+        List<uint> appIds = [];
+
+        foreach (Match match in AppIdPattern().Matches(html))
+        {
+            if (uint.TryParse(match.Groups[1].Value, out uint appId)
+                && appId > 0
+                && !appIds.Contains(appId))
+            {
+                appIds.Add(appId);
+            }
+        }
+
+        return appIds;
+    }
+
+    /// <summary>
+    /// Checks the price with appdetails: free-to-play titles say so, and a
+    /// giveaway shows a 100 % discount. Anything else is a search artefact.
+    /// </summary>
+    private async Task<FreeGame?> ConfirmAsync(
+        uint appId,
+        HttpClient client,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using Stream stream = await client.GetStreamAsync(AppDetailsUrl + appId, cancellationToken);
+            using JsonDocument document =
+                await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+            if (!document.RootElement.TryGetProperty(appId.ToString(), out JsonElement entry)
+                || !entry.TryGetProperty("data", out JsonElement data))
+            {
+                return null;
+            }
+
+            if (data.TryGetProperty("type", out JsonElement type) && type.GetString() != "game")
+            {
+                return null;
+            }
+
+            string name = data.TryGetProperty("name", out JsonElement nameElement)
+                ? nameElement.GetString() ?? $"App {appId}"
+                : $"App {appId}";
+
+            bool permanentlyFree =
+                data.TryGetProperty("is_free", out JsonElement isFree) && isFree.GetBoolean();
+
+            bool fullDiscount =
+                data.TryGetProperty("price_overview", out JsonElement price)
+                && price.TryGetProperty("discount_percent", out JsonElement discount)
+                && discount.GetInt32() == 100;
+
+            return permanentlyFree || fullDiscount
+                ? new FreeGame(appId, name, permanentlyFree, DateTimeOffset.UtcNow.ToString("O"))
+                : null;
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.Debug(exception, "Could not confirm app {AppId} is free", appId);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Swaps in the new list, keeping the date each game was first seen, and
+    /// announces what wasn't there before.
+    /// </summary>
+    private void Publish(IReadOnlyList<FreeGame> found)
+    {
+        List<FreeGame> fresh;
+        List<FreeGame> merged;
+
+        lock (_gate)
+        {
+            Dictionary<uint, FreeGame> known = _games.ToDictionary(game => game.AppId);
+
+            merged = found
+                .Select(game => known.TryGetValue(game.AppId, out FreeGame? seen)
+                    ? game with { FirstSeen = seen.FirstSeen }
+                    : game)
+                .ToList();
+
+            fresh = merged.Where(game => !known.ContainsKey(game.AppId)).ToList();
+            _games = merged;
+            _lastRefresh = DateTimeOffset.UtcNow;
+        }
+
+        SaveToDisk(merged);
+
+        if (fresh.Count == 0)
+        {
+            return;
+        }
+
+        logger.Information("{Count} game(s) newly free", fresh.Count);
+
+        notifier.NotifyBatch(fresh
+            .Take(10)
+            .Select(game => new DiscordNotifier.Embed(
+                game.PermanentlyFree ? "🆓 Now free-to-play" : "🎁 Free to keep right now",
+                game.Name,
+                DiscordNotifier.Pink,
+                ImageUrl: $"https://cdn.akamai.steamstatic.com/steam/apps/{game.AppId}/header.jpg",
+                Url: $"https://store.steampowered.com/app/{game.AppId}"))
+            .ToList());
+    }
+
+    private void LoadFromDisk()
+    {
+        try
+        {
+            if (!File.Exists(cachePath))
+            {
+                return;
+            }
+
+            List<FreeGame>? cached =
+                JsonSerializer.Deserialize<List<FreeGame>>(File.ReadAllText(cachePath), JsonOptions);
+
+            if (cached is { Count: > 0 })
+            {
+                lock (_gate)
+                {
+                    _games = cached;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or JsonException)
+        {
+            logger.Warning(exception, "Could not read the free-games cache");
+        }
+    }
+
+    private void SaveToDisk(IReadOnlyList<FreeGame> games)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+            File.WriteAllText(cachePath, JsonSerializer.Serialize(games, JsonOptions));
+        }
+        catch (IOException exception)
+        {
+            logger.Warning(exception, "Could not write the free-games cache");
+        }
+    }
+
+    [GeneratedRegex(@"data-ds-appid=""(\d+)""")]
+    private static partial Regex AppIdPattern();
+}

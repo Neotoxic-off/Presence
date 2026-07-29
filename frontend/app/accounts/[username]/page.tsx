@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Clock, Gamepad2, Moon, Pause, Pencil, Play, Square } from "lucide-react";
+import { ArrowLeft, Gamepad2, Moon, Pause, Pencil, Play, Square } from "lucide-react";
 
 import {
   pauseAccount,
@@ -15,10 +15,14 @@ import {
   type AccountStatus,
   type BehaviorProfile,
 } from "@/lib/api";
+import { demoAccount, demoEnabled, isDemoAccount } from "@/lib/demo";
 import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
 import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
+import { GameGoals } from "@/components/game-goals";
+import { FreeLicenses } from "@/components/free-licenses";
+import { TokenPill, tokenHint } from "@/components/token-pill";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { TrendChart } from "@/components/trend-chart";
@@ -26,9 +30,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Pill } from "@/components/ui/pill";
+import { Tabs } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
 
 const RETRY_DELAY_MS = 5000;
+
+type Tab = "overview" | "achievements" | "games" | "session";
 
 const STATUS_VARIANTS: Record<
   AccountStatus,
@@ -145,6 +152,7 @@ export default function AccountDashboard() {
   // Frozen copy while editing, so live SSE pushes don't reset the form fields.
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>("overview");
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -156,10 +164,13 @@ export default function AccountDashboard() {
       source.onmessage = (event) => {
         const accounts = JSON.parse(event.data) as Account[];
         setAccount(
-          accounts.find(
-            (candidate) =>
-              candidate.username.toLowerCase() === username.toLowerCase(),
-          ) ?? null,
+          // The demo account never reaches the stream: it is built here.
+          isDemoAccount(username) && demoEnabled()
+            ? demoAccount()
+            : (accounts.find(
+                (candidate) =>
+                  candidate.username.toLowerCase() === username.toLowerCase(),
+              ) ?? null),
         );
         setError(null);
       };
@@ -245,24 +256,35 @@ export default function AccountDashboard() {
                 className="h-16 w-[170px]"
               />
               <div className="min-w-0 flex-1">
-                <h1 className="truncate text-xl font-bold tracking-tight">
-                  {account.personaName ?? account.username}
-                </h1>
+                <div className="flex items-center gap-2.5">
+                  <h1 className="truncate text-xl font-bold tracking-tight">
+                    {account.personaName ?? account.username}
+                  </h1>
+                  <Badge variant={STATUS_VARIANTS[account.status]}>
+                    {STATUS_LABELS[account.status]}
+                  </Badge>
+                </div>
+                {/* One pill per fact, and only facts the tiles below don't already
+                    repeat: what it plays, how it looks on Steam, when it sleeps. */}
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <Pill icon={<Gamepad2 />}>
+                  <Pill icon={<Gamepad2 />} title={`App ${account.appId}`}>
                     {account.gameName ?? `App ${account.appId}`}
+                    {account.extraAppIds.length > 0 && (
+                      <span className="text-muted-foreground">
+                        +{account.extraAppIds.length}
+                      </span>
+                    )}
                   </Pill>
-                  <Pill tone="muted">App {account.appId}</Pill>
                   <PersonaPill state={account.personaState} />
-                  <Pill tone="primary" icon={<Clock />}>
-                    <span className="font-semibold">
-                      {formatHours(account.emulatedMinutes)}
-                    </span>{" "}
-                    emulated
-                  </Pill>
+                  <TokenPill account={account} />
+                  {isDemoAccount(account.username) && (
+                    <Pill tone="warning" title="Local demo data — not a real Steam account">
+                      Demo
+                    </Pill>
+                  )}
                   {account.profile !== "Custom" ? (
                     <Pill tone="muted" icon={<Moon />}>
-                      {account.profile} profile
+                      {account.profile}
                     </Pill>
                   ) : (
                     account.humanizeHours > 0 && (
@@ -271,62 +293,56 @@ export default function AccountDashboard() {
                       </Pill>
                     )
                   )}
-                  {account.extraAppIds.length > 0 && (
-                    <Pill tone="muted" icon={<Gamepad2 />}>
-                      +{account.extraAppIds.length} games
-                    </Pill>
-                  )}
                 </div>
               </div>
-              <Badge variant={STATUS_VARIANTS[account.status]}>
-                {STATUS_LABELS[account.status]}
-              </Badge>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Pick games"
-                title="Pick games from the catalog"
-                onClick={() => setCatalogOpen(true)}
-              >
-                <Gamepad2 />
-              </Button>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Edit account"
-                title="Edit account"
-                onClick={() =>
-                  setEditTarget((current) => (current ? null : account))
-                }
-              >
-                <Pencil />
-              </Button>
-              {running &&
-                (account.manuallyPaused ? (
-                  <Button onClick={() => void run(() => resumeAccount(account.username))}>
-                    <Play /> Resume
-                  </Button>
-                ) : (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Pick games"
+                  title="Pick games from the catalog"
+                  onClick={() => setCatalogOpen(true)}
+                >
+                  <Gamepad2 />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Edit account"
+                  title="Edit account"
+                  onClick={() =>
+                    setEditTarget((current) => (current ? null : account))
+                  }
+                >
+                  <Pencil />
+                </Button>
+                {running &&
+                  (account.manuallyPaused ? (
+                    <Button onClick={() => void run(() => resumeAccount(account.username))}>
+                      <Play /> Resume
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      title="Lets you launch the real game without disconnecting"
+                      onClick={() => void run(() => pauseAccount(account.username))}
+                    >
+                      <Pause /> Pause
+                    </Button>
+                  ))}
+                {running ? (
                   <Button
                     variant="secondary"
-                    title="Lets you launch the real game without disconnecting"
-                    onClick={() => void run(() => pauseAccount(account.username))}
+                    onClick={() => void run(() => stopAccount(account.username))}
                   >
-                    <Pause /> Pause
+                    <Square /> Stop
                   </Button>
-                ))}
-              {running ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => void run(() => stopAccount(account.username))}
-                >
-                  <Square /> Stop
-                </Button>
-              ) : (
-                <Button onClick={() => void run(() => startAccount(account.username))}>
-                  <Play /> Start
-                </Button>
-              )}
+                ) : (
+                  <Button onClick={() => void run(() => startAccount(account.username))}>
+                    <Play /> Start
+                  </Button>
+                )}
+              </div>
             </div>
 
             {editTarget && (
@@ -354,110 +370,184 @@ export default function AccountDashboard() {
               </p>
             )}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <StatTile
-                label="Emulated by Presence"
-                value={formatHours(account.emulatedMinutes)}
-                hint={
-                  account.goalHours > 0
-                    ? `${Math.min(100, (account.emulatedMinutes / (account.goalHours * 60)) * 100).toFixed(0)} % of the ${account.goalHours} h goal`
-                    : "Time announced in-game by this app"
-                }
-              />
-              <StatTile
-                label="Total on Steam"
-                value={steamMinutes === null ? "—" : formatHours(steamMinutes)}
-                hint={
-                  steamMinutes === null
-                    ? "Available once the account is connected"
-                    : "Steam playtime for this game, all sources"
-                }
-              />
-              <StatTile
-                label="Emulated share"
-                value={
-                  emulatedShare === null ? "—" : `${emulatedShare.toFixed(0)} %`
-                }
-                hint="Part of the Steam total added by Presence"
-              />
-            </div>
+            {(account.tokenState === "expired" ||
+              account.tokenState === "expiring" ||
+              (account.tokenState === "missing" && !account.hasPassword)) && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-sm text-warning">
+                {account.tokenState === "expired"
+                  ? "The stored refresh token has expired — this account can't log on until it re-authenticates. "
+                  : account.tokenState === "missing"
+                    ? "No refresh token and no password stored. "
+                    : `The refresh token expires ${
+                        account.tokenExpiresAt
+                          ? new Date(account.tokenExpiresAt * 1000).toLocaleDateString()
+                          : "soon"
+                      }. `}
+                {tokenHint(account)}
+              </p>
+            )}
 
-            <ProfileControl
-              key={`${account.username}-${account.profile}`}
-              username={account.username}
-              initial={account.profile}
-              onError={setError}
+            <Tabs
+              items={[
+                { value: "overview", label: "Overview" },
+                {
+                  value: "achievements",
+                  label: "Achievements",
+                  hint: account.achievements
+                    ? `${account.achievements.unlocked}/${account.achievements.total}`
+                    : undefined,
+                },
+                {
+                  value: "games",
+                  label: "Games",
+                  hint: String(1 + account.extraAppIds.length),
+                },
+                { value: "session", label: "Session" },
+              ]}
+              value={tab}
+              onChange={setTab}
             />
 
-            <Achievements
-              key={account.appId}
-              username={account.username}
-              appId={account.appId}
-              progress={account.achievements}
-              pinnedApiName={account.pinnedAchievement}
-              onError={setError}
-            />
+            {tab === "overview" && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <StatTile
+                    label="Emulated by Presence"
+                    value={formatHours(account.emulatedMinutes)}
+                    hint={
+                      account.goalHours > 0
+                        ? `${Math.min(100, (account.emulatedMinutes / (account.goalHours * 60)) * 100).toFixed(0)} % of the ${account.goalHours} h goal`
+                        : "Time announced in-game by this app"
+                    }
+                  />
+                  <StatTile
+                    label="Total on Steam"
+                    value={steamMinutes === null ? "—" : formatHours(steamMinutes)}
+                    hint={
+                      steamMinutes === null
+                        ? "Available once the account is connected"
+                        : "Steam playtime for this game, all sources"
+                    }
+                  />
+                  <StatTile
+                    label="Emulated share"
+                    value={
+                      emulatedShare === null
+                        ? "—"
+                        : `${emulatedShare.toFixed(0)} %`
+                    }
+                    hint="Part of the Steam total added by Presence"
+                  />
+                </div>
 
-            <div className="grid grid-cols-1">
-              <TrendChart
-                data={account.daily}
-                title="This account — last 14 days"
-              />
-            </div>
+                <TrendChart
+                  data={account.daily}
+                  title="This account — last 14 days"
+                />
+              </div>
+            )}
 
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <StatTile
-                label="Connections"
-                value={String(account.counters.connects)}
+            {tab === "achievements" && (
+              <Achievements
+                key={account.appId}
+                username={account.username}
+                appId={account.appId}
+                progress={account.achievements}
+                pinnedApiName={account.pinnedAchievement}
+                onError={setError}
               />
-              <StatTile label="Logins" value={String(account.counters.auths)} />
-              <StatTile
-                label="Disconnects"
-                value={String(account.counters.disconnects)}
-              />
-              <StatTile
-                label="Session conflicts"
-                value={String(account.counters.sessionConflicts)}
-              />
-            </div>
+            )}
 
-            {account.emulatedByGame.length > 0 && (
-              <Card className="rise-in">
-                <CardContent className="space-y-3 p-5">
-                  <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-                    Emulated per game
-                  </p>
-                  {account.emulatedByGame.map((game) => {
-                    const maxMinutes = account.emulatedByGame[0].minutes || 1;
-                    return (
-                      <div key={game.appId} className="flex items-center gap-3">
-                        <GameCapsule
-                          appId={game.appId}
-                          className="h-8 w-[84px]"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-3">
-                            <p className="truncate text-sm">
-                              {game.name ?? `App ${game.appId}`}
-                            </p>
-                            <p className="text-xs tabular-nums text-muted-foreground">
-                              {formatHours(game.minutes)}
-                            </p>
-                          </div>
-                          <div className="mt-1 h-1 rounded bg-secondary/80">
-                            <div
-                              className="h-1 rounded bg-primary/70"
-                              style={{
-                                width: `${Math.max(2, (game.minutes / maxMinutes) * 100)}%`,
-                              }}
+            {tab === "games" && (
+              <div className="space-y-6">
+                <GameGoals
+                  key={`${account.appId}-${account.extraAppIds.join(",")}`}
+                  account={account}
+                  onError={setError}
+                />
+
+                <FreeLicenses account={account} onError={setError} />
+
+                {account.emulatedByGame.length === 0 ? (
+                  <Card className="rise-in">
+                    <CardContent className="p-5 text-xs text-muted-foreground">
+                      Nothing emulated yet — time shows up here once the account
+                      has run.
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <Card className="rise-in">
+                    <CardContent className="space-y-3 p-5">
+                      <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                        Emulated per game
+                      </p>
+                      {account.emulatedByGame.map((game) => {
+                        const maxMinutes = account.emulatedByGame[0].minutes || 1;
+                        return (
+                          <div key={game.appId} className="flex items-center gap-3">
+                            <GameCapsule
+                              appId={game.appId}
+                              className="h-8 w-[84px]"
                             />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <p className="truncate text-sm">
+                                  {game.name ?? `App ${game.appId}`}
+                                </p>
+                                <p className="text-xs tabular-nums text-muted-foreground">
+                                  {formatHours(game.minutes)}
+                                </p>
+                              </div>
+                              <div className="mt-1 h-1 rounded bg-secondary/80">
+                                <div
+                                  className="h-1 rounded bg-primary/70"
+                                  style={{
+                                    width: `${Math.max(2, (game.minutes / maxMinutes) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </CardContent>
-              </Card>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                )}
+
+                <Button variant="secondary" onClick={() => setCatalogOpen(true)}>
+                  <Gamepad2 /> Pick games
+                </Button>
+              </div>
+            )}
+
+            {tab === "session" && (
+              <div className="space-y-6">
+                <ProfileControl
+                  key={`${account.username}-${account.profile}`}
+                  username={account.username}
+                  initial={account.profile}
+                  onError={setError}
+                />
+
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <StatTile
+                    label="Connections"
+                    value={String(account.counters.connects)}
+                  />
+                  <StatTile
+                    label="Logins"
+                    value={String(account.counters.auths)}
+                  />
+                  <StatTile
+                    label="Disconnects"
+                    value={String(account.counters.disconnects)}
+                  />
+                  <StatTile
+                    label="Session conflicts"
+                    value={String(account.counters.sessionConflicts)}
+                  />
+                </div>
+              </div>
             )}
           </>
         )}

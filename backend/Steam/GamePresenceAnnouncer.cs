@@ -6,7 +6,7 @@ namespace Presence.Steam;
 
 public sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
 {
-    private readonly IReadOnlyList<uint> _appIds;
+    private IReadOnlyList<uint> _appIds;
     private readonly IReadOnlyDictionary<string, string>? _richPresence;
     private readonly ILogger _logger;
 
@@ -19,6 +19,10 @@ public sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
         _richPresence = richPresence;
         _logger = logger;
     }
+
+    public IReadOnlyList<uint> AppIds => _appIds;
+
+    public void SetApps(IReadOnlyList<uint> appIds) => _appIds = appIds;
 
     public void Announce(SteamClient client, SteamFriends friends)
     {
@@ -52,7 +56,7 @@ public sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
     /// </summary>
     private void UploadRichPresence(SteamClient client)
     {
-        if (_richPresence is not { Count: > 0 })
+        if (_richPresence is not { Count: > 0 } || _appIds.Count == 0)
         {
             return;
         }

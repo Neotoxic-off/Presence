@@ -8,9 +8,16 @@ using SteamKit2.Internal;
 namespace Presence.Steam;
 
 /// <summary>
+/// Where the account stands on an achievement that counts something ("plant 10
+/// plants"): the backing stat's current value against the target the schema
+/// declares. Null on achievements that are a plain one-shot flag.
+/// </summary>
+public sealed record AchievementCounter(double Current, double Min, double Max);
+
+/// <summary>
 /// One achievement of the announced game, as seen by one account: schema data
-/// (name, description, artwork) merged with the account's unlock state and the
-/// share of players who own it.
+/// (name, description, artwork) merged with the account's unlock state, the
+/// counter behind it when it has one, and the share of players who own it.
 /// </summary>
 public sealed record AchievementInfo(
     string ApiName,
@@ -21,7 +28,8 @@ public sealed record AchievementInfo(
     bool Hidden,
     bool Unlocked,
     long? UnlockedAt,
-    double? GlobalPercent);
+    double? GlobalPercent,
+    AchievementCounter? Counter = null);
 
 /// <summary>Unlock count for the announced game, plus the achievement being chased.</summary>
 public sealed record AchievementProgress(int Unlocked, int Total, AchievementInfo? Pinned);
@@ -82,6 +90,8 @@ public static class AchievementSchema
             unlocks[block.achievement_id] = block.unlock_time;
         }
 
+        IReadOnlyDictionary<string, double> statValues = ReadStatValues(root["stats"], response);
+
         List<AchievementInfo> achievements = [];
         int statIndex = -1;
 
@@ -97,12 +107,7 @@ public static class AchievementSchema
                 continue;
             }
 
-            // Stat id keys the unlock blocks; it is normally the child's own
-            // name, with the declared id then the position as fallbacks.
-            uint statId =
-                uint.TryParse(stat.Name, out uint namedId) ? namedId
-                : stat["id"] != KeyValue.Invalid ? (uint)stat["id"].AsInteger()
-                : (uint)statIndex;
+            uint statId = StatId(stat, statIndex);
 
             int bitOrdinal = -1;
 
@@ -136,7 +141,8 @@ public static class AchievementSchema
                     display["hidden"].AsInteger() != 0,
                     unlockedAt is not null,
                     unlockedAt,
-                    null));
+                    null,
+                    ReadCounter(bit["progress"], statValues)));
             }
         }
 
@@ -152,6 +158,103 @@ public static class AchievementSchema
         }
 
         return achievements;
+    }
+
+    /// <summary>
+    /// Stat id keys both the unlock blocks and the stat values; it is normally
+    /// the child's own name, with the declared id then the position as
+    /// fallbacks.
+    /// </summary>
+    private static uint StatId(KeyValue stat, int index) =>
+        uint.TryParse(stat.Name, out uint namedId) ? namedId
+        : stat["id"] != KeyValue.Invalid ? (uint)stat["id"].AsInteger()
+        : (uint)index;
+
+    /// <summary>
+    /// Current value of every counter stat, keyed by both the name and the id an
+    /// achievement's progress node may reference. Steam ships the raw bits and
+    /// omits stats still at zero, so a missing entry reads as 0 downstream.
+    /// </summary>
+    private static IReadOnlyDictionary<string, double> ReadStatValues(
+        KeyValue stats,
+        CMsgClientGetUserStatsResponse response)
+    {
+        Dictionary<uint, uint> raw = [];
+
+        foreach (CMsgClientGetUserStatsResponse.Stats value in response.stats)
+        {
+            raw[value.stat_id] = value.stat_value;
+        }
+
+        Dictionary<string, double> values = new(StringComparer.OrdinalIgnoreCase);
+        int index = -1;
+
+        foreach (KeyValue stat in stats.Children)
+        {
+            index++;
+
+            // Bitfields hold achievements, not a counter.
+            if (stat["bits"] != KeyValue.Invalid)
+            {
+                continue;
+            }
+
+            uint statId = StatId(stat, index);
+
+            if (!raw.TryGetValue(statId, out uint bits))
+            {
+                continue;
+            }
+
+            // type 2 (float) and 3 (avgrate) carry float bits, 1 (int) is plain.
+            double value = stat["type"].AsInteger() is 2 or 3
+                ? BitConverter.Int32BitsToSingle((int)bits)
+                : bits;
+
+            values[statId.ToString()] = value;
+
+            if (stat["name"].AsString() is { Length: > 0 } name)
+            {
+                values[name] = value;
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Reads an achievement's counter out of its progress node — the stat it
+    /// tracks plus the target — so "plant 10 plants" can show 3/10 rather than
+    /// just "locked". Null when the achievement is a plain flag or the node
+    /// references something other than a stat value.
+    /// </summary>
+    private static AchievementCounter? ReadCounter(
+        KeyValue progress,
+        IReadOnlyDictionary<string, double> statValues)
+    {
+        if (progress == KeyValue.Invalid)
+        {
+            return null;
+        }
+
+        KeyValue value = progress["value"];
+
+        if (value["operand1"].AsString() is not { Length: > 0 } operand)
+        {
+            return null;
+        }
+
+        float min = progress["min_val"].AsFloat();
+        float max = progress["max_val"].AsFloat();
+
+        if (max <= min)
+        {
+            return null;
+        }
+
+        statValues.TryGetValue(operand, out double current);
+
+        return new AchievementCounter(Math.Clamp(current, min, max), min, max);
     }
 
     /// <summary>

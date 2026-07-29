@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Clock, Gamepad2, Radio } from "lucide-react";
+import { CalendarClock, Clock, Gamepad2, Radio, Trophy } from "lucide-react";
 
 import { type Account } from "@/lib/api";
 import { formatHours } from "@/lib/format";
@@ -8,19 +8,26 @@ import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { Card, CardContent } from "@/components/ui/card";
 import { SiteHeader } from "@/components/site-header";
 import { AccountsTable } from "@/components/accounts-table";
+import { AttentionCard } from "@/components/attention-card";
+import { ErrorBanner } from "@/components/error-banner";
+import { FreeGamesCard } from "@/components/free-games-card";
+import { GoalsCard } from "@/components/goals-card";
 import { TrendChart } from "@/components/trend-chart";
 import { ActivityLog } from "@/components/activity-log";
 import { GameBreakdown } from "@/components/game-breakdown";
 
-function StatTile({
-  label,
-  icon,
-  children,
-}: {
+interface Tile {
   label: string;
   icon: React.ReactNode;
-  children: React.ReactNode;
-}) {
+  value: string;
+  /** Smaller second half of the number, e.g. the "/ 12" of "8 / 12". */
+  suffix?: string;
+  hint?: string;
+}
+
+function StatTile(tile: Tile) {
+  const { label, icon, value, suffix, hint } = tile;
+
   return (
     <Card className="rise-in">
       <CardContent className="space-y-1 p-5">
@@ -28,101 +35,148 @@ function StatTile({
           <span className="text-primary/80 [&_svg]:size-3.5">{icon}</span>
           <p className="text-[11px] font-medium uppercase tracking-[0.2em]">{label}</p>
         </div>
-        {children}
+        <p className="truncate text-2xl font-bold tabular-nums">
+          {value}
+          {suffix && <span className="text-sm text-muted-foreground"> {suffix}</span>}
+        </p>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
     </Card>
   );
 }
 
-function derive(accounts: Account[]) {
-  const inGame = accounts.filter((a) => a.status === "InGame").length;
-  const totalEmulated = accounts.reduce((sum, a) => sum + a.emulatedMinutes, 0);
-  const todayEmulated = accounts.reduce(
-    (sum, a) => sum + (a.daily[a.daily.length - 1]?.minutes ?? 0),
-    0,
-  );
+/** Emulated minutes per game, all accounts merged, biggest first. */
+function collectGames(accounts: Account[]) {
+  const totals = new Map<number, number>();
+  const names = new Map<number, string>();
 
-  const gameTotals = new Map<number, number>();
-  const gameNames = new Map<number, string>();
   accounts.forEach((a) =>
     a.emulatedByGame.forEach((game) => {
-      gameTotals.set(game.appId, (gameTotals.get(game.appId) ?? 0) + game.minutes);
-      if (game.name) gameNames.set(game.appId, game.name);
+      totals.set(game.appId, (totals.get(game.appId) ?? 0) + game.minutes);
+      if (game.name) names.set(game.appId, game.name);
     }),
   );
-  const topGame = [...gameTotals.entries()].sort((a, b) => b[1] - a[1])[0];
-  const topGameName = topGame ? (gameNames.get(topGame[0]) ?? `App ${topGame[0]}`) : null;
 
-  const games = [...gameTotals.entries()].map(([appId, minutes]) => ({
-    appId,
-    minutes,
-    name: gameNames.get(appId) ?? `App ${appId}`,
-  }));
+  const games = [...totals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([appId, minutes]) => ({
+      appId,
+      minutes,
+      name: names.get(appId) ?? `App ${appId}`,
+    }));
 
-  const globalDaily = new Map<string, number>();
+  return { games, top: games[0] ?? null };
+}
+
+/** Emulated minutes per day, all accounts merged, oldest first. */
+function collectDaily(accounts: Account[]) {
+  const byDate = new Map<string, number>();
+
   accounts.forEach((a) =>
     a.daily.forEach((day) =>
-      globalDaily.set(day.date, (globalDaily.get(day.date) ?? 0) + day.minutes),
+      byDate.set(day.date, (byDate.get(day.date) ?? 0) + day.minutes),
     ),
   );
-  const dailyEntries = [...globalDaily.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 
-  return { inGame, totalEmulated, todayEmulated, topGame, topGameName, dailyEntries, games };
+  return [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, minutes]) => ({ date, minutes }));
+}
+
+function derive(accounts: Account[]) {
+  const { games, top } = collectGames(accounts);
+
+  return {
+    inGame: accounts.filter((a) => a.status === "InGame").length,
+    totalEmulated: accounts.reduce((sum, a) => sum + a.emulatedMinutes, 0),
+    todayEmulated: accounts.reduce(
+      (sum, a) => sum + (a.daily[a.daily.length - 1]?.minutes ?? 0),
+      0,
+    ),
+    unlocked: accounts.reduce((sum, a) => sum + (a.achievements?.unlocked ?? 0), 0),
+    achievements: accounts.reduce((sum, a) => sum + (a.achievements?.total ?? 0), 0),
+    daily: collectDaily(accounts),
+    games,
+    top,
+  };
+}
+
+type Stats = ReturnType<typeof derive>;
+
+/** Headline numbers across every account, above the per-account table. */
+function summaryTiles(stats: Stats, accountCount: number): Tile[] {
+  return [
+    {
+      label: "Total emulated",
+      icon: <Clock />,
+      value: formatHours(stats.totalEmulated),
+      hint: "across all accounts",
+    },
+    {
+      label: "Today",
+      icon: <CalendarClock />,
+      value: formatHours(stats.todayEmulated),
+      hint: "emulated since midnight",
+    },
+    {
+      label: "In-game now",
+      icon: <Radio />,
+      value: String(stats.inGame),
+      suffix: `/ ${accountCount}`,
+      hint: "accounts live",
+    },
+    {
+      label: "Achievements",
+      icon: <Trophy />,
+      value: String(stats.unlocked),
+      suffix: `/ ${stats.achievements}`,
+      hint:
+        stats.achievements > 0
+          ? `${((stats.unlocked / stats.achievements) * 100).toFixed(0)} % unlocked`
+          : "on the boosted games",
+    },
+    {
+      label: "Top game",
+      icon: <Gamepad2 />,
+      value: stats.top?.name ?? "—",
+      hint: stats.top ? `${formatHours(stats.top.minutes)} emulated` : undefined,
+    },
+  ];
+}
+
+/** Tiles and cards above the account list; nothing to show without accounts. */
+function Overview({ accounts }: { accounts: Account[] | null }) {
+  if (!accounts || accounts.length === 0) {
+    return null;
+  }
+
+  const stats = derive(accounts);
+
+  return (
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {summaryTiles(stats, accounts.length).map((tile) => (
+        <StatTile key={tile.label} {...tile} />
+      ))}
+      <AttentionCard accounts={accounts} />
+      <FreeGamesCard accounts={accounts} />
+      <GoalsCard accounts={accounts} />
+      <TrendChart data={stats.daily} />
+      <GameBreakdown games={stats.games} />
+    </div>
+  );
 }
 
 export default function Dashboard() {
   const { accounts, error, setError, tick } = useAccountsStream();
-
-  const stats = accounts && accounts.length > 0 ? derive(accounts) : null;
-  const accountCount = accounts?.length ?? 0;
 
   return (
     <div className="min-h-dvh">
       <SiteHeader />
 
       <main className="mx-auto max-w-4xl space-y-6 px-6 py-10">
-        {error && (
-          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <ErrorBanner message={error} />
 
-        {stats && (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <StatTile label="Total emulated" icon={<Clock />}>
-              <p className="text-2xl font-bold tabular-nums">
-                {formatHours(stats.totalEmulated)}
-              </p>
-              <p className="text-xs text-muted-foreground">across all accounts</p>
-            </StatTile>
-            <StatTile label="Today" icon={<CalendarClock />}>
-              <p className="text-2xl font-bold tabular-nums">
-                {formatHours(stats.todayEmulated)}
-              </p>
-              <p className="text-xs text-muted-foreground">emulated since midnight</p>
-            </StatTile>
-            <StatTile label="In-game now" icon={<Radio />}>
-              <p className="text-2xl font-bold tabular-nums">
-                {stats.inGame}
-                <span className="text-sm text-muted-foreground"> / {accountCount}</span>
-              </p>
-              <p className="text-xs text-muted-foreground">accounts live</p>
-            </StatTile>
-            <StatTile label="Top game" icon={<Gamepad2 />}>
-              <p className="truncate text-2xl font-bold">{stats.topGameName ?? "—"}</p>
-              {stats.topGame && (
-                <p className="text-xs text-muted-foreground">
-                  {formatHours(stats.topGame[1])} emulated
-                  {stats.topGameName?.startsWith("App ") ? "" : ` · App ${stats.topGame[0]}`}
-                </p>
-              )}
-            </StatTile>
-            <TrendChart
-              data={stats.dailyEntries.map(([date, minutes]) => ({ date, minutes }))}
-            />
-            <GameBreakdown games={stats.games} />
-          </div>
-        )}
+        <Overview accounts={accounts} />
 
         <AccountsTable
           accounts={accounts}

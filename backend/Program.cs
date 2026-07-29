@@ -1,6 +1,7 @@
 using Presence.Accounts;
 using Presence.Api;
 using Presence.Configuration;
+using Presence.Notifications;
 using Presence.Security;
 using Presence.Steam;
 using Serilog;
@@ -42,6 +43,11 @@ internal static class Program
                 serviceProvider.GetRequiredService<IHttpClientFactory>(),
                 options.CatalogPath,
                 Log.ForContext<SteamAppCatalog>()));
+            builder.Services.AddSingleton(serviceProvider => new FreeGamesWatcher(
+                serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                options.FreeGamesPath,
+                new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<FreeGamesWatcher>()),
+                Log.ForContext<FreeGamesWatcher>()));
             builder.Services.AddSingleton(serviceProvider => new PresenceManager(
                 options,
                 serviceProvider.GetRequiredService<IAccountRepository>(),
@@ -57,19 +63,25 @@ internal static class Program
             app.MapAppCatalogEndpoints();
             app.MapAppImageEndpoints();
             app.MapAuthEndpoints();
+            app.MapImportEndpoints();
+            app.MapBackupEndpoints();
+            app.MapFreeGamesEndpoints();
 
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
+            FreeGamesWatcher freeGames = app.Services.GetRequiredService<FreeGamesWatcher>();
 
             app.Lifetime.ApplicationStarted.Register(() =>
             {
                 _ = manager.StartAndAnnounceAsync(app.Lifetime.ApplicationStopping);
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
+                _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
             });
 
             app.Lifetime.ApplicationStopping.Register(() =>
             {
                 manager.NotifyAppStopping();
                 manager.StopAllAsync().GetAwaiter().GetResult();
+                manager.FlushStats();
             });
 
             await app.RunAsync();

@@ -12,4 +12,7 @@ public interface IAccountRepository
     void Upsert(AccountRecord account);
 
     bool Delete(string username);
+
+    /// <summary>Re-reads the store from disk, after it was replaced under us (restore).</summary>
+    void Reload();
 }

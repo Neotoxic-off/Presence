@@ -32,6 +32,16 @@ public sealed class SteamPresenceWorker
     private readonly DiscordNotifier _notifier;
     private readonly GameNameResolver _gameNames;
     private readonly EventLog _events;
+
+    /// <summary>
+    /// Apps still being announced: every one of them collects playtime, and an
+    /// app drops out of the list as soon as it reaches its own goal.
+    /// </summary>
+    private readonly List<uint> _activeApps;
+
+    /// <summary>Achievements already unlocked at the previous refresh; null until the first one.</summary>
+    private HashSet<string>? _unlockedBaseline;
+
     private bool _running = true;
     private bool _stopping;
     private bool _sessionConflict;
@@ -121,6 +131,10 @@ public sealed class SteamPresenceWorker
         _callbacks.Subscribe<SteamUser.AccountInfoCallback>(OnAccountInfo);
         _callbacks.Subscribe<SteamUser.PlayingSessionStateCallback>(OnPlayingSessionState);
         _callbacks.Subscribe<SteamFriends.PersonaStateCallback>(OnPersonaState);
+
+        // Apps that already met their goal are never announced again, so a
+        // restart doesn't quietly resume farming them.
+        _activeApps = announcer.AppIds.Where(appId => !IsGoalReached(appId)).ToList();
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -133,7 +147,16 @@ public sealed class SteamPresenceWorker
             _client.Disconnect();
         });
 
-        _logger.Information("Connecting to Steam, announcing app {AppId}", _account.AppId);
+        if (_activeApps.Count == 0)
+        {
+            _logger.Information("Every announced app already reached its goal — not connecting");
+            _events.Add(_account.Username, "success", "All goals already reached — nothing to farm");
+            Status = WorkerStatus.Stopped;
+            return;
+        }
+
+        _announcer.SetApps(_activeApps);
+        _logger.Information("Connecting to Steam, announcing apps {AppIds}", _activeApps);
         Status = WorkerStatus.Connecting;
 
         _client.Connect();
@@ -375,38 +398,54 @@ public sealed class SteamPresenceWorker
         uint color,
         string? imageUrl = null,
         IReadOnlyList<(string Name, string Value)>? fields = null,
-        string? titleUrl = null)
-    {
-        _notifier.NotifyBatch([
-            new DiscordNotifier.Embed(
-                title,
-                description,
-                color,
-                ImageUrl: imageUrl,
-                ThumbnailUrl: AvatarUrl,
-                Fields: fields,
-                AuthorName: PersonaName ?? _account.Username,
-                AuthorAvatarUrl: AvatarUrl,
-                AuthorUrl: SteamId64 is { } steamId
-                    ? $"https://steamcommunity.com/profiles/{steamId}"
-                    : null,
-                Url: titleUrl),
-        ]);
-    }
+        string? titleUrl = null) =>
+        _notifier.NotifyBatch([BuildEmbed(title, description, color, imageUrl, fields, titleUrl)]);
 
-    private string StoreUrl => $"https://store.steampowered.com/app/{_account.AppId}";
+    private DiscordNotifier.Embed BuildEmbed(
+        string title,
+        string description,
+        uint color,
+        string? imageUrl = null,
+        IReadOnlyList<(string Name, string Value)>? fields = null,
+        string? titleUrl = null,
+        string? thumbnailUrl = null) =>
+        new(
+            title,
+            description,
+            color,
+            ImageUrl: imageUrl,
+            ThumbnailUrl: thumbnailUrl ?? AvatarUrl,
+            Fields: fields,
+            AuthorName: PersonaName ?? _account.Username,
+            AuthorAvatarUrl: AvatarUrl,
+            AuthorUrl: SteamId64 is { } steamId
+                ? $"https://steamcommunity.com/profiles/{steamId}"
+                : null,
+            Url: titleUrl);
 
-    private string GameHeaderUrl =>
-        $"https://cdn.akamai.steamstatic.com/steam/apps/{_account.AppId}/header.jpg";
+    private string StoreUrl => StoreUrlOf(_account.AppId);
+
+    private string GameHeaderUrl => HeaderUrlOf(_account.AppId);
+
+    private static string StoreUrlOf(uint appId) => $"https://store.steampowered.com/app/{appId}";
+
+    private static string HeaderUrlOf(uint appId) =>
+        $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg";
+
+    /// <summary>Display name of one of the announced apps, app id as the fallback.</summary>
+    private string NameOf(uint appId) =>
+        (appId == _account.AppId ? _account.GameName : null)
+        ?? _gameNames.GetName(appId)
+        ?? $"App {appId}";
 
     private List<(string Name, string Value)> StatsFields()
     {
-        string gameName =
-            _account.GameName ?? _gameNames.GetName(_account.AppId) ?? $"App {_account.AppId}";
+        string gameName = NameOf(_account.AppId);
         long emulated = EmulatedMinutesTotal();
+        int others = Math.Max(0, _activeApps.Count - 1);
 
-        string gameValue = _account.ExtraAppIds.Count > 0
-            ? $"[{gameName}]({StoreUrl}) *+{_account.ExtraAppIds.Count} more*"
+        string gameValue = others > 0
+            ? $"[{gameName}]({StoreUrl}) *+{others} more*"
             : $"[{gameName}]({StoreUrl})";
 
         List<(string, string)> fields =
@@ -416,10 +455,12 @@ public sealed class SteamPresenceWorker
             ("On Steam", SteamPlaytimeMinutes is { } steam ? $"**{FormatMinutes(steam)}**" : "—"),
         ];
 
-        if (_account.GoalHours > 0)
+        double goal = _account.GoalFor(_account.AppId);
+
+        if (goal > 0)
         {
-            double percent = Math.Min(100, emulated / (_account.GoalHours * 60) * 100);
-            fields.Add(("Goal", $"{ProgressBar(percent)} {percent:0} % of {_account.GoalHours} h"));
+            double percent = Math.Min(100, emulated / (goal * 60) * 100);
+            fields.Add(("Goal", $"{ProgressBar(percent)} {percent:0} % of {goal:0.#} h"));
         }
 
         return fields;
@@ -445,7 +486,7 @@ public sealed class SteamPresenceWorker
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 // Manual pause wins: keep it paused, never auto-resume under it.
-                bool shouldPause = _manualPaused || IsInHumanBreak(now);
+                bool shouldPause = _manualPaused || BehaviorSchedule.IsInBreak(_account, now);
 
                 if (shouldPause && Status == WorkerStatus.InGame)
                 {
@@ -464,7 +505,7 @@ public sealed class SteamPresenceWorker
                     List<(string, string)> fields = StatsFields();
                     fields.Insert(1, ("Session", FormatMinutes(sessionMinutes)));
 
-                    if (!_manualPaused && ScheduledBreakEndUtc(now) is { } breakEnd)
+                    if (!_manualPaused && BehaviorSchedule.ScheduledBreakEndUtc(_account, now) is { } breakEnd)
                     {
                         long breakMinutes = (long)(breakEnd - now).TotalMinutes;
                         fields.Insert(
@@ -508,178 +549,6 @@ public sealed class SteamPresenceWorker
         }
     }
 
-    private bool IsInHumanBreak(DateTimeOffset nowUtc) => HumanBreakEndUtc(nowUtc) is not null;
-
-    /// <summary>
-    /// End (UTC) of the schedule window containing <paramref name="nowUtc"/>,
-    /// or null when no window is active. Windows come from the account's
-    /// behavior profile and are deterministic per account+day.
-    /// </summary>
-    private DateTimeOffset? HumanBreakEndUtc(DateTimeOffset nowUtc)
-    {
-        DateTime day = nowUtc.UtcDateTime.Date;
-        double hoursNow = (nowUtc.UtcDateTime - day).TotalHours;
-
-        foreach ((double start, double duration) in ScheduleWindowsFor(day))
-        {
-            if (InWindow(hoursNow, start, duration))
-            {
-                return WindowEnd(day, start, duration);
-            }
-        }
-
-        // Yesterday's windows can spill past midnight into today.
-        foreach ((double start, double duration) in ScheduleWindowsFor(day.AddDays(-1)))
-        {
-            if (InWindow(hoursNow + 24, start, duration))
-            {
-                return WindowEnd(day.AddDays(-1), start, duration);
-            }
-        }
-
-        return null;
-    }
-
-    private IEnumerable<(double Start, double Duration)> ScheduleWindowsFor(DateTime day) =>
-        _account.Profile switch
-        {
-            BehaviorProfile.Human => HumanWindows(day),
-            BehaviorProfile.Nerd => NerdWindows(day),
-            BehaviorProfile.Shared => SharedWindows(day),
-            _ => CustomWindows(day),
-        };
-
-    /// <summary>Legacy schedule: HumanizeHoursPerDay = sleep (75 %) + two half-breaks.</summary>
-    private IEnumerable<(double Start, double Duration)> CustomWindows(DateTime day)
-    {
-        double totalHours = Math.Min(_account.HumanizeHoursPerDay, 20);
-
-        if (totalHours <= 0)
-        {
-            yield break;
-        }
-
-        double sleepHours = totalHours * 0.75;
-        double breakHours = totalHours - sleepHours;
-
-        yield return (SleepStartFor(day), sleepHours);
-
-        if (breakHours > 0)
-        {
-            double phase = AccountPhase();
-            Random breakRandom = new(DailySeed(day) ^ 0x5EED);
-            double firstBreak = 9 + phase * 3 + breakRandom.NextDouble() * 3;   // ~09:00-15:00
-            double secondBreak = 16 + phase * 2 + breakRandom.NextDouble() * 3; // ~16:00-21:00
-            double half = breakHours / 2;
-
-            yield return (firstBreak, half);
-            yield return (secondBreak, half);
-        }
-    }
-
-    /// <summary>
-    /// Normal person: ~8 h sleep, a work/school block on weekdays plus dinner,
-    /// longer outings on weekends. Plays ~4-7 h/day, more on weekends.
-    /// </summary>
-    private IEnumerable<(double Start, double Duration)> HumanWindows(DateTime day)
-    {
-        Random daily = new(DailySeed(day) ^ 0x48AB);
-        double phase = AccountPhase();
-
-        // Bedtime 22:30-00:30 per account, 7.5-8.5 h of sleep.
-        double bedtime = 22.5 + phase * 2 + (daily.NextDouble() - 0.5);
-        yield return (bedtime, 7.5 + daily.NextDouble());
-
-        bool weekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
-
-        if (!weekend)
-        {
-            // Work/school ~08:15-17:30, then dinner.
-            double workStart = 8.25 + phase * 1.5 + (daily.NextDouble() - 0.5) * 0.5;
-            yield return (workStart, 8.5 + daily.NextDouble());
-            yield return (19 + daily.NextDouble(), 0.5 + daily.NextDouble() * 0.5);
-        }
-        else
-        {
-            // Two daytime outings + dinner.
-            yield return (10 + daily.NextDouble() * 2, 1.5 + daily.NextDouble() * 1.5);
-            yield return (15 + daily.NextDouble() * 2, 1 + daily.NextDouble() * 2);
-            yield return (19.5 + daily.NextDouble(), 0.5 + daily.NextDouble() * 0.5);
-        }
-    }
-
-    /// <summary>
-    /// Heavy gamer: sleeps late (01:30-03:30) and short (6-7.5 h), only meal
-    /// breaks during the day. Guarantees well over 8 h in-game (~15 h typical).
-    /// </summary>
-    private IEnumerable<(double Start, double Duration)> NerdWindows(DateTime day)
-    {
-        Random daily = new(DailySeed(day) ^ 0x4E5D);
-        double phase = AccountPhase();
-
-        // Bedtime past midnight: expressed as >24 h so it spills into the next day.
-        double bedtime = 25.5 + phase * 2 + (daily.NextDouble() - 0.5);
-        yield return (bedtime, 6 + daily.NextDouble() * 1.5);
-
-        // Lunch + dinner, occasionally a third short break.
-        yield return (12.5 + daily.NextDouble() * 1.5, 0.4 + daily.NextDouble() * 0.35);
-        yield return (19 + daily.NextDouble() * 1.5, 0.5 + daily.NextDouble() * 0.5);
-
-        if (daily.NextDouble() < 0.5)
-        {
-            yield return (16 + daily.NextDouble() * 2, 0.25 + daily.NextDouble() * 0.25);
-        }
-    }
-
-    /// <summary>
-    /// Shared account (several people trading off): no sleep window, just 3-6
-    /// short scattered gaps, rarely a longer one. ~21-23 h/day in-game.
-    /// </summary>
-    private IEnumerable<(double Start, double Duration)> SharedWindows(DateTime day)
-    {
-        Random daily = new(DailySeed(day) ^ 0x54A2);
-        int gaps = 3 + daily.Next(4);
-
-        for (int i = 0; i < gaps; i++)
-        {
-            yield return (daily.NextDouble() * 24, 0.25 + daily.NextDouble() * 0.75);
-        }
-
-        if (daily.NextDouble() < 0.15)
-        {
-            yield return (daily.NextDouble() * 24, 1.5 + daily.NextDouble() * 1.5);
-        }
-    }
-
-    private static DateTimeOffset WindowEnd(DateTime day, double startHours, double durationHours) =>
-        new DateTimeOffset(day, TimeSpan.Zero).AddHours(startHours + durationHours);
-
-    /// <summary>
-    /// End of the current pause as announced: chains contiguous windows (e.g. a
-    /// break running into the sleep window) so the announced resume time matches
-    /// when the loop will actually resume.
-    /// </summary>
-    private DateTimeOffset? ScheduledBreakEndUtc(DateTimeOffset nowUtc)
-    {
-        DateTimeOffset? end = HumanBreakEndUtc(nowUtc);
-
-        // The loop re-checks every minute, so a window starting within a minute
-        // of the previous one keeps the presence paused with no new notification.
-        for (int guard = 0; guard < 8 && end is { } current; guard++)
-        {
-            DateTimeOffset? next = HumanBreakEndUtc(current.AddMinutes(1));
-
-            if (next is null || next <= current)
-            {
-                break;
-            }
-
-            end = next;
-        }
-
-        return end;
-    }
-
     /// <summary>
     /// Occasionally shifts the online state (Online → Away → Snooze) while in-game,
     /// on an independent per-account timer, so presence looks like a real player
@@ -715,42 +584,6 @@ public sealed class SteamPresenceWorker
         }
     }
 
-    /// <summary>Stable 0..1 "personality" per account, so accounts never move in lockstep.</summary>
-    private double AccountPhase()
-    {
-        int hash = 17;
-
-        foreach (char character in _account.Username.ToLowerInvariant())
-        {
-            hash = unchecked(hash * 31 + character);
-        }
-
-        return (Math.Abs(hash) % 1000) / 1000.0;
-    }
-
-    /// <summary>Per-account bedtime (21:30–01:30) plus ±30 min of daily jitter.</summary>
-    private double SleepStartFor(DateTime day)
-    {
-        double baseBedtime = 21.5 + AccountPhase() * 4.0;
-        Random daily = new(DailySeed(day));
-        return baseBedtime + (daily.NextDouble() - 0.5);
-    }
-
-    private int DailySeed(DateTime day)
-    {
-        int seed = day.Year * 1000 + day.DayOfYear;
-
-        foreach (char character in _account.Username.ToLowerInvariant())
-        {
-            seed = unchecked(seed * 31 + character);
-        }
-
-        return seed;
-    }
-
-    private static bool InWindow(double nowHours, double startHours, double durationHours) =>
-        nowHours >= startHours && nowHours < startHours + durationHours;
-
     /// <summary>
     /// Commits the in-flight session to disk every 5 minutes, so a hard crash
     /// or power loss costs at most 5 minutes of stats instead of the whole session.
@@ -767,10 +600,7 @@ public sealed class SteamPresenceWorker
                 {
                     DateTimeOffset now = DateTimeOffset.UtcNow;
                     InGameSince = now;
-                    _statsStore.AddSeconds(
-                        _account.Username,
-                        _account.AppId,
-                        (long)(now - start).TotalSeconds);
+                    CreditSeconds((long)(now - start).TotalSeconds);
                 }
 
                 // Refresh persona name + avatar once a day.
@@ -782,23 +612,9 @@ public sealed class SteamPresenceWorker
 
                 CheckTokenExpiry();
 
-                if (_account.GoalHours > 0
-                    && _statsStore.GetSeconds(_account.Username, _account.AppId)
-                        >= (long)(_account.GoalHours * 3600))
+                if (CheckGoals())
                 {
-                    _logger.Information("Goal of {Goal}h reached — stopping worker", _account.GoalHours);
-                    _events.Add(_account.Username, "success", $"Goal of {_account.GoalHours} h reached — stopped");
-                    NotifyEvent(
-                        "🎯 Goal reached",
-                        $"{_account.GoalHours} h emulated, worker stopped",
-                        DiscordNotifier.Green,
-                        GameHeaderUrl,
-                        StatsFields(),
-                        titleUrl: StoreUrl);
-                    _stopping = true;
-                    _user.LogOff();
-                    _client.Disconnect();
-                    return;
+                    return; // nothing left to farm, the worker is shutting down
                 }
             }
         }
@@ -864,11 +680,86 @@ public sealed class SteamPresenceWorker
         if (InGameSince is { } start)
         {
             InGameSince = null;
-            _statsStore.AddSeconds(
-                _account.Username,
-                _account.AppId,
-                (long)(DateTimeOffset.UtcNow - start).TotalSeconds);
+            CreditSeconds((long)(DateTimeOffset.UtcNow - start).TotalSeconds);
         }
+    }
+
+    /// <summary>
+    /// Credits emulated seconds to every announced app. Steam counts the time
+    /// on all games announced at once, so the per-game goals must too.
+    /// </summary>
+    private void CreditSeconds(long seconds)
+    {
+        foreach (uint appId in _activeApps.ToArray())
+        {
+            _statsStore.AddSeconds(_account.Username, appId, seconds);
+        }
+    }
+
+    private bool IsGoalReached(uint appId)
+    {
+        double goal = _account.GoalFor(appId);
+
+        return goal > 0
+            && _statsStore.GetSeconds(_account.Username, appId) >= (long)(goal * 3600);
+    }
+
+    /// <summary>
+    /// Drops every app that reached its goal from the announced set — it stops
+    /// collecting playtime there and then — and shuts the worker down once
+    /// nothing is left to farm. True when the worker is stopping.
+    /// </summary>
+    private bool CheckGoals()
+    {
+        List<uint> reached = _activeApps.Where(IsGoalReached).ToList();
+
+        if (reached.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (uint appId in reached)
+        {
+            _activeApps.Remove(appId);
+            double goal = _account.GoalFor(appId);
+
+            _logger.Information(
+                "Goal of {Goal} h reached on app {AppId} — no longer announced", goal, appId);
+            _events.Add(
+                _account.Username,
+                "success",
+                $"Goal of {goal:0.#} h reached on {NameOf(appId)}");
+            NotifyEvent(
+                "🎯 Goal reached",
+                $"{goal:0.#} h emulated on **{NameOf(appId)}**",
+                DiscordNotifier.Green,
+                HeaderUrlOf(appId),
+                StatsFields(),
+                titleUrl: StoreUrlOf(appId));
+        }
+
+        if (_activeApps.Count == 0)
+        {
+            _events.Add(_account.Username, "success", "All goals reached — stopped");
+            NotifyEvent(
+                "🏁 All goals reached",
+                "Nothing left to farm, worker stopped",
+                DiscordNotifier.Green,
+                fields: StatsFields());
+            _stopping = true;
+            _user.LogOff();
+            _client.Disconnect();
+            return true;
+        }
+
+        _announcer.SetApps(_activeApps);
+
+        if (Status == WorkerStatus.InGame)
+        {
+            _announcer.Announce(_client, _friends);
+        }
+
+        return false;
     }
 
     private async Task FetchSteamPlaytimeAsync()
@@ -974,12 +865,164 @@ public sealed class SteamPresenceWorker
                 .ToList();
 
             AchievementsUpdatedAt = DateTimeOffset.UtcNow;
+            NotifyNewUnlocks(Achievements);
         }
         catch (Exception exception)
         {
             _logger.Debug(exception, "Could not refresh achievements");
         }
     }
+
+    /// <summary>
+    /// Announces the achievements unlocked since the previous refresh, one
+    /// embed each. The first refresh only records the baseline — otherwise
+    /// every achievement already earned would be announced on each restart.
+    /// </summary>
+    private void NotifyNewUnlocks(IReadOnlyList<AchievementInfo> achievements)
+    {
+        HashSet<string> unlocked = achievements
+            .Where(achievement => achievement.Unlocked)
+            .Select(achievement => achievement.ApiName)
+            .ToHashSet(StringComparer.Ordinal);
+
+        if (_unlockedBaseline is null)
+        {
+            _unlockedBaseline = unlocked;
+            return;
+        }
+
+        List<AchievementInfo> fresh = achievements
+            .Where(achievement => achievement.Unlocked
+                && !_unlockedBaseline.Contains(achievement.ApiName))
+            .ToList();
+
+        _unlockedBaseline = unlocked;
+
+        if (fresh.Count == 0)
+        {
+            return;
+        }
+
+        foreach (AchievementInfo achievement in fresh)
+        {
+            _logger.Information("Achievement unlocked: {Name}", achievement.Name);
+            _events.Add(
+                _account.Username,
+                "success",
+                $"Achievement unlocked — {achievement.Name}");
+        }
+
+        string progress = $"**{unlocked.Count} / {achievements.Count}** achievements";
+        List<DiscordNotifier.Embed> embeds;
+
+        // A burst this large is the game re-reporting its whole set (schema or
+        // ownership hiccup) rather than real play: one line instead of a flood.
+        if (fresh.Count > 5)
+        {
+            embeds =
+            [
+                BuildEmbed(
+                    $"🏆 {fresh.Count} achievements unlocked",
+                    string.Join(", ", fresh.Take(10).Select(achievement => achievement.Name)),
+                    DiscordNotifier.Pink,
+                    fields: [("Game", $"[{NameOf(_account.AppId)}]({StoreUrl})"), ("Progress", progress)],
+                    titleUrl: StoreUrl),
+            ];
+        }
+        else
+        {
+            embeds = fresh
+                .Select(achievement => BuildEmbed(
+                    $"🏆 {achievement.Name}",
+                    achievement.Description ?? string.Empty,
+                    DiscordNotifier.Pink,
+                    fields:
+                    [
+                        ("Game", $"[{NameOf(_account.AppId)}]({StoreUrl})"),
+                        ("Rarity", achievement.GlobalPercent is { } percent
+                            ? $"{percent:0.#} % of players"
+                            : "—"),
+                        ("Progress", progress),
+                    ],
+                    titleUrl: StoreUrl,
+                    thumbnailUrl: AchievementIconUrl(achievement)))
+                .ToList();
+        }
+
+        if (unlocked.Count == achievements.Count)
+        {
+            embeds.Add(BuildEmbed(
+                "💯 100 % achievements",
+                $"Every achievement of {NameOf(_account.AppId)} is unlocked",
+                DiscordNotifier.Green,
+                GameHeaderUrl,
+                titleUrl: StoreUrl));
+        }
+
+        _notifier.NotifyBatch(embeds);
+    }
+
+    /// <summary>
+    /// Asks Steam to grant the free-on-demand licenses of the given apps — the
+    /// same thing the store's "Play game" button does for a free-to-play title.
+    /// Nothing is enumerated: only these ids are requested, in one batch, and
+    /// Steam answers which ones it granted. Apps that aren't free simply come
+    /// back ungranted.
+    /// </summary>
+    public async Task<FreeLicenseResult> RequestFreeLicensesAsync(IReadOnlyList<uint> appIds)
+    {
+        if (appIds.Count == 0)
+        {
+            return new FreeLicenseResult(false, [], "No app requested");
+        }
+
+        if (_client.SteamID is null)
+        {
+            return new FreeLicenseResult(false, [], "Account is not logged on");
+        }
+
+        try
+        {
+            // Steam rejects oversized batches; 20 covers the announced games.
+            SteamApps.FreeLicenseCallback callback = await _client
+                .GetHandler<SteamApps>()!
+                .RequestFreeLicense(appIds.Take(20).ToList());
+
+            List<uint> granted = callback.GrantedApps.ToList();
+
+            if (granted.Count > 0)
+            {
+                _logger.Information("Free licenses granted for {AppIds}", granted);
+                _events.Add(
+                    _account.Username,
+                    "success",
+                    $"Free license added — {string.Join(", ", granted.Select(NameOf))}");
+                NotifyEvent(
+                    "🎁 Free license added",
+                    string.Join(", ", granted.Select(NameOf)),
+                    DiscordNotifier.Green,
+                    fields: [("Result", $"`{callback.Result}`")]);
+            }
+
+            return new FreeLicenseResult(
+                callback.Result == EResult.OK,
+                granted,
+                callback.Result == EResult.OK && granted.Count == 0
+                    ? "Steam granted nothing — these games are not free (or already owned)"
+                    : callback.Result.ToString());
+        }
+        catch (Exception exception)
+        {
+            _logger.Warning(exception, "Free license request failed");
+            return new FreeLicenseResult(false, [], exception.Message);
+        }
+    }
+
+    /// <summary>Public CDN URL of an achievement icon, for Discord thumbnails.</summary>
+    private string? AchievementIconUrl(AchievementInfo achievement) =>
+        achievement.Icon is { Length: > 0 } icon
+            ? $"https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/{_account.AppId}/{icon}"
+            : null;
 
     /// <summary>
     /// Closes a conflict episode: waits for the presence to hold in-game for 90

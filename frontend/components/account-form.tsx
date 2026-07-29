@@ -64,6 +64,7 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
   const [humanizeHours, setHumanizeHours] = useState("0");
   const [profile, setProfile] = useState<BehaviorProfile>("Custom");
   const [richPresence, setRichPresence] = useState("");
+  const [webhook, setWebhook] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -86,6 +87,7 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
     setPassword("");
     setGuardCode("");
     setSharedSecret("");
+    setWebhook("");
     setError(null);
   }, [editing]);
 
@@ -103,6 +105,8 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
           humanizeHours: Math.min(Math.max(Number(humanizeHours) || 0, 0), 20),
           profile,
           richPresence: parseRichPresence(richPresence),
+          // Only sent when touched: an empty field would clear the stored one.
+          discordWebhookUrl: webhook.trim() ? webhook.trim() : undefined,
         });
         onSaved();
       } else {
@@ -205,6 +209,28 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                 />
                 <p className="text-xs text-muted-foreground">
                   Optional game-specific key=value tokens, one per line.
+                </p>
+              </div>
+            )}
+            {editing && (
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="webhook" className={LABEL_CLASS}>
+                  Discord webhook
+                </Label>
+                <Input
+                  id="webhook"
+                  type="url"
+                  value={webhook}
+                  onChange={(event) => setWebhook(event.target.value)}
+                  placeholder={
+                    editing.hasDiscordWebhook
+                      ? "unchanged — set for this account"
+                      : "optional — defaults to the global webhook"
+                  }
+                  autoComplete="off"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Sends this account&apos;s notifications to its own channel.
                 </p>
               </div>
             )}

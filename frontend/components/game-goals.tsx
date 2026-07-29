@@ -1,0 +1,156 @@
+"use client";
+
+import { useState } from "react";
+import { Target } from "lucide-react";
+
+import { updateAccount, type Account } from "@/lib/api";
+import { formatHours } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { GameCapsule } from "@/components/game-capsule";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+
+interface GameGoalsProps {
+  account: Account;
+  onError: (message: string) => void;
+}
+
+/**
+ * Per-game hour goals. Every announced game collects Steam playtime at the
+ * same time, so each one gets its own target: a game that reaches it stops
+ * being announced, and the account stops once they all have.
+ */
+export function GameGoals({ account, onError }: GameGoalsProps) {
+  const announced = [account.appId, ...account.extraAppIds].filter((id) => id > 0);
+
+  const [goals, setGoals] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      announced.map((appId) => [
+        String(appId),
+        account.goalHoursByApp[String(appId)]
+          ? String(account.goalHoursByApp[String(appId)])
+          : "",
+      ]),
+    ),
+  );
+  const [saving, setSaving] = useState(false);
+
+  const dirty = announced.some((appId) => {
+    const stored = account.goalHoursByApp[String(appId)] ?? 0;
+    return (Number(goals[String(appId)]) || 0) !== stored;
+  });
+
+  function minutesOf(appId: number): number {
+    return account.emulatedByGame.find((game) => game.appId === appId)?.minutes ?? 0;
+  }
+
+  function nameOf(appId: number): string {
+    if (appId === account.appId && account.gameName) {
+      return account.gameName;
+    }
+    return (
+      account.emulatedByGame.find((game) => game.appId === appId)?.name ??
+      `App ${appId}`
+    );
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      await updateAccount(account.username, {
+        goalHoursByApp: Object.fromEntries(
+          announced
+            .map((appId) => [String(appId), Number(goals[String(appId)]) || 0] as const)
+            .filter(([, hours]) => hours > 0),
+        ),
+      });
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (announced.length === 0) {
+    return null;
+  }
+
+  return (
+    <Card className="rise-in">
+      <CardContent className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+              <Target className="size-3.5" /> Hour goals
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              A game that reaches its goal stops being announced. Empty = farm forever.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => void save()} disabled={!dirty || saving}>
+            {saving ? "Saving…" : "Save goals"}
+          </Button>
+        </div>
+
+        <div className="space-y-3">
+          {announced.map((appId) => {
+            const goal = Number(goals[String(appId)]) || 0;
+            const minutes = minutesOf(appId);
+            const percent = goal > 0 ? Math.min(100, (minutes / (goal * 60)) * 100) : 0;
+            const done = goal > 0 && percent >= 100;
+
+            return (
+              <div key={appId} className="flex items-center gap-3">
+                <GameCapsule appId={appId} className="h-8 w-[84px]" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="truncate text-sm">
+                      {nameOf(appId)}
+                      {appId === account.appId && (
+                        <span className="ml-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+                          main
+                        </span>
+                      )}
+                    </p>
+                    <p className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {formatHours(minutes)}
+                      {goal > 0 && ` / ${goal} h`}
+                    </p>
+                  </div>
+                  <div className="mt-1 h-1 rounded bg-secondary/80">
+                    <div
+                      className={cn(
+                        "h-1 rounded transition-[width] duration-500",
+                        done ? "bg-success" : "bg-primary/70",
+                      )}
+                      style={{ width: `${goal > 0 ? Math.max(2, percent) : 0}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Input
+                    type="number"
+                    min={0}
+                    step={1}
+                    aria-label={`Goal in hours for ${nameOf(appId)}`}
+                    placeholder="—"
+                    value={goals[String(appId)] ?? ""}
+                    onChange={(event) =>
+                      setGoals((current) => ({
+                        ...current,
+                        [String(appId)]: event.target.value,
+                      }))
+                    }
+                    className="h-8 w-20"
+                  />
+                  <span className="text-xs text-muted-foreground">h</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

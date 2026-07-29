@@ -7,6 +7,9 @@ import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { SiteHeader } from "@/components/site-header";
 import { AccountForm } from "@/components/account-form";
 import { AccountsTable } from "@/components/accounts-table";
+import { BackupPanel } from "@/components/backup-panel";
+import { BulkImport } from "@/components/bulk-import";
+import { ErrorBanner } from "@/components/error-banner";
 import { GameCatalog } from "@/components/game-catalog";
 
 interface CatalogTarget {
@@ -14,6 +17,39 @@ interface CatalogTarget {
   appId: number;
   gameName: string | null;
   extraAppIds: number[];
+}
+
+function targetOf(account: Account): CatalogTarget {
+  return {
+    username: account.username,
+    appId: account.appId,
+    gameName: account.gameName,
+    extraAppIds: account.extraAppIds,
+  };
+}
+
+/** Full-screen game picker, opened from the table or right after a creation. */
+function CatalogOverlay({
+  target,
+  onDone,
+}: {
+  target: CatalogTarget | null;
+  onDone: () => void;
+}) {
+  if (!target) {
+    return null;
+  }
+
+  return (
+    <GameCatalog
+      username={target.username}
+      appId={target.appId}
+      gameName={target.gameName}
+      extraAppIds={target.extraAppIds}
+      onClose={onDone}
+      onSaved={onDone}
+    />
+  );
 }
 
 export default function ManagePage() {
@@ -26,11 +62,7 @@ export default function ManagePage() {
       <SiteHeader />
 
       <main className="mx-auto max-w-4xl space-y-6 px-6 py-10">
-        {error && (
-          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <ErrorBanner message={error} />
 
         <AccountForm
           editing={editing}
@@ -46,27 +78,14 @@ export default function ManagePage() {
           accounts={accounts}
           onEdit={setEditing}
           onError={setError}
-          onConfigureGames={(account) =>
-            setCatalogTarget({
-              username: account.username,
-              appId: account.appId,
-              gameName: account.gameName,
-              extraAppIds: account.extraAppIds,
-            })
-          }
+          onConfigureGames={(account) => setCatalogTarget(targetOf(account))}
         />
+
+        <BulkImport onError={setError} />
+        <BackupPanel onError={setError} />
       </main>
 
-      {catalogTarget && (
-        <GameCatalog
-          username={catalogTarget.username}
-          appId={catalogTarget.appId}
-          gameName={catalogTarget.gameName}
-          extraAppIds={catalogTarget.extraAppIds}
-          onClose={() => setCatalogTarget(null)}
-          onSaved={() => setCatalogTarget(null)}
-        />
-      )}
+      <CatalogOverlay target={catalogTarget} onDone={() => setCatalogTarget(null)} />
     </div>
   );
 }

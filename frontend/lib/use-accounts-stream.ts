@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { type Account } from "@/lib/api";
+import { demoAccount, demoEnabled } from "@/lib/demo";
 
 const RETRY_DELAY_MS = 5000;
 
@@ -31,7 +32,9 @@ export function useAccountsStream(): AccountsStream {
     function connect() {
       source = new EventSource("/api/accounts/stream");
       source.onmessage = (event) => {
-        setAccounts(JSON.parse(event.data) as Account[]);
+        const pushed = JSON.parse(event.data) as Account[];
+        // The demo account is client-side only; the backend knows nothing of it.
+        setAccounts(demoEnabled() ? [...pushed, demoAccount()] : pushed);
         setError(null);
         setTick((value) => value + 1);
       };

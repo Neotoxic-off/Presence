@@ -11,6 +11,9 @@ namespace Presence.Steam;
 
 public sealed record GamePlaytime(uint AppId, long Minutes, string? Name);
 
+/// <summary>Outcome of a free-license request: which apps Steam actually granted.</summary>
+public sealed record FreeLicenseResult(bool Ok, IReadOnlyList<uint> Granted, string Message);
+
 public sealed record DailyPlaytime(string Date, long Minutes);
 
 public sealed record ConnectionCounters(
@@ -18,6 +21,20 @@ public sealed record ConnectionCounters(
     long Auths,
     long Disconnects,
     long SessionConflicts);
+
+/// <summary>
+/// Health of the stored refresh token: <c>missing</c> (never logged on, or the
+/// token was rejected and deleted), <c>ok</c>, <c>expiring</c> within 7 days,
+/// or <c>expired</c>. <paramref name="ExpiresAt"/> is Unix seconds, null when
+/// unknown.
+/// </summary>
+public sealed record TokenHealth(string State, long? ExpiresAt)
+{
+    public const string Missing = "missing";
+    public const string Ok = "ok";
+    public const string Expiring = "expiring";
+    public const string Expired = "expired";
+}
 
 public sealed record AccountSnapshot(
     WorkerStatus Status,
@@ -31,7 +48,8 @@ public sealed record AccountSnapshot(
     IReadOnlyList<GamePlaytime> EmulatedByGame,
     IReadOnlyList<DailyPlaytime> Daily,
     ConnectionCounters Counters,
-    AchievementProgress? Achievements);
+    AchievementProgress? Achievements,
+    TokenHealth Token);
 
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
@@ -73,7 +91,15 @@ public sealed class PresenceManager
     private readonly SecretCipher _cipher;
     private readonly AchievementRates _achievementRates;
 
+    /// <summary>username → (token file mtime, parsed expiry), so the JWT is parsed only on change.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<
+        string, (DateTime WrittenAt, DateTimeOffset? Expiry)> _tokenExpiry =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public IReadOnlyList<ActivityEvent> GetRecentEvents(int limit) => _events.GetRecent(limit);
+
+    /// <summary>Writes pending playtime to disk — call on shutdown, after the workers stopped.</summary>
+    public void FlushStats() => _stats.Flush();
 
     /// <summary>
     /// Starts the auto-start accounts, then reports the roster on Discord once
@@ -249,7 +275,59 @@ public sealed class PresenceManager
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterAuths),
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterDisconnects),
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterSessionConflicts)),
-            BuildAchievementProgress(worker, account.PinnedAchievement));
+            BuildAchievementProgress(worker, account.PinnedAchievement),
+            GetTokenHealth(username));
+    }
+
+    /// <summary>
+    /// Reads the stored refresh token's expiry so the UI can warn before an
+    /// account dies silently. The token file is only parsed when it changes on
+    /// disk — this runs once per account per SSE tick.
+    /// </summary>
+    private TokenHealth GetTokenHealth(string username)
+    {
+        string path = Path.Combine(_options.TokenDirectory, $"{username}.token");
+        DateTime writtenAt;
+
+        try
+        {
+            if (!File.Exists(path))
+            {
+                _tokenExpiry.TryRemove(username, out _);
+                return new TokenHealth(TokenHealth.Missing, null);
+            }
+
+            writtenAt = File.GetLastWriteTimeUtc(path);
+        }
+        catch (IOException)
+        {
+            return new TokenHealth(TokenHealth.Missing, null);
+        }
+
+        if (!_tokenExpiry.TryGetValue(username, out (DateTime WrittenAt, DateTimeOffset? Expiry) cached)
+            || cached.WrittenAt != writtenAt)
+        {
+            string tokenPath = path;
+            ITokenStore store = new FileTokenStore(
+                tokenPath, _cipher, _logger.ForContext("Account", username));
+            cached = (writtenAt, SteamTokens.GetExpiry(store.Load()));
+            _tokenExpiry[username] = cached;
+        }
+
+        if (cached.Expiry is not { } expiry)
+        {
+            // A token exists but its expiry can't be read: treat it as usable.
+            return new TokenHealth(TokenHealth.Ok, null);
+        }
+
+        TimeSpan remaining = expiry - DateTimeOffset.UtcNow;
+        string state = remaining <= TimeSpan.Zero
+            ? TokenHealth.Expired
+            : remaining <= TimeSpan.FromDays(7)
+                ? TokenHealth.Expiring
+                : TokenHealth.Ok;
+
+        return new TokenHealth(state, expiry.ToUnixTimeSeconds());
     }
 
     /// <summary>
@@ -288,6 +366,29 @@ public sealed class PresenceManager
                 ? managed.Worker.Achievements
                 : [];
         }
+    }
+
+    /// <summary>
+    /// Claims the free-to-play licenses of the given apps on a running account.
+    /// Only the ids passed in are requested — no catalog is walked.
+    /// </summary>
+    public async Task<FreeLicenseResult> RequestFreeLicensesAsync(
+        string username,
+        IReadOnlyList<uint> appIds)
+    {
+        SteamPresenceWorker? worker;
+
+        lock (_gate)
+        {
+            worker = _workers.TryGetValue(username, out ManagedWorker? managed)
+                && !managed.RunTask.IsCompleted
+                    ? managed.Worker
+                    : null;
+        }
+
+        return worker is null
+            ? new FreeLicenseResult(false, [], "Account is not running — start it first")
+            : await worker.RequestFreeLicensesAsync(appIds);
     }
 
     public bool IsRunning(string username)
@@ -336,8 +437,14 @@ public sealed class PresenceManager
             IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(
                 [account.AppId, .. account.ExtraAppIds], account.RichPresence, accountLogger);
 
+            // An account can route its notifications to its own webhook; the
+            // global one stays the default.
+            DiscordNotifier notifier = string.IsNullOrWhiteSpace(account.DiscordWebhookUrl)
+                ? _notifier
+                : new DiscordNotifier(account.DiscordWebhookUrl, accountLogger);
+
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, _notifier, _gameNames, _events, _achievementRates, accountLogger);
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, notifier, _gameNames, _events, _achievementRates, accountLogger);
 
             CancellationTokenSource cts = new();
 

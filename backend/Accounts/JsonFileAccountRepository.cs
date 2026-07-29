@@ -21,7 +21,7 @@ public sealed class JsonFileAccountRepository : IAccountRepository
     private readonly SecretCipher _cipher;
     private readonly ILogger _logger;
     private readonly object _gate = new();
-    private readonly Dictionary<string, AccountRecord> _accounts;
+    private Dictionary<string, AccountRecord> _accounts;
 
     public JsonFileAccountRepository(string path, SecretCipher cipher, ILogger logger)
     {
@@ -61,6 +61,14 @@ public sealed class JsonFileAccountRepository : IAccountRepository
         {
             _accounts[account.Username] = account;
             SaveToDisk();
+        }
+    }
+
+    public void Reload()
+    {
+        lock (_gate)
+        {
+            _accounts = LoadFromDisk(out _);
         }
     }
 
@@ -105,6 +113,7 @@ public sealed class JsonFileAccountRepository : IAccountRepository
                 {
                     Password = _cipher.Unprotect(account.Password),
                     SharedSecret = _cipher.Unprotect(account.SharedSecret),
+                    DiscordWebhookUrl = _cipher.Unprotect(account.DiscordWebhookUrl),
                 },
                 StringComparer.OrdinalIgnoreCase);
         }
@@ -132,6 +141,7 @@ public sealed class JsonFileAccountRepository : IAccountRepository
                 {
                     Password = _cipher.Protect(account.Password),
                     SharedSecret = _cipher.Protect(account.SharedSecret),
+                    DiscordWebhookUrl = _cipher.Protect(account.DiscordWebhookUrl),
                 });
 
             string json = JsonSerializer.Serialize(protectedAccounts, JsonOptions);

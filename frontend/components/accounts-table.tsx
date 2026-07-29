@@ -23,6 +23,7 @@ import {
   type AccountStatus,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { isDemoAccount } from "@/lib/demo";
 import { formatHours } from "@/lib/format";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
@@ -32,6 +33,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
 import { PersonaPill } from "@/components/persona-pill";
+import { TokenPill } from "@/components/token-pill";
 
 const STATUS_VARIANTS: Record<
   AccountStatus,
@@ -230,6 +232,12 @@ export function AccountsTable({
                           )
                         )}
                         <PersonaPill state={account.personaState} />
+                        <TokenPill account={account} />
+                        {isDemoAccount(account.username) && (
+                          <Pill tone="warning" title="Local demo data — not a real Steam account">
+                            Demo
+                          </Pill>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -16,7 +16,9 @@ public sealed record AccountDto(
     string Profile,
     IReadOnlyDictionary<string, string>? RichPresence,
     bool HasSharedSecret,
+    bool HasDiscordWebhook,
     double GoalHours,
+    IReadOnlyDictionary<uint, double> GoalHoursByApp,
     bool ManuallyPaused,
     string Status,
     string? LastError,
@@ -26,7 +28,9 @@ public sealed record AccountDto(
     IReadOnlyList<DailyPlaytime> Daily,
     ConnectionCounters Counters,
     string? PinnedAchievement,
-    AchievementProgress? Achievements)
+    AchievementProgress? Achievements,
+    string TokenState,
+    long? TokenExpiresAt)
 {
     public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
@@ -41,7 +45,9 @@ public sealed record AccountDto(
         account.Profile.ToString(),
         account.RichPresence,
         !string.IsNullOrEmpty(account.SharedSecret),
+        !string.IsNullOrEmpty(account.DiscordWebhookUrl),
         account.GoalHours,
+        account.GoalHoursByApp,
         snapshot.ManuallyPaused,
         snapshot.Status.ToString(),
         snapshot.LastError,
@@ -51,11 +57,16 @@ public sealed record AccountDto(
         snapshot.Daily,
         snapshot.Counters,
         account.PinnedAchievement,
-        snapshot.Achievements);
+        snapshot.Achievements,
+        snapshot.Token.State,
+        snapshot.Token.ExpiresAt);
 }
 
 /// <summary>Pins the achievement to chase, or clears it when the name is empty.</summary>
 public sealed record PinAchievementRequest(string? ApiName);
+
+/// <summary>Apps whose free license should be claimed; empty = the announced games.</summary>
+public sealed record FreeLicenseRequest(uint[]? AppIds);
 
 /// <summary>
 /// Achievement list for one account. <paramref name="Ready"/> is false while
@@ -80,7 +91,11 @@ public sealed record CreateAccountRequest(
     string? Profile,
     Dictionary<string, string>? RichPresence,
     string? SharedSecret,
-    double? GoalHours);
+    double? GoalHours,
+    // Per-app goals in hours (app id → hours); replaces the whole map when sent.
+    Dictionary<uint, double>? GoalHoursByApp,
+    // Per-account Discord webhook; empty string clears it back to the global one.
+    string? DiscordWebhookUrl);
 
 public sealed record UpdateAccountRequest(
     string? Password,
@@ -93,4 +108,8 @@ public sealed record UpdateAccountRequest(
     string? Profile,
     Dictionary<string, string>? RichPresence,
     string? SharedSecret,
-    double? GoalHours);
+    double? GoalHours,
+    // Per-app goals in hours (app id → hours); replaces the whole map when sent.
+    Dictionary<uint, double>? GoalHoursByApp,
+    // Per-account Discord webhook; empty string clears it back to the global one.
+    string? DiscordWebhookUrl);

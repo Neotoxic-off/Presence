@@ -21,6 +21,17 @@ or edit the account with a fresh Steam Guard code and start again.
 After the first login a refresh token is stored in the `presence-data` volume:
 restarts need neither passwords nor Steam Guard.
 
+## Tests
+
+```bash
+cd backend/tests/Presence.Tests && dotnet test
+```
+
+Covers the parts that fail silently: the achievement schema parser (binary
+KeyValues, unlock bits, progress counters), the behavior schedules (stability,
+midnight spillover), the goal sanitizer, the bulk-import parser, the stats
+store (deferred writes, monthly compaction) and the token expiry reader.
+
 ## Authentication
 
 Set `ADMIN_KEY` in the repo-root `.env` (loaded by the backend container).
@@ -51,6 +62,13 @@ image and no CORS is involved. The backend is also published on
 | DELETE | `/api/accounts/{username}` | Stop, delete account + its token |
 | POST | `/api/accounts/{username}/start` | Start the worker |
 | POST | `/api/accounts/{username}/stop` | Stop the worker |
+| POST | `/api/accounts/{username}/licenses` | Claim the free-to-play licenses of the announced games (or of `appIds`) |
+| GET | `/api/free-games` | Games that cost nothing right now, from the store sweep |
+| POST | `/api/free-games/refresh` | Run a sweep now instead of waiting for the cycle |
+| POST | `/api/free-games/claim` | Claim every currently-free game on one account |
+| POST | `/api/accounts/import` | Bulk-create accounts from pasted CSV lines and/or maFiles |
+| GET | `/api/backup` | Download a zip of accounts, goals, stats, events and tokens |
+| POST | `/api/restore` | Restore such a zip (stops the workers, then restarts them) |
 | GET | `/api/apps/search?query={name}` | Search Steam apps by name (Steam store search) |
 
 ## Environment variables
@@ -80,6 +98,40 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
 
 ## Notes
 
+- Every announced game collects Steam playtime at the same time, so emulated
+  time is credited to all of them. Each game can carry its own hour goal
+  (Account → Games): a game that reaches it stops being announced, and the
+  account stops once they all have.
+- Achievements unlocked while a session is live are posted to Discord, one
+  embed each (rarity + overall progress); the first read after a start only
+  records the baseline.
+- The stored refresh token's expiry is surfaced in the UI (pill + banner) and
+  warned about once on Discord within 7 days of expiry. Store a password and a
+  shared secret so re-auth happens without you.
+- Free-to-play games can be added to an account from its Games tab: only the
+  announced app ids are requested (`RequestFreeLicense`), nothing is scanned,
+  and Steam grants the ones that are actually free.
+- Valve publishes no "went free" feed, so the dashboard's **Free right now**
+  card comes from a sweep of the store's own search (price filter free +
+  specials) every 6 h, each candidate confirmed against `appdetails`
+  (`is_free`, or a 100 % discount). Results are cached in `/data/free-games.json`
+  and new ones are announced on Discord. Claiming works for licences that are
+  free on demand; promotions that only exist as a store-page button are listed
+  but have to be taken from the real Steam client.
+- **Demo account**: open the UI with `?demo=1` to add an offline fake account
+  (`?demo=0` removes it, the choice is remembered). It is built in the browser,
+  never reaches the backend, and its buttons do nothing — it exists to see every
+  view filled without a Steam account. Rows carry a "Demo" pill.
+- Notifications go to `DISCORD_WEBHOOK_URL`, unless an account carries its own
+  webhook (edit form) — useful to split channels across many accounts.
+- Manage → Bulk import creates accounts from `username,password,shared_secret`
+  lines and/or maFiles; a maFile and a CSV line for the same account are merged.
+- Manage → Backup downloads/restores a zip of the data volume (accounts, goals,
+  stats, events, tokens — not artwork). It holds credentials: with
+  `PRESENCE_SECRETS_KEY` set they stay encrypted, and restoring them elsewhere
+  needs the same key.
+- Playtime is written to disk in a 30 s window instead of on every commit, and
+  day buckets older than 90 days are folded into one bucket per month.
 - No game process runs: no VAC risk (VAC only scans the real game process).
 - One "in-game" session per account: launching a real game elsewhere overrides
   that account's presence (it comes back on reconnect).

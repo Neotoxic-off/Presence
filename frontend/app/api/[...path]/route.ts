@@ -27,7 +27,8 @@ async function proxy(
     const response = await fetch(target, {
       method: request.method,
       headers,
-      body: hasBody ? await request.text() : undefined,
+      // Buffered as bytes, not text: backup restore uploads a zip.
+      body: hasBody ? await request.arrayBuffer() : undefined,
       cache: "no-store",
     });
 
@@ -42,6 +43,11 @@ async function proxy(
     const cacheControl = response.headers.get("cache-control");
     if (cacheControl) {
       responseHeaders["Cache-Control"] = cacheControl;
+    }
+    // Keeps the backup's file name on the download.
+    const disposition = response.headers.get("content-disposition");
+    if (disposition) {
+      responseHeaders["Content-Disposition"] = disposition;
     }
 
     // Stream the body through (required for the SSE status stream).

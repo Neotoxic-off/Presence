@@ -45,8 +45,33 @@ public sealed record AccountRecord
     /// <summary>Steam Guard TOTP shared secret (base64, from a maFile). Null = manual codes.</summary>
     public string? SharedSecret { get; init; }
 
-    /// <summary>Target emulated hours on the current app; the worker stops when reached. 0 = no goal.</summary>
+    /// <summary>
+    /// Discord webhook for this account only; null falls back to the global
+    /// DISCORD_WEBHOOK_URL. Encrypted at rest like the other secrets — the URL
+    /// is a bearer credential.
+    /// </summary>
+    public string? DiscordWebhookUrl { get; init; }
+
+    /// <summary>
+    /// Target emulated hours on the primary app. Kept as the legacy single-goal
+    /// field; <see cref="GoalHoursByApp"/> is the source of truth when it holds
+    /// an entry for the app.
+    /// </summary>
     public double GoalHours { get; init; }
+
+    /// <summary>
+    /// Target emulated hours per announced app (app id → hours). An app that
+    /// reaches its goal stops being announced; the worker stops once every
+    /// announced app is done. Absent or 0 = farm forever.
+    /// </summary>
+    public IReadOnlyDictionary<uint, double> GoalHoursByApp { get; init; } =
+        new Dictionary<uint, double>();
+
+    /// <summary>Goal of one app in hours, 0 when it has none.</summary>
+    public double GoalFor(uint appId) =>
+        GoalHoursByApp.TryGetValue(appId, out double hours) && hours > 0
+            ? hours
+            : appId == AppId ? GoalHours : 0;
 
     /// <summary>
     /// Api name of the achievement being chased on <see cref="AppId"/>, shown
