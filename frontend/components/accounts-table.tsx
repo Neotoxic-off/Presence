@@ -187,7 +187,7 @@ export function AccountsTable({
 
                   {/* Identity and pills take the whole width on a phone, then
                       sit beside the capsule once there is room. */}
-                  <div className="order-3 flex min-w-0 flex-1 basis-full items-center gap-3 sm:order-none sm:basis-auto">
+                  <div className="order-3 flex min-w-0 flex-1 basis-full items-center gap-3 sm:order-none sm:basis-0">
                     <div className="relative shrink-0">
                       <PlayerAvatar
                         username={account.username}

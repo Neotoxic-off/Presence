@@ -259,7 +259,7 @@ export default function AccountDashboard() {
                 appId={account.appId}
                 className="h-14 w-[150px] shrink-0 sm:h-16 sm:w-[170px]"
               />
-              <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+              <div className="min-w-0 basis-full lg:flex-1 lg:basis-0">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h1 className="min-w-0 truncate text-xl font-bold tracking-tight">
                     {account.personaName ?? account.username}
@@ -302,7 +302,7 @@ export default function AccountDashboard() {
                   )}
                 </div>
               </div>
-              <div className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="flex w-full items-center gap-2 lg:w-auto">
                 <Button
                   size="icon"
                   variant="ghost"
@@ -326,7 +326,7 @@ export default function AccountDashboard() {
                 {running &&
                   (account.manuallyPaused ? (
                     <Button
-                      className="flex-1 sm:flex-none"
+                      className="flex-1 xs:flex-none"
                       onClick={() => void run(() => resumeAccount(account.username))}
                     >
                       <Play /> Resume
@@ -334,7 +334,7 @@ export default function AccountDashboard() {
                   ) : (
                     <Button
                       variant="secondary"
-                      className="flex-1 sm:flex-none"
+                      className="flex-1 xs:flex-none"
                       title="Lets you launch the real game without disconnecting"
                       onClick={() => void run(() => pauseAccount(account.username))}
                     >
@@ -344,14 +344,14 @@ export default function AccountDashboard() {
                 {running ? (
                   <Button
                     variant="secondary"
-                    className="flex-1 sm:flex-none"
+                    className="flex-1 xs:flex-none"
                     onClick={() => void run(() => stopAccount(account.username))}
                   >
                     <Square /> Stop
                   </Button>
                 ) : (
                   <Button
-                    className="flex-1 sm:flex-none"
+                    className="flex-1 xs:flex-none"
                     onClick={() => void run(() => startAccount(account.username))}
                   >
                     <Play /> Start
