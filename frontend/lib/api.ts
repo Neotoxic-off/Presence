@@ -127,6 +127,11 @@ export interface FreeLicenseResult {
   ok: boolean;
   granted: number[];
   message: string;
+  /**
+   * Giveaways that were never sent to Steam: a limited "free to keep" promo is
+   * a store-side purchase the client session cannot claim.
+   */
+  storeOnly?: number[] | null;
 }
 
 export interface FreeGame {
@@ -141,6 +146,8 @@ export interface FreeGame {
 export interface FreeGamesResponse {
   games: FreeGame[];
   lastRefresh: string | null;
+  /** Claim every newly-spotted free game on all running accounts, unattended. */
+  autoClaim: boolean;
 }
 
 export interface ImportOutcome {
@@ -395,6 +402,23 @@ export async function listFreeGames(): Promise<FreeGamesResponse> {
 export async function refreshFreeGames(): Promise<FreeGamesResponse> {
   const response = await ensureOk(
     await fetch("/api/free-games/refresh", { method: "POST" }),
+  );
+  return (await response.json()) as FreeGamesResponse;
+}
+
+/**
+ * Turns unattended claiming on or off. Once on, every sweep that finds a new
+ * free game claims it on all running accounts without anyone clicking.
+ */
+export async function setFreeGamesAutoClaim(
+  enabled: boolean,
+): Promise<FreeGamesResponse> {
+  const response = await ensureOk(
+    await fetch("/api/free-games/auto-claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    }),
   );
   return (await response.json()) as FreeGamesResponse;
 }

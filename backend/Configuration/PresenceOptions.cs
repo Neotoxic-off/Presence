@@ -25,6 +25,12 @@ public sealed record PresenceOptions
     /// <summary>Key material for encrypting secrets at rest. Null = plaintext.</summary>
     public string? SecretsKey { get; init; }
 
+    /// <summary>
+    /// Initial state of the free-games auto-claim. Only used the first time —
+    /// after that the toggle from the dashboard wins, and is kept on disk.
+    /// </summary>
+    public bool AutoClaimFreeGames { get; init; }
+
     public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>Delay between account start-ups, to avoid hammering Steam logon servers.</summary>
@@ -40,5 +46,7 @@ public sealed record PresenceOptions
         FreeGamesPath = Environment.GetEnvironmentVariable("FREE_GAMES_PATH") ?? "/data/free-games.json",
         DiscordWebhookUrl = Environment.GetEnvironmentVariable("DISCORD_WEBHOOK_URL"),
         SecretsKey = Environment.GetEnvironmentVariable("PRESENCE_SECRETS_KEY"),
+        AutoClaimFreeGames =
+            Environment.GetEnvironmentVariable("AUTO_CLAIM_FREE_GAMES") is "1" or "true" or "TRUE",
     };
 }

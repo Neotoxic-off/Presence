@@ -14,7 +14,6 @@ import { ErrorBanner } from "@/components/error-banner";
 import { FreeGamesCard } from "@/components/free-games-card";
 import { GoalsCard } from "@/components/goals-card";
 import { TrendChart } from "@/components/trend-chart";
-import { ActivityLog } from "@/components/activity-log";
 import { GameBreakdown } from "@/components/game-breakdown";
 
 interface Tile {
@@ -185,7 +184,7 @@ function Overview({ accounts }: { accounts: Account[] | null }) {
 }
 
 export default function Dashboard() {
-  const { accounts, error, setError, tick } = useAccountsStream();
+  const { accounts, error, setError } = useAccountsStream();
 
   return (
     <div className="min-h-dvh">
@@ -202,8 +201,6 @@ export default function Dashboard() {
           readOnly
           emptyHint="No accounts yet. Add one from Manage to get started."
         />
-
-        <ActivityLog refreshKey={tick} />
       </main>
     </div>
   );

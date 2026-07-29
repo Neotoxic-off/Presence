@@ -115,9 +115,16 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
   card comes from a sweep of the store's own search (price filter free +
   specials) every 6 h, each candidate confirmed against `appdetails`
   (`is_free`, or a 100 % discount). Results are cached in `/data/free-games.json`
-  and new ones are announced on Discord. Claiming works for licences that are
-  free on demand; promotions that only exist as a store-page button are listed
-  but have to be taken from the real Steam client.
+  and new ones are announced on Discord. Only permanently-free titles are sent
+  to `RequestFreeLicense`: a limited "free to keep" promotion is a store-side
+  purchase the client session cannot make, so those are listed, badged
+  **store only**, and reported as skipped rather than counted as added — take
+  them from the real Steam client.
+- **Auto-add** (checkbox on the *Free right now* card, persisted in
+  `/data/free-games-settings.json`, initial value from `AUTO_CLAIM_FREE_GAMES`):
+  every sweep that turns up a game which wasn't free before claims it on all
+  accounts that are logged on at that moment. Stopped accounts are not queued —
+  they get nothing until you claim manually.
 - **Demo account**: open the UI with `?demo=1` to add an offline fake account
   (`?demo=0` removes it, the choice is remembered). It is built in the browser,
   never reaches the backend, and its buttons do nothing — it exists to see every

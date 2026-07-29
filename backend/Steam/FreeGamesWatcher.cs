@@ -27,14 +27,19 @@ public sealed record FreeGame(
 /// Claiming is a separate step: a worker asks Steam for the free license
 /// (see <see cref="SteamPresenceWorker.RequestFreeLicensesAsync"/>). Promotions
 /// that only exist as a store-side button can be detected here but not claimed
-/// over the client session.
+/// over the client session. With <see cref="AutoClaim"/> on, every game the
+/// sweep newly finds is handed to <see cref="ClaimHandler"/> right away.
 /// </summary>
 public sealed partial class FreeGamesWatcher(
     IHttpClientFactory httpClientFactory,
     string cachePath,
     DiscordNotifier notifier,
-    ILogger logger)
+    ILogger logger,
+    bool autoClaimDefault = false)
 {
+    /// <summary>Auto-claim state, kept next to the cache so a restart honours it.</summary>
+    private sealed record WatcherSettings(bool AutoClaim);
+
     /// <summary>Store search, JSON envelope with a rendered result list inside.</summary>
     private const string SearchUrl =
         "https://store.steampowered.com/search/results/"
@@ -53,8 +58,14 @@ public sealed partial class FreeGamesWatcher(
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly object _gate = new();
+    private readonly string _settingsPath =
+        Path.Combine(
+            Path.GetDirectoryName(cachePath) ?? ".",
+            Path.GetFileNameWithoutExtension(cachePath) + "-settings.json");
+
     private List<FreeGame> _games = [];
     private DateTimeOffset _lastRefresh = DateTimeOffset.MinValue;
+    private bool _autoClaim = autoClaimDefault;
 
     public IReadOnlyList<FreeGame> Current
     {
@@ -69,9 +80,48 @@ public sealed partial class FreeGamesWatcher(
 
     public DateTimeOffset? LastRefresh => _lastRefresh == DateTimeOffset.MinValue ? null : _lastRefresh;
 
+    /// <summary>
+    /// When true, every newly-spotted free game is claimed on all running
+    /// accounts as soon as the sweep finds it. Wired up in <c>Program</c>; the
+    /// watcher itself knows nothing about accounts.
+    /// </summary>
+    public bool AutoClaim
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _autoClaim;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Called with the games that were not in the previous list, when
+    /// <see cref="AutoClaim"/> is on. Null until <c>Program</c> sets it.
+    /// </summary>
+    public Func<IReadOnlyList<FreeGame>, CancellationToken, Task>? ClaimHandler { get; set; }
+
+    public void SetAutoClaim(bool enabled)
+    {
+        lock (_gate)
+        {
+            if (_autoClaim == enabled)
+            {
+                return;
+            }
+
+            _autoClaim = enabled;
+        }
+
+        SaveSettings(enabled);
+        logger.Information("Free-games auto-claim {State}", enabled ? "enabled" : "disabled");
+    }
+
     /// <summary>Refreshes on start, then every few hours, until the app stops.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        LoadSettings();
         LoadFromDisk();
 
         try
@@ -116,7 +166,20 @@ public sealed partial class FreeGamesWatcher(
                 await Task.Delay(ConfirmDelay, cancellationToken);
             }
 
-            Publish(confirmed);
+            IReadOnlyList<FreeGame> fresh = Publish(confirmed);
+
+            if (fresh.Count > 0 && AutoClaim && ClaimHandler is { } claim)
+            {
+                try
+                {
+                    await claim(fresh, cancellationToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger.Warning(exception, "Auto-claim of the newly free games failed");
+                }
+            }
+
             return confirmed;
         }
         catch (Exception exception)
@@ -216,9 +279,10 @@ public sealed partial class FreeGamesWatcher(
 
     /// <summary>
     /// Swaps in the new list, keeping the date each game was first seen, and
-    /// announces what wasn't there before.
+    /// announces what wasn't there before. Returns those new games, so the
+    /// caller can auto-claim them.
     /// </summary>
-    private void Publish(IReadOnlyList<FreeGame> found)
+    private IReadOnlyList<FreeGame> Publish(IReadOnlyList<FreeGame> found)
     {
         List<FreeGame> fresh;
         List<FreeGame> merged;
@@ -242,7 +306,7 @@ public sealed partial class FreeGamesWatcher(
 
         if (fresh.Count == 0)
         {
-            return;
+            return fresh;
         }
 
         logger.Information("{Count} game(s) newly free", fresh.Count);
@@ -256,6 +320,49 @@ public sealed partial class FreeGamesWatcher(
                 ImageUrl: $"https://cdn.akamai.steamstatic.com/steam/apps/{game.AppId}/header.jpg",
                 Url: $"https://store.steampowered.com/app/{game.AppId}"))
             .ToList());
+
+        return fresh;
+    }
+
+    private void LoadSettings()
+    {
+        try
+        {
+            if (!File.Exists(_settingsPath))
+            {
+                return;
+            }
+
+            WatcherSettings? settings =
+                JsonSerializer.Deserialize<WatcherSettings>(File.ReadAllText(_settingsPath), JsonOptions);
+
+            if (settings is not null)
+            {
+                lock (_gate)
+                {
+                    _autoClaim = settings.AutoClaim;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or JsonException)
+        {
+            logger.Warning(exception, "Could not read the free-games settings");
+        }
+    }
+
+    private void SaveSettings(bool autoClaim)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
+            File.WriteAllText(
+                _settingsPath,
+                JsonSerializer.Serialize(new WatcherSettings(autoClaim), JsonOptions));
+        }
+        catch (IOException exception)
+        {
+            logger.Warning(exception, "Could not write the free-games settings");
+        }
     }
 
     private void LoadFromDisk()

@@ -11,8 +11,17 @@ namespace Presence.Steam;
 
 public sealed record GamePlaytime(uint AppId, long Minutes, string? Name);
 
-/// <summary>Outcome of a free-license request: which apps Steam actually granted.</summary>
-public sealed record FreeLicenseResult(bool Ok, IReadOnlyList<uint> Granted, string Message);
+/// <summary>
+/// Outcome of a free-license request: which apps Steam actually granted, and
+/// which ones were never asked for because their giveaway only exists as a
+/// store-side button (<paramref name="StoreOnly"/>) — the client session cannot
+/// claim those, so silently counting them as added would be a lie.
+/// </summary>
+public sealed record FreeLicenseResult(
+    bool Ok,
+    IReadOnlyList<uint> Granted,
+    string Message,
+    IReadOnlyList<uint>? StoreOnly = null);
 
 public sealed record DailyPlaytime(string Date, long Minutes);
 
@@ -396,6 +405,21 @@ public sealed class PresenceManager
         lock (_gate)
         {
             return _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted;
+        }
+    }
+
+    /// <summary>Accounts with a live worker right now — the ones a claim can reach.</summary>
+    public IReadOnlyList<string> RunningUsernames
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _workers
+                    .Where(entry => !entry.Value.RunTask.IsCompleted)
+                    .Select(entry => entry.Key)
+                    .ToList();
+            }
         }
     }
 

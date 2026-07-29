@@ -7,6 +7,7 @@ import {
   claimFreeGames,
   listFreeGames,
   refreshFreeGames,
+  setFreeGamesAutoClaim,
   type Account,
   type FreeGame,
 } from "@/lib/api";
@@ -30,8 +31,13 @@ function GameRow({ game }: { game: FreeGame }) {
       <Badge
         variant={game.permanentlyFree ? "muted" : "success"}
         className="hidden shrink-0 xs:inline-flex"
+        title={
+          game.permanentlyFree
+            ? "Can be claimed from here"
+            : "Store-side giveaway — take it from the Steam client, it cannot be claimed from here"
+        }
       >
-        {game.permanentlyFree ? "Free-to-play" : "Free to keep"}
+        {game.permanentlyFree ? "Free-to-play" : "Free to keep · store only"}
       </Badge>
     </li>
   );
@@ -45,6 +51,7 @@ function GameRow({ game }: { game: FreeGame }) {
  */
 export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
   const [games, setGames] = useState<FreeGame[] | null>(null);
+  const [autoClaim, setAutoClaim] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [target, setTarget] = useState("");
@@ -55,7 +62,9 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
 
   const load = useCallback(async () => {
     try {
-      setGames((await listFreeGames()).games);
+      const response = await listFreeGames();
+      setGames(response.games);
+      setAutoClaim(response.autoClaim);
     } catch {
       setGames([]);
     }
@@ -83,14 +92,35 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
       return;
     }
     const result = await claimFreeGames(username);
+    const skipped = result.storeOnly?.length ?? 0;
+    // Store-side giveaways are never sent to Steam, so say so instead of
+    // letting the count imply everything on the list landed on the account.
+    const note =
+      skipped > 0
+        ? ` ${skipped} store-only giveaway(s) skipped — grab those from the Steam client.`
+        : "";
+
     setMessage(
-      result.granted.length > 0
+      (result.granted.length > 0
         ? `${result.granted.length} game(s) added to ${username}.`
-        : result.message,
+        : result.message) + note,
     );
   }
 
-  if (games === null || games.length === 0) {
+  async function toggleAutoClaim(enabled: boolean) {
+    setAutoClaim(enabled);
+    try {
+      const response = await setFreeGamesAutoClaim(enabled);
+      setAutoClaim(response.autoClaim);
+    } catch (err) {
+      setAutoClaim(!enabled);
+      setMessage(err instanceof Error ? err.message : "Could not save the setting");
+    }
+  }
+
+  // Shown even with an empty list, so the auto-claim toggle stays reachable
+  // between giveaways; only the very first load hides the card.
+  if (games === null) {
     return null;
   }
 
@@ -102,7 +132,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
             <Gift className="size-3.5" /> Free right now · {games.length}
           </p>
           <div className="flex flex-1 items-center justify-end gap-2">
-            {running.length > 0 && (
+            {running.length > 0 && games.length > 0 && (
               <>
                 <select
                   value={target || running[0].username}
@@ -134,11 +164,26 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
           </div>
         </div>
 
-        <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
-          {games.map((game) => (
-            <GameRow key={game.appId} game={game} />
-          ))}
-        </ul>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={autoClaim}
+            onChange={(event) => void toggleAutoClaim(event.target.checked)}
+          />
+          Auto-add new free-to-play games to every running account
+        </label>
+
+        {games.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Nothing free at the moment. The store is swept a few times a day.
+          </p>
+        ) : (
+          <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+            {games.map((game) => (
+              <GameRow key={game.appId} game={game} />
+            ))}
+          </ul>
+        )}
 
         {message && <p className="text-xs text-muted-foreground">{message}</p>}
       </CardContent>

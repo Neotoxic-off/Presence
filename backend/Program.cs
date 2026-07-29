@@ -47,7 +47,8 @@ internal static class Program
                 serviceProvider.GetRequiredService<IHttpClientFactory>(),
                 options.FreeGamesPath,
                 new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<FreeGamesWatcher>()),
-                Log.ForContext<FreeGamesWatcher>()));
+                Log.ForContext<FreeGamesWatcher>(),
+                options.AutoClaimFreeGames));
             builder.Services.AddSingleton(serviceProvider => new PresenceManager(
                 options,
                 serviceProvider.GetRequiredService<IAccountRepository>(),
@@ -69,6 +70,29 @@ internal static class Program
 
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
             FreeGamesWatcher freeGames = app.Services.GetRequiredService<FreeGamesWatcher>();
+
+            // Auto-claim: when the sweep spots a game that wasn't free before,
+            // ask Steam for it on every account that is currently logged on.
+            // The watcher knows nothing about accounts; this is the only bridge.
+            freeGames.ClaimHandler = async (fresh, cancellationToken) =>
+            {
+                Serilog.ILogger logger = Log.ForContext<FreeGamesWatcher>();
+
+                foreach (string username in manager.RunningUsernames)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    FreeLicenseResult result =
+                        await FreeGamesEndpoints.ClaimAsync(manager, username, fresh);
+
+                    logger.Information(
+                        "Auto-claim on {Username}: {Granted} granted, {StoreOnly} store-only ({Message})",
+                        username,
+                        result.Granted.Count,
+                        result.StoreOnly?.Count ?? 0,
+                        result.Message);
+                }
+            };
 
             app.Lifetime.ApplicationStarted.Register(() =>
             {
