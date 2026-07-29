@@ -91,20 +91,10 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
     if (!username) {
       return;
     }
+    // The backend names the account, what landed, and why the rest did not —
+    // a count here would imply store-only giveaways reached the account.
     const result = await claimFreeGames(username);
-    const skipped = result.storeOnly?.length ?? 0;
-    // Store-side giveaways are never sent to Steam, so say so instead of
-    // letting the count imply everything on the list landed on the account.
-    const note =
-      skipped > 0
-        ? ` ${skipped} store-only giveaway(s) skipped — grab those from the Steam client.`
-        : "";
-
-    setMessage(
-      (result.granted.length > 0
-        ? `${result.granted.length} game(s) added to ${username}.`
-        : result.message) + note,
-    );
+    setMessage(result.message);
   }
 
   async function toggleAutoClaim(enabled: boolean) {

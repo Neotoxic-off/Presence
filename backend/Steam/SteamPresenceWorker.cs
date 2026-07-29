@@ -1088,6 +1088,7 @@ public sealed class SteamPresenceWorker
 
         SteamApps steamApps = _client.GetHandler<SteamApps>()!;
         List<uint> granted = [];
+        List<uint> ungranted = [];
         List<uint> grantedPackages = [];
         List<string> failures = [];
         bool first = true;
@@ -1120,12 +1121,14 @@ public sealed class SteamPresenceWorker
                 }
                 else
                 {
+                    ungranted.Add(appId);
                     failures.Add($"{NameOf(appId)} — {DescribeFreeLicense(callback.Result)}");
                 }
             }
             catch (Exception exception)
             {
                 _logger.Warning(exception, "Free license request failed for {AppId}", appId);
+                ungranted.Add(appId);
                 failures.Add($"{NameOf(appId)} — {exception.Message}");
             }
         }
@@ -1155,17 +1158,22 @@ public sealed class SteamPresenceWorker
                 : $"Added {granted.Count} game(s); skipped {string.Join("; ", failures)}"
             : $"Nothing added — {string.Join("; ", failures)}";
 
-        return new FreeLicenseResult(granted.Count > 0, granted, message);
+        return new FreeLicenseResult(
+            granted.Count > 0,
+            granted,
+            message,
+            Ungranted: ungranted);
     }
 
     /// <summary>
     /// Plain-language reason for an app Steam refused to grant. An <c>OK</c> with
-    /// no grant means the request was accepted but produced no new license —
-    /// the account already holds it.
+    /// no grant is deliberately ambiguous: Steam answers exactly that both for a
+    /// game the account already holds and for a giveaway it only hands out from
+    /// the store page, and the session cannot tell them apart.
     /// </summary>
     private static string DescribeFreeLicense(EResult result) => result switch
     {
-        EResult.OK => "already on the account",
+        EResult.OK => "already on the account, or claimable only from the store page",
         EResult.AccessDenied or EResult.InvalidState or EResult.Invalid or EResult.Fail =>
             "not free on demand — claim it from the store page",
         EResult.RateLimitExceeded => "rate limited by Steam, retry in a minute",

@@ -118,9 +118,11 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
   and new ones are announced on Discord. Every listed game is offered to
   `RequestFreeLicense`, one app per request (a batch carries a single result
   code, so one bad id used to bury the rest), and a grant counts whether Steam
-  answers with the app or with the package that carries it. What Steam does
-  refuse is badged **store only** and reported as skipped rather than counted as
-  added — take those from the real Steam client.
+  answers with the app or with the package that carries it. Steam replies
+  "OK, nothing granted" both for a game already owned and for a free-to-keep
+  promotion it only hands out from the store page, so the claim endpoint — which
+  knows `is_free` from the sweep — names the reason per game: the promotions are
+  badged **store only** and reported as skipped, never counted as added.
 - **Auto-add** (checkbox on the *Free right now* card, persisted in
   `/data/free-games-settings.json`, initial value from `AUTO_CLAIM_FREE_GAMES`):
   every sweep that turns up a game which wasn't free before claims it on all

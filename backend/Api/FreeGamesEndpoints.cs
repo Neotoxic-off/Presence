@@ -97,12 +97,52 @@ public static class FreeGamesEndpoints
 
         FreeLicenseResult result = await manager.RequestFreeLicensesAsync(username, requested);
 
-        uint[] storeOnly = games
-            .Where(game => !game.PermanentlyFree && !result.Granted.Contains(game.AppId))
-            .Select(game => game.AppId)
-            .Distinct()
+        HashSet<uint> ungranted = [.. result.Ungranted ?? requested.Except(result.Granted).ToArray()];
+
+        FreeGame[] storeOnly = games
+            .Where(game => ungranted.Contains(game.AppId) && !game.PermanentlyFree)
+            .DistinctBy(game => game.AppId)
             .ToArray();
 
-        return result with { StoreOnly = storeOnly };
+        FreeGame[] owned = games
+            .Where(game => ungranted.Contains(game.AppId) && game.PermanentlyFree)
+            .DistinctBy(game => game.AppId)
+            .ToArray();
+
+        // Steam's "OK, nothing granted" is the same answer for both cases, so the
+        // reason is spelled out here where the free/promo distinction is known.
+        List<string> parts = [];
+
+        if (result.Granted.Count > 0)
+        {
+            parts.Add($"added {result.Granted.Count} game(s) to {username}");
+        }
+
+        if (storeOnly.Length > 0)
+        {
+            parts.Add(
+                $"{Names(storeOnly)} — free-to-keep promotion, Steam only hands those out "
+                + "from the store page, take them from the Steam client");
+        }
+
+        if (owned.Length > 0)
+        {
+            parts.Add($"{Names(owned)} — already on {username}");
+        }
+
+        string message = parts.Count == 0
+            ? result.Message
+            : (result.Granted.Count > 0 ? string.Empty : "Nothing added — ")
+                + string.Join("; ", parts);
+
+        return result with
+        {
+            Message = message,
+            StoreOnly = storeOnly.Select(game => game.AppId).ToArray(),
+        };
     }
+
+    private static string Names(IReadOnlyList<FreeGame> games) =>
+        string.Join(", ", games.Take(5).Select(game => game.Name))
+        + (games.Count > 5 ? $" (+{games.Count - 5})" : string.Empty);
 }

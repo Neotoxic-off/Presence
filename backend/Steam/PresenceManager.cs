@@ -21,7 +21,12 @@ public sealed record FreeLicenseResult(
     bool Ok,
     IReadOnlyList<uint> Granted,
     string Message,
-    IReadOnlyList<uint>? StoreOnly = null);
+    IReadOnlyList<uint>? StoreOnly = null,
+    // Requested but not granted. Steam answers "OK, nothing granted" both for a
+    // game already on the account and for a giveaway it only hands out from the
+    // store page, so the caller — which knows whether the game is permanently
+    // free — is the one that can name the reason.
+    IReadOnlyList<uint>? Ungranted = null);
 
 public sealed record DailyPlaytime(string Date, long Minutes);
 
