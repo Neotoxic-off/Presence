@@ -100,7 +100,7 @@ export function Menu({ trigger, children, className }: MenuProps): React.JSX.Ele
             role="menu"
             style={{ top: position.top, right: position.right }}
             className={cn(
-              "menu-in fixed z-50 min-w-44 rounded-md border border-border bg-popover py-1 shadow-[0_10px_28px_-8px_oklch(0_0_0/0.75)]",
+              "menu-in fixed z-50 min-w-44 rounded-md border border-border bg-popover p-1 shadow-[0_8px_24px_rgba(0,0,0,0.5)]",
               className,
             )}
           >
@@ -133,10 +133,10 @@ export function MenuItem({
         closeMenu();
       }}
       className={cn(
-        "flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
+        "flex h-8 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
         destructive
           ? "text-destructive hover:bg-destructive/10"
-          : "text-foreground/90 hover:bg-accent hover:text-foreground",
+          : "text-foreground hover:bg-secondary",
         className,
       )}
       {...props}
@@ -147,5 +147,5 @@ export function MenuItem({
 }
 
 export function MenuSeparator(): React.JSX.Element {
-  return <div className="my-1 h-px bg-border" role="separator" />;
+  return <div className="-mx-1 my-1 h-px bg-border" role="separator" />;
 }

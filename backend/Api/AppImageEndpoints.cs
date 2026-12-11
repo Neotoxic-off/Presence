@@ -1,3 +1,4 @@
+using System.Text;
 using Presence.Configuration;
 using Presence.Steam;
 
@@ -26,13 +27,10 @@ internal static class AppImageEndpoints
                 return Results.NotFound();
             }
 
-            // "portrait" = the 600x900 library cover (Steam library grid look);
-            // default = the small landscape capsule.
-            bool portrait = string.Equals(variant, "portrait", StringComparison.OrdinalIgnoreCase);
+            Artwork artwork = ParseArtwork(variant);
 
             Directory.CreateDirectory(options.ImagesDirectory);
-            string path = Path.Combine(
-                options.ImagesDirectory, portrait ? $"{appId}_portrait.jpg" : $"{appId}.jpg");
+            string path = Path.Combine(options.ImagesDirectory, CacheFileName(appId, artwork));
 
             if (!File.Exists(path))
             {
@@ -42,7 +40,7 @@ internal static class AppImageEndpoints
                     if (!File.Exists(path))
                     {
                         byte[]? image = await DownloadAsync(
-                            httpClientFactory.CreateClient(), appId, portrait, cancellationToken).ConfigureAwait(false);
+                            httpClientFactory.CreateClient(), appId, artwork, cancellationToken).ConfigureAwait(false);
 
                         if (image is null)
                         {
@@ -52,7 +50,7 @@ internal static class AppImageEndpoints
                             return Results.NotFound();
                         }
 
-                        await File.WriteAllBytesAsync(path, image, cancellationToken).ConfigureAwait(false);
+                        await AtomicFile.WriteAsync(path, new MemoryStream(image)).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -92,7 +90,7 @@ internal static class AppImageEndpoints
                     byte[] bytes = await httpClientFactory.CreateClient().GetByteArrayAsync(
                         new Uri($"https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/{appId}/{icon}"),
                         cancellationToken).ConfigureAwait(false);
-                    await File.WriteAllBytesAsync(path, bytes, cancellationToken).ConfigureAwait(false);
+                    await AtomicFile.WriteAsync(path, new MemoryStream(bytes)).ConfigureAwait(false);
                 }
                 catch (Exception exception)
                     when (exception is HttpRequestException or TaskCanceledException)
@@ -139,8 +137,9 @@ internal static class AppImageEndpoints
                         byte[] bytes = await httpClientFactory.CreateClient().GetByteArrayAsync(
                             new Uri($"https://avatars.akamai.steamstatic.com/{hash}_full.jpg"),
                             cancellationToken).ConfigureAwait(false);
-                        await File.WriteAllBytesAsync(avatarPath, bytes, cancellationToken).ConfigureAwait(false);
-                        await File.WriteAllTextAsync(markerPath, hash, cancellationToken).ConfigureAwait(false);
+                        await AtomicFile.WriteAsync(avatarPath, new MemoryStream(bytes)).ConfigureAwait(false);
+                        await AtomicFile.WriteAsync(markerPath, new MemoryStream(Encoding.UTF8.GetBytes(hash)))
+                            .ConfigureAwait(false);
                     }
                     catch (Exception exception)
                         when (exception is HttpRequestException or TaskCanceledException)
@@ -168,27 +167,49 @@ internal static class AppImageEndpoints
         && icon.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.')
         && !icon.Contains("..", StringComparison.Ordinal);
 
+    /// <summary>
+    /// "portrait" = the 600x900 library cover (library grid look); "hero" = the
+    /// wide library banner behind the dashboard's top game; anything else = the
+    /// small landscape capsule.
+    /// </summary>
+    private static Artwork ParseArtwork(string? variant) =>
+        variant?.ToUpperInvariant() switch
+        {
+            "PORTRAIT" => Artwork.Portrait,
+            "HERO" => Artwork.Hero,
+            _ => Artwork.Landscape,
+        };
+
+    private static string CacheFileName(long appId, Artwork artwork) =>
+        artwork switch
+        {
+            Artwork.Portrait => $"{appId}_portrait.jpg",
+            Artwork.Hero => $"{appId}_hero.jpg",
+            _ => $"{appId}.jpg",
+        };
+
     private static async Task<byte[]?> DownloadAsync(
         HttpClient client,
         long appId,
-        bool portrait,
+        Artwork artwork,
         CancellationToken cancellationToken)
     {
+        string apps = $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}";
+
         // Try several artwork sizes: some newer/unreleased apps miss
         // capsule_231x87 or header.jpg but still ship the larger capsules.
-        string[] urls = portrait
-            ?
+        string[] urls = artwork switch
+        {
+            Artwork.Portrait => [$"{apps}/library_600x900.jpg", $"{apps}/library_600x900_2x.jpg"],
+            Artwork.Hero => [$"{apps}/library_hero.jpg", $"{apps}/header.jpg"],
+            _ =>
             [
-                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
-                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900_2x.jpg",
-            ]
-            :
-            [
-                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_231x87.jpg",
-                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg",
-                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/capsule_616x353.jpg",
-                $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
-            ];
+                $"{apps}/capsule_231x87.jpg",
+                $"{apps}/header.jpg",
+                $"{apps}/capsule_616x353.jpg",
+                $"{apps}/library_600x900.jpg",
+            ],
+        };
 
         foreach (string url in urls)
         {
@@ -208,5 +229,12 @@ internal static class AppImageEndpoints
         }
 
         return null;
+    }
+
+    private enum Artwork
+    {
+        Landscape,
+        Portrait,
+        Hero,
     }
 }

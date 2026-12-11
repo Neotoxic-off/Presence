@@ -23,7 +23,7 @@ export function HealthPills({
   return (
     <>
       {health.walletCents !== null && (
-        <Pill tone="muted" icon={<Wallet />} title="Steam wallet balance">
+        <Pill icon={<Wallet />} title="Steam wallet balance" className="tabular-nums">
           {`${(health.walletCents / 100).toFixed(2)} ${health.walletCurrency ?? ""}`.trim()}
         </Pill>
       )}

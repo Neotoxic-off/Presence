@@ -4,23 +4,21 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-[0_0_18px_-6px_var(--primary)]",
-        destructive:
-          "border border-destructive/60 text-destructive hover:bg-destructive hover:text-destructive-foreground",
-        outline:
-          "border border-border bg-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+        // Pink fill: primary actions only.
+        default: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        destructive: "border border-destructive/40 text-destructive hover:bg-destructive/10",
+        outline: "border border-border bg-card text-foreground hover:bg-secondary",
+        secondary: "border border-border bg-card text-foreground hover:bg-secondary",
+        ghost: "text-muted-foreground hover:bg-secondary hover:text-foreground",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-md px-3 text-xs",
-        icon: "h-8 w-8",
+        default: "h-9 px-4",
+        sm: "h-8 px-3 text-[13px]",
+        icon: "size-8",
       },
     },
     defaultVariants: {

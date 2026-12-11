@@ -16,10 +16,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const LABEL_CLASS = "text-[11px] font-medium uppercase tracking-[0.18em]";
+const LABEL_CLASS = "text-[13px] font-medium text-muted-foreground";
 
 const SELECT_CLASS =
-  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm transition-colors hover:border-meter disabled:cursor-not-allowed disabled:opacity-50";
 
 const PROFILES: { value: BehaviorProfile; label: string; hint: string }[] = [
   { value: "Custom", label: "Custom", hint: "downtime driven by the hours below" },
@@ -100,9 +100,9 @@ export function AccountForm({
   }
 
   return (
-    <Card className="rise-in">
-      <CardHeader>
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
+    <Card>
+      <CardHeader className="border-b border-divider px-3.5 py-3">
+        <CardTitle className="text-sm font-semibold">
           {editing ? `Edit ${editing.username}` : "Add account"}
         </CardTitle>
         <CardDescription>
@@ -111,7 +111,7 @@ export function AccountForm({
             : "Step 1 — credentials only. You pick the games from the catalog right after."}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="p-3.5">
         <form
           onSubmit={(event) => {
             void handleSubmit(event);
@@ -191,9 +191,9 @@ export function AccountForm({
                   }}
                   placeholder={"steam_display=#Status_InLobby\nstatus=In Lobby"}
                   rows={2}
-                  className="flex w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="flex w-full rounded-md border border-input bg-background px-3 py-1 text-sm transition-colors placeholder:text-muted-foreground hover:border-meter"
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-[13px] text-muted-foreground">
                   Optional game-specific key=value tokens, one per line.
                 </p>
               </div>
@@ -217,7 +217,7 @@ export function AccountForm({
                   }
                   autoComplete="off"
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-[13px] text-muted-foreground">
                   Sends this account&apos;s notifications to its own channel.
                 </p>
               </div>
@@ -237,7 +237,7 @@ export function AccountForm({
                   maxLength={CUSTOM_GAME_TITLE_MAX_LENGTH}
                   autoComplete="off"
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-[13px] text-muted-foreground">
                   Shown on the profile as the game being played; the real games still collect
                   playtime. Empty = off.
                 </p>
@@ -282,13 +282,13 @@ export function AccountForm({
                     h / day
                   </label>
                 ) : (
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-[13px] text-muted-foreground">
                     {PROFILES.find((option) => option.value === profile)?.hint}
                   </span>
                 )}
               </div>
             ) : (
-              <span className="text-xs text-muted-foreground">
+              <span className="text-[13px] text-muted-foreground">
                 Games, profile and rich presence are configured after creation.
               </span>
             )}
@@ -304,7 +304,11 @@ export function AccountForm({
             </div>
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
         </form>
       </CardContent>
     </Card>

@@ -12,7 +12,6 @@ import {
   type AchievementProgress,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 const FILTERS = ["locked", "unlocked", "all"] as const;
@@ -55,13 +54,13 @@ function CounterBar({
 }): React.JSX.Element {
   return (
     <div className={cn("flex items-center gap-2", className)}>
-      <div className="h-1 flex-1 rounded-full bg-secondary/80">
+      <div className="h-1 flex-1 rounded-sm bg-secondary">
         <div
-          className="h-1 rounded-full bg-primary/70 transition-[width] duration-500"
+          className="h-1 rounded-sm bg-meter transition-[width] duration-500 motion-reduce:transition-none"
           style={{ width: `${Math.max(2, counterPercent(counter))}%` }}
         />
       </div>
-      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
         {counterLabel(counter)}
       </span>
     </div>
@@ -69,8 +68,8 @@ function CounterBar({
 }
 
 /**
- * Percent of owners holding the achievement, coloured by how rare that makes
- * it — the list is already ordered easiest first, this makes the tail obvious
+ * Percent of owners holding the achievement, brighter and bolder the rarer it
+ * is — the list is already ordered easiest first, this makes the tail obvious
  * at a glance.
  */
 function rarityClass(percent: number | null): string {
@@ -83,10 +82,7 @@ function rarityClass(percent: number | null): string {
   if (percent >= 20) {
     return "text-foreground";
   }
-  if (percent >= 5) {
-    return "text-primary";
-  }
-  return "text-primary font-semibold";
+  return "font-semibold text-foreground";
 }
 
 function iconUrl(appId: number, achievement: Achievement): string | null {
@@ -111,7 +107,7 @@ function AchievementIcon({
       <div
         aria-hidden
         className={cn(
-          "flex shrink-0 items-center justify-center rounded-md border border-border/60 bg-secondary/60 text-muted-foreground",
+          "flex shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground",
           size,
         )}
       >
@@ -204,20 +200,18 @@ export function Achievements({
 
   if (!ready || total === 0) {
     return (
-      <Card className="rise-in">
-        <CardContent className="space-y-1 p-4 sm:p-5">
-          <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            Achievements
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {ready
-              ? "This game ships no achievements."
-              : connected
-                ? "Steam returned no achievements for this game on this account — it likely doesn't own it."
-                : "Read from the live session — available once the account is connected."}
-          </p>
-        </CardContent>
-      </Card>
+      <section className="rounded-lg border border-border bg-card">
+        <h2 className="border-b border-divider px-3.5 py-2.5 text-sm font-semibold">
+          Achievements
+        </h2>
+        <p className="px-3.5 py-3 text-[13px] text-muted-foreground">
+          {ready
+            ? "This game ships no achievements."
+            : connected
+              ? "Steam returned no achievements for this game on this account — it likely doesn't own it."
+              : "Read from the live session — available once the account is connected."}
+        </p>
+      </section>
     );
   }
 
@@ -229,57 +223,68 @@ export function Achievements({
   );
 
   return (
-    <Card className="rise-in">
-      <CardContent className="space-y-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-              Achievements
-            </p>
-            <p className="text-2xl font-bold leading-none tabular-nums">
-              {unlockedCount}
-              <span className="text-base font-medium text-muted-foreground">
-                {" / "}
-                {total}
-              </span>
-            </p>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {percent.toFixed(0)} % · {total - unlockedCount} left
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {FILTERS.map((option) => (
-              <Button
-                key={option}
-                size="sm"
-                variant={filter === option ? "secondary" : "ghost"}
-                onClick={() => {
-                  setFilter(option);
-                }}
-              >
-                {FILTER_LABELS[option]}
-              </Button>
-            ))}
-          </div>
+    <section
+      aria-labelledby="achievements-heading"
+      className="rounded-lg border border-border bg-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-divider px-3.5 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h2 id="achievements-heading" className="text-sm font-semibold">
+            Achievements
+          </h2>
+          <p className="font-semibold tabular-nums">
+            {unlockedCount}
+            <span className="font-normal text-muted-foreground">
+              {" / "}
+              {total}
+            </span>
+          </p>
+          <p className="text-[13px] text-muted-foreground tabular-nums">
+            {percent.toFixed(0)} % · {total - unlockedCount} left
+          </p>
         </div>
+        <div
+          role="group"
+          aria-label="Show achievements"
+          className="inline-flex rounded-md border border-border p-0.5"
+        >
+          {FILTERS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={filter === option}
+              onClick={() => {
+                setFilter(option);
+              }}
+              className={cn(
+                "h-7 rounded-sm px-2.5 text-[13px] transition-colors",
+                filter === option
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {FILTER_LABELS[option]}
+            </button>
+          ))}
+        </div>
+      </div>
 
-        <div className="h-1.5 rounded-full bg-secondary/80">
+      <div className="flex flex-col gap-4 p-3.5">
+        <div className="h-1 rounded-sm bg-secondary">
           <div
-            className="h-1.5 rounded-full bg-primary/70 transition-[width] duration-500"
+            className="h-1 rounded-sm bg-meter transition-[width] duration-500 motion-reduce:transition-none"
             style={{ width: `${Math.max(percent > 0 ? 2 : 0, percent)}%` }}
           />
         </div>
 
         {pinned && (
-          <div className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-popover p-3">
             <AchievementIcon appId={appId} achievement={pinned} size="size-12" />
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
-                Chasing
-              </p>
-              <p className="truncate text-sm font-semibold">{pinned.name}</p>
+              <p className="text-[13px] text-muted-foreground">Chasing</p>
+              <p className="truncate font-semibold">{pinned.name}</p>
               {pinned.description && (
-                <p className="truncate text-xs text-muted-foreground">{pinned.description}</p>
+                <p className="truncate text-[13px] text-muted-foreground">{pinned.description}</p>
               )}
               {pinnedCounter && <CounterBar counter={pinnedCounter} className="mt-1.5" />}
             </div>
@@ -304,13 +309,13 @@ export function Achievements({
           </div>
         )}
 
-        <p className="hidden pr-1 text-right text-[10px] uppercase tracking-wider text-muted-foreground sm:block">
+        <p className="-mb-3 hidden pr-1 text-right text-xs text-muted-foreground sm:block">
           % of players
         </p>
 
-        <div className="max-h-[26rem] space-y-1 overflow-y-auto pr-1">
+        <div className="max-h-[26rem] space-y-0.5 overflow-y-auto pr-1">
           {visible.length === 0 ? (
-            <p className="py-4 text-center text-xs text-muted-foreground">
+            <p className="py-4 text-center text-[13px] text-muted-foreground">
               {filter === "locked" ? "Everything unlocked. 🏆" : "Nothing to show here yet."}
             </p>
           ) : (
@@ -324,8 +329,8 @@ export function Achievements({
                   onClick={() => void togglePin(achievement.apiName)}
                   title={isPinned ? "Stop chasing this one" : "Chase this one"}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border/60 hover:bg-secondary/40",
-                    isPinned && "border-primary/40 bg-primary/5",
+                    "flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors hover:bg-row-hover",
+                    isPinned && "bg-secondary",
                   )}
                 >
                   <AchievementIcon appId={appId} achievement={achievement} />
@@ -333,7 +338,7 @@ export function Achievements({
                     <div className="flex items-center gap-1.5">
                       <p
                         className={cn(
-                          "truncate text-sm",
+                          "truncate",
                           achievement.unlocked
                             ? "text-muted-foreground line-through decoration-muted-foreground/40"
                             : "font-medium",
@@ -341,9 +346,9 @@ export function Achievements({
                       >
                         {achievement.name}
                       </p>
-                      {isPinned && <Pin className="size-3 shrink-0 text-primary" />}
+                      {isPinned && <Pin className="size-3 shrink-0" aria-label="Pinned" />}
                     </div>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="truncate text-[13px] text-muted-foreground">
                       {achievement.hidden && !achievement.description
                         ? "Hidden achievement"
                         : (achievement.description ?? "")}
@@ -352,7 +357,7 @@ export function Achievements({
                   </div>
                   <p
                     className={cn(
-                      "shrink-0 text-sm tabular-nums",
+                      "shrink-0 text-[13px] tabular-nums",
                       rarityClass(achievement.globalPercent),
                     )}
                     title="Share of players who unlocked it"
@@ -366,7 +371,7 @@ export function Achievements({
             })
           )}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

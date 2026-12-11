@@ -1,51 +1,25 @@
 "use client";
 
-import { CalendarClock, Clock, Gamepad2, Radio, Trophy } from "lucide-react";
+import { CalendarClock, Clock, Radio, Trophy } from "lucide-react";
 
 import { type Account } from "@/lib/api";
+import { todayMinutes } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
-import { Card, CardContent } from "@/components/ui/card";
-import { SiteHeader } from "@/components/site-header";
+import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { AccountsTable } from "@/components/accounts-table";
 import { AttentionCard } from "@/components/attention-card";
 import { ErrorBanner } from "@/components/error-banner";
 import { FreeGamesCard } from "@/components/free-games-card";
+import { GameCapsule } from "@/components/game-capsule";
 import { GoalsCard } from "@/components/goals-card";
 import { OtherStoresCard } from "@/components/other-stores-card";
 import { TrendChart } from "@/components/trend-chart";
 import { GameBreakdown } from "@/components/game-breakdown";
 
-interface Tile {
-  label: string;
-  icon: React.ReactNode;
-  value: string;
-  /** Smaller second half of the number, e.g. the "/ 12" of "8 / 12". */
-  suffix?: string;
-  hint?: string | undefined;
-  className?: string | undefined;
-}
-
-function StatTile(tile: Tile): React.JSX.Element {
-  const { label, icon, value, suffix, hint, className } = tile;
-
-  return (
-    <Card className={cn("rise-in", className)}>
-      <CardContent className="space-y-1 p-4 sm:p-5">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <span className="shrink-0 text-primary/80 [&_svg]:size-3.5">{icon}</span>
-          <p className="min-w-0 text-[11px] font-medium uppercase tracking-[0.2em]">{label}</p>
-        </div>
-        <p className="truncate text-2xl font-bold tabular-nums" title={value}>
-          {value}
-          {suffix && <span className="text-sm text-muted-foreground"> {suffix}</span>}
-        </p>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </CardContent>
-    </Card>
-  );
-}
+/** Two or more sections side by side once each gets 320 px. */
+const SECTION_GRID =
+  "grid items-start gap-6 [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))]";
 
 interface GameTotal {
   appId: number;
@@ -108,16 +82,13 @@ function collectDaily(accounts: Account[]): DailyTotal[] {
     .map(([date, minutes]) => ({ date, minutes }));
 }
 
-function derive(accounts: Account[]): Stats {
+function derive(accounts: Account[], now: Date): Stats {
   const { games, top } = collectGames(accounts);
 
   return {
     inGame: accounts.filter((a) => a.status === "InGame").length,
     totalEmulated: accounts.reduce((sum, a) => sum + a.emulatedMinutes, 0),
-    todayEmulated: accounts.reduce(
-      (sum, a) => sum + (a.daily[a.daily.length - 1]?.minutes ?? 0),
-      0,
-    ),
+    todayEmulated: accounts.reduce((sum, a) => sum + todayMinutes(a, now), 0),
     unlocked: accounts.reduce((sum, a) => sum + (a.achievements?.unlocked ?? 0), 0),
     achievements: accounts.reduce((sum, a) => sum + (a.achievements?.total ?? 0), 0),
     daily: collectDaily(accounts),
@@ -126,95 +97,116 @@ function derive(accounts: Account[]): Stats {
   };
 }
 
-/** Headline numbers across every account, above the per-account table. */
-function summaryTiles(stats: Stats, accountCount: number): Tile[] {
+interface InlineStat {
+  value: string;
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+}
+
+/** Headline numbers across every account, read as one line under the title. */
+function summaryStats(stats: Stats, accountCount: number): InlineStat[] {
   return [
     {
-      label: "Total emulated",
-      icon: <Clock />,
       value: formatHours(stats.totalEmulated),
+      label: "total emulated",
       hint: "across all accounts",
+      icon: <Clock />,
     },
     {
-      label: "Today",
-      icon: <CalendarClock />,
       value: formatHours(stats.todayEmulated),
+      label: "today",
       hint: "emulated since midnight",
+      icon: <CalendarClock />,
     },
     {
-      label: "In-game now",
-      icon: <Radio />,
-      value: String(stats.inGame),
-      suffix: `/ ${accountCount}`,
+      value: `${stats.inGame} / ${accountCount}`,
+      label: "in-game now",
       hint: "accounts live",
+      icon: <Radio />,
     },
     {
-      label: "Achievements",
+      value: `${stats.unlocked} / ${stats.achievements}`,
+      label: "achievements",
       icon: <Trophy />,
-      value: String(stats.unlocked),
-      suffix: `/ ${stats.achievements}`,
       hint:
         stats.achievements > 0
           ? `${((stats.unlocked / stats.achievements) * 100).toFixed(0)} % unlocked`
           : "on the boosted games",
     },
-    {
-      label: "Top game",
-      icon: <Gamepad2 />,
-      value: stats.top?.name ?? "—",
-      hint: stats.top ? `${formatHours(stats.top.minutes)} emulated` : undefined,
-    },
   ];
 }
 
-/** Tiles and cards above the account list; nothing to show without accounts. */
-function Overview({ accounts }: { accounts: Account[] | null }): React.JSX.Element | null {
-  if (!accounts || accounts.length === 0) {
-    return null;
-  }
-
-  const stats = derive(accounts);
-  const tiles = summaryTiles(stats, accounts.length);
-
+/** The most emulated game, over its wide library art. */
+function TopGame({ game }: { game: GameTotal }): React.JSX.Element {
   return (
-    <div className="space-y-4">
-      {/* Two per row on a phone, one row of five once there is width; the odd
-          last tile spans instead of leaving a hole. */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        {tiles.map((tile, index) => (
-          <StatTile
-            key={tile.label}
-            {...tile}
-            className={
-              index === tiles.length - 1 && tiles.length % 2 === 1
-                ? "col-span-2 lg:col-span-1"
-                : undefined
-            }
-          />
-        ))}
+    <div className="relative h-28 flex-[1_1_420px] overflow-hidden rounded-lg border border-border bg-card">
+      <GameCapsule
+        key={game.appId}
+        appId={game.appId}
+        variant="hero"
+        className="absolute top-0 right-0 h-full w-[70%] rounded-none object-cover"
+      />
+      <span
+        aria-hidden
+        className="absolute inset-0 bg-[linear-gradient(90deg,var(--card)_34%,color-mix(in_srgb,var(--card)_80%,transparent)_52%,transparent_80%)]"
+      />
+      <div className="relative flex h-full flex-col justify-center px-[18px]">
+        <span className="text-[13px] text-muted-foreground">Top game</span>
+        <span className="truncate text-xl font-semibold">{game.name}</span>
+        <span className="text-[13px] text-muted-foreground">
+          {formatHours(game.minutes)} emulated
+        </span>
       </div>
+    </div>
+  );
+}
 
-      <AttentionCard accounts={accounts} />
-      <FreeGamesCard accounts={accounts} />
-      <OtherStoresCard />
-      <GoalsCard accounts={accounts} />
-      <TrendChart data={stats.daily} />
-      <GameBreakdown games={stats.games} />
+/** Title, headline numbers and the top game; numbers only once accounts exist. */
+function Overview({
+  stats,
+  accountCount,
+}: {
+  stats: Stats | null;
+  accountCount: number;
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-wrap items-stretch gap-5">
+      <div className="flex flex-[1_1_420px] flex-col justify-center">
+        <h1 className="text-[28px] leading-[1.15] font-semibold tracking-[-0.02em]">Dashboard</h1>
+        {stats && (
+          <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2.5 text-muted-foreground">
+            {summaryStats(stats, accountCount).map((stat) => (
+              <p key={stat.label} className="[&_svg]:mr-1.5 [&_svg]:inline [&_svg]:size-3.5">
+                <span aria-hidden>{stat.icon}</span>
+                <b className="font-semibold text-foreground tabular-nums">{stat.value}</b>{" "}
+                {stat.label}
+                <span className="block pl-5 text-xs">{stat.hint}</span>
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
+      {stats?.top && <TopGame game={stats.top} />}
     </div>
   );
 }
 
 export default function Dashboard(): React.JSX.Element {
   const { accounts, error, setError } = useAccountsStream();
+  const hasAccounts = accounts !== null && accounts.length > 0;
+  const stats = hasAccounts ? derive(accounts, new Date()) : null;
 
   return (
     <div className="min-h-dvh">
-      <SiteHeader />
+      <SiteHeader crumb={accounts === null ? undefined : `${accounts.length} accounts`} />
 
-      <main className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-10">
+      <main className={`${PAGE_CONTAINER} flex flex-col gap-5 pt-7 pb-14`}>
         <ErrorBanner message={error} />
 
-        <Overview accounts={accounts} />
+        <Overview stats={stats} accountCount={accounts?.length ?? 0} />
+
+        {hasAccounts && <AttentionCard accounts={accounts} />}
 
         <AccountsTable
           accounts={accounts}
@@ -222,6 +214,20 @@ export default function Dashboard(): React.JSX.Element {
           readOnly
           emptyHint="No accounts yet. Add one from Manage to get started."
         />
+
+        {hasAccounts && stats && (
+          <>
+            <div className={SECTION_GRID}>
+              <FreeGamesCard accounts={accounts} />
+              <OtherStoresCard />
+            </div>
+            <TrendChart data={stats.daily} />
+            <div className={SECTION_GRID}>
+              <GoalsCard accounts={accounts} />
+              <GameBreakdown games={stats.games} />
+            </div>
+          </>
+        )}
       </main>
     </div>
   );

@@ -52,18 +52,19 @@ export function CardFarming({
   const drops = enabled ? (account.cardDrops ?? []) : [];
 
   return (
-    <Card className="rise-in">
+    <Card>
       <CardContent className="space-y-3 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
               <Layers className="size-3.5" /> Card drops
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">{farmStatus(enabled, account)}</p>
+            <p className="mt-1 text-[13px] text-muted-foreground">{farmStatus(enabled, account)}</p>
           </div>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
             <input
               type="checkbox"
+              className="size-4 accent-[var(--primary)]"
               checked={enabled}
               disabled={saving}
               onChange={(event) => void toggle(event.target.checked)}
@@ -76,12 +77,12 @@ export function CardFarming({
           <ul className="max-h-48 space-y-2 overflow-y-auto pr-1">
             {drops.map((game) => (
               <li key={game.appId} className="flex items-center gap-3">
-                <GameCapsule appId={game.appId} className="h-8 w-[84px]" />
+                <GameCapsule appId={game.appId} className="h-[27px] w-[72px]" />
                 <a
                   href={`https://store.steampowered.com/app/${game.appId}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="min-w-0 flex-1 truncate text-sm tabular-nums hover:text-primary hover:underline"
+                  className="min-w-0 flex-1 truncate text-sm tabular-nums hover:underline"
                 >
                   {game.dropsRemaining} drop(s) left
                 </a>

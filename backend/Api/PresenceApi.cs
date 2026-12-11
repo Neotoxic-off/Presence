@@ -26,6 +26,12 @@ internal static class PresenceApi
         services.Configure<HostFilteringOptions>(
             hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
         services.AddHttpClient();
+        // Giveaway artwork: a redirect could point anywhere, so none is followed.
+        services.AddHttpClient(GiveawayImageCache.HttpClientName, client => client.Timeout = GiveawayImageCache.Timeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddSingleton(serviceProvider => new GiveawayImageCache(
+            serviceProvider.GetRequiredService<IHttpClientFactory>(),
+            Path.Combine(options.ImagesDirectory, "giveaways")));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(cipher);

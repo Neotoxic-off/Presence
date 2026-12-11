@@ -66,17 +66,15 @@ export function BulkImport({ onError }: { onError: (message: string) => void }):
   }
 
   return (
-    <Card className="rise-in">
-      <CardHeader>
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
-          Bulk import
-        </CardTitle>
+    <Card>
+      <CardHeader className="border-b border-divider px-3.5 py-3">
+        <CardTitle className="text-sm font-semibold">Bulk import</CardTitle>
         <CardDescription>
           One account per line as <code>username,password,shared_secret</code>, or maFiles pasted
           as-is. A maFile and a CSV line for the same account are merged.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-3 p-3.5">
         <textarea
           value={text}
           onChange={(event) => {
@@ -85,7 +83,7 @@ export function BulkImport({ onError }: { onError: (message: string) => void }):
           placeholder={PLACEHOLDER}
           rows={6}
           spellCheck={false}
-          className="flex w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="flex w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs transition-colors placeholder:text-muted-foreground hover:border-meter"
         />
 
         <div className="flex flex-wrap items-center gap-3">
@@ -108,9 +106,10 @@ export function BulkImport({ onError }: { onError: (message: string) => void }):
           >
             <Upload /> Add files
           </Button>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
             <input
               type="checkbox"
+              className="size-4 accent-[var(--primary)]"
               checked={autoStart}
               onChange={(event) => {
                 setAutoStart(event.target.checked);
@@ -132,7 +131,7 @@ export function BulkImport({ onError }: { onError: (message: string) => void }):
           (results.length > 0 ? (
             <Results results={results} />
           ) : (
-            <p className="text-xs text-muted-foreground">Nothing to import.</p>
+            <p className="text-[13px] text-muted-foreground">Nothing to import.</p>
           ))}
       </CardContent>
     </Card>

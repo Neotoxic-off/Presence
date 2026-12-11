@@ -25,7 +25,7 @@ export function PlayerAvatar({ username, name, className }: PlayerAvatarProps): 
       <div
         aria-hidden
         className={cn(
-          "flex items-center justify-center rounded-full bg-secondary text-xs font-semibold text-muted-foreground",
+          "flex items-center justify-center rounded-full bg-border text-[11px] font-semibold text-foreground",
           className,
         )}
       >

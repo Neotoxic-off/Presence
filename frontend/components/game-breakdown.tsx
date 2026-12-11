@@ -1,7 +1,7 @@
 "use client";
 
 import { formatHours } from "@/lib/format";
-import { Card, CardContent } from "@/components/ui/card";
+import { GameCapsule } from "@/components/game-capsule";
 
 export interface GameSlice {
   appId: number;
@@ -9,87 +9,79 @@ export interface GameSlice {
   minutes: number;
 }
 
-// On-brand accent hues that stay legible on the dark surface; pink leads.
-const COLORS = [
-  "oklch(0.82 0.09 350)",
-  "oklch(0.72 0.13 300)",
-  "oklch(0.70 0.12 260)",
-  "oklch(0.74 0.11 200)",
-  "oklch(0.78 0.12 160)",
-  "oklch(0.80 0.12 95)",
-];
-const OTHER_COLOR = "oklch(0.55 0.02 320)";
+const MAX_ROWS = 6;
 
-const MAX_SLICES = 6;
+interface BreakdownRow {
+  key: string;
+  appId: number | null;
+  label: string;
+  minutes: number;
+}
 
-export function GameBreakdown({ games }: { games: GameSlice[] }): React.JSX.Element | null {
+/** The biggest games, then the rest folded into one "N more" row. */
+function rank(games: GameSlice[]): BreakdownRow[] {
   const ranked = [...games].filter((g) => g.minutes > 0).sort((a, b) => b.minutes - a.minutes);
-  if (ranked.length === 0) return null;
-
-  const head = ranked.slice(0, MAX_SLICES);
-  const rest = ranked.slice(MAX_SLICES);
-  const restMinutes = rest.reduce((sum, g) => sum + g.minutes, 0);
-
-  const slices = head.map((game, index) => ({
+  const rows: BreakdownRow[] = ranked.slice(0, MAX_ROWS).map((game) => ({
+    key: String(game.appId),
+    appId: game.appId,
     label: game.name,
     minutes: game.minutes,
-    color: COLORS[index] ?? OTHER_COLOR,
   }));
-  if (restMinutes > 0) {
-    slices.push({
-      label: `${rest.length} more`,
-      minutes: restMinutes,
-      color: OTHER_COLOR,
-    });
-  }
 
-  const total = slices.reduce((sum, s) => sum + s.minutes, 0);
+  const rest = ranked.slice(MAX_ROWS);
+  const restMinutes = rest.reduce((sum, g) => sum + g.minutes, 0);
+  if (restMinutes > 0) {
+    rows.push({ key: "more", appId: null, label: `${rest.length} more`, minutes: restMinutes });
+  }
+  return rows;
+}
+
+/**
+ * Emulated time per game across all accounts, as a ranked list: the game art
+ * names each row, so no per-game color is needed.
+ */
+export function GameBreakdown({ games }: { games: GameSlice[] }): React.JSX.Element | null {
+  const rows = rank(games);
+  if (rows.length === 0) return null;
+
+  const total = rows.reduce((sum, row) => sum + row.minutes, 0);
+  const largest = Math.max(...rows.map((row) => row.minutes));
 
   return (
-    <Card className="rise-in">
-      <CardContent className="p-4 sm:p-5">
-        <div className="flex items-baseline justify-between">
-          <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            Emulated by game
-          </p>
-          <p className="text-xs text-muted-foreground">{formatHours(total)} total</p>
-        </div>
-
-        {/* Segmented bar (2px surface gaps between fills). */}
-        <div className="mt-4 flex h-3 gap-[2px] overflow-hidden rounded-full">
-          {slices.map((slice) => (
-            <div
-              key={slice.label}
-              title={`${slice.label} — ${formatHours(slice.minutes)}`}
-              style={{
-                width: `${(slice.minutes / total) * 100}%`,
-                backgroundColor: slice.color,
-              }}
-              className="h-full first:rounded-l-full last:rounded-r-full"
-            />
-          ))}
-        </div>
-
-        {/* Legend */}
-        <ul className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-          {slices.map((slice) => (
-            <li key={slice.label} className="flex items-center gap-2.5 text-sm">
-              <span
-                className="size-2.5 shrink-0 rounded-[3px]"
-                style={{ backgroundColor: slice.color }}
-                aria-hidden
-              />
-              <span className="min-w-0 flex-1 truncate">{slice.label}</span>
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                {formatHours(slice.minutes)}
-                <span className="ml-1.5 text-muted-foreground/60">
-                  {Math.round((slice.minutes / total) * 100)}%
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+    <section aria-labelledby="breakdown-heading" className="flex flex-col gap-2.5">
+      <h2 id="breakdown-heading" className="text-base font-semibold">
+        Emulated by game
+        <span className="ml-1.5 font-normal text-muted-foreground">{formatHours(total)} total</span>
+      </h2>
+      <ul className="rounded-lg border border-border bg-card">
+        {rows.map((row) => (
+          <li
+            key={row.key}
+            className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0"
+          >
+            {row.appId === null ? (
+              <span className="h-[27px] w-[72px] shrink-0" aria-hidden />
+            ) : (
+              <GameCapsule appId={row.appId} className="h-[27px] w-[72px]" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="min-w-0 truncate">{row.label}</p>
+                <p className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+                  {formatHours(row.minutes)}
+                  <span className="ml-1.5">{Math.round((row.minutes / total) * 100)} %</span>
+                </p>
+              </div>
+              <div className="mt-1 h-1 rounded-sm bg-secondary">
+                <div
+                  className="h-1 rounded-sm bg-meter"
+                  style={{ width: `${Math.max(2, (row.minutes / largest) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

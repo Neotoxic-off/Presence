@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LogoMark } from "@/components/site-header";
 
 export default function LoginPage(): React.JSX.Element {
   const router = useRouter();
@@ -45,10 +46,10 @@ export default function LoginPage(): React.JSX.Element {
   return (
     <main className="flex min-h-dvh items-center justify-center px-6">
       <div className="w-full max-w-sm space-y-8">
-        <div className="flex items-center justify-center gap-3">
-          <span className="glow-dot size-2 rounded-full bg-primary" aria-hidden />
-          <span className="text-sm font-semibold uppercase tracking-[0.35em]">Presence</span>
-        </div>
+        <h1 className="flex items-center justify-center gap-2.5 text-base font-semibold">
+          <LogoMark />
+          Presence
+        </h1>
 
         <Card>
           <CardContent className="p-6">
@@ -59,12 +60,7 @@ export default function LoginPage(): React.JSX.Element {
               className="space-y-5"
             >
               <div className="space-y-2">
-                <Label
-                  htmlFor="admin-key"
-                  className="text-[11px] font-medium uppercase tracking-[0.18em]"
-                >
-                  Admin key
-                </Label>
+                <Label htmlFor="admin-key">Admin key</Label>
                 <Input
                   id="admin-key"
                   type="password"
@@ -81,13 +77,19 @@ export default function LoginPage(): React.JSX.Element {
                 {loading ? "Signing in…" : "Sign in"}
               </Button>
 
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {error && (
+                <p role="alert" className="text-[13px] text-destructive">
+                  {error}
+                </p>
+              )}
             </form>
           </CardContent>
         </Card>
 
-        <p className="text-center text-xs text-muted-foreground">
-          The admin key is set with the <code>ADMIN_KEY</code> environment variable on the backend.
+        <p className="text-center text-[13px] text-muted-foreground">
+          The admin key is set with the{" "}
+          <code className="font-mono text-xs text-foreground">ADMIN_KEY</code> environment variable
+          on the backend.
         </p>
       </div>
     </main>

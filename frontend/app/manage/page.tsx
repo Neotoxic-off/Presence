@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { type Account } from "@/lib/api";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
-import { SiteHeader } from "@/components/site-header";
+import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { AccountForm } from "@/components/account-form";
 import { AccountsTable } from "@/components/accounts-table";
 import { BackupPanel } from "@/components/backup-panel";
@@ -59,9 +59,11 @@ export default function ManagePage(): React.JSX.Element {
 
   return (
     <div className="min-h-dvh">
-      <SiteHeader />
+      <SiteHeader crumb={accounts === null ? undefined : `${accounts.length} accounts`} />
 
-      <main className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-10">
+      <main className={`${PAGE_CONTAINER} flex flex-col gap-5 pt-7 pb-14`}>
+        <h1 className="text-[28px] leading-[1.15] font-semibold tracking-[-0.02em]">Manage</h1>
+
         <ErrorBanner message={error} />
 
         <AccountForm

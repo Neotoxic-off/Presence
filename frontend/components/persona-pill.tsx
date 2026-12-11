@@ -2,24 +2,30 @@
 
 import { Pill } from "@/components/ui/pill";
 
-type Tone = "success" | "warning" | "muted";
+type Tone = "neutral" | "muted";
 
+/** Available states read in full; away-like ones step back. */
 const STATES: Record<string, { label: string; tone: Tone }> = {
-  Online: { label: "Online", tone: "success" },
-  Away: { label: "Away", tone: "warning" },
-  Snooze: { label: "Snooze", tone: "warning" },
-  Busy: { label: "Busy", tone: "warning" },
-  LookingToPlay: { label: "Looking to play", tone: "success" },
-  LookingToTrade: { label: "Looking to trade", tone: "success" },
+  Online: { label: "Online", tone: "neutral" },
+  Away: { label: "Away", tone: "muted" },
+  Snooze: { label: "Snooze", tone: "muted" },
+  Busy: { label: "Busy", tone: "muted" },
+  LookingToPlay: { label: "Looking to play", tone: "neutral" },
+  LookingToTrade: { label: "Looking to trade", tone: "neutral" },
 };
 
 const DOT: Record<Tone, string> = {
-  success: "bg-success",
-  warning: "bg-warning",
-  muted: "bg-muted-foreground/60",
+  neutral: "bg-foreground",
+  muted: "bg-quiet",
 };
 
-export function PersonaPill({ state }: { state: string | null }): React.JSX.Element | null {
+export function PersonaPill({
+  state,
+  className,
+}: {
+  state: string | null;
+  className?: string;
+}): React.JSX.Element | null {
   if (!state || state === "Offline" || state === "Invisible") {
     return null;
   }
@@ -27,7 +33,11 @@ export function PersonaPill({ state }: { state: string | null }): React.JSX.Elem
   const meta = STATES[state] ?? { label: state, tone: "muted" as const };
 
   return (
-    <Pill tone={meta.tone} icon={<span className={`size-1.5 rounded-full ${DOT[meta.tone]}`} />}>
+    <Pill
+      tone={meta.tone}
+      icon={<span className={`size-1.5 rounded-full ${DOT[meta.tone]}`} />}
+      className={className}
+    >
       {meta.label}
     </Pill>
   );

@@ -42,13 +42,13 @@ export function FreeLicenses({
   }
 
   return (
-    <Card className="rise-in">
+    <Card>
       <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+          <p className="flex items-center gap-1.5 text-sm font-semibold">
             <Gift className="size-3.5" /> Free licenses
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-[13px] text-muted-foreground">
             {result ??
               "Adds the announced free-to-play games to this Steam account, so their playtime counts."}
           </p>

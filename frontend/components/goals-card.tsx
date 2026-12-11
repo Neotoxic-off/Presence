@@ -7,7 +7,6 @@ import type { Account } from "@/lib/api";
 import { formatHours } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
-import { Card, CardContent } from "@/components/ui/card";
 
 interface GoalRow {
   key: string;
@@ -47,34 +46,34 @@ function GoalLine({ row }: { row: GoalRow }): React.JSX.Element {
   const percent = Math.min(100, (row.minutes / (row.goalHours * 60)) * 100);
 
   return (
-    <div className="flex items-center gap-3">
-      <GameCapsule appId={row.appId} className="h-8 w-[84px]" />
+    <li className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0">
+      <GameCapsule appId={row.appId} className="h-[27px] w-[72px]" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <p className="min-w-0 truncate text-sm">
+          <p className="min-w-0 truncate">
             {row.gameName}
             <Link
               href={`/accounts/${encodeURIComponent(row.username)}`}
-              className="ml-2 text-xs text-muted-foreground hover:text-primary hover:underline"
+              className="ml-2 text-[13px] text-muted-foreground hover:text-foreground hover:underline"
             >
               {row.personaName ?? row.username}
             </Link>
           </p>
-          <p className="shrink-0 text-xs tabular-nums text-muted-foreground">
+          <p className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
             {formatHours(row.minutes)} / {row.goalHours} h
           </p>
         </div>
-        <div className="mt-1 h-1 rounded bg-secondary/80">
+        <div className="mt-1 h-1 rounded-sm bg-secondary">
           <div
             className={cn(
-              "h-1 rounded transition-[width] duration-500",
-              percent >= 100 ? "bg-success" : "bg-primary/70",
+              "h-1 rounded-sm transition-[width] duration-500 motion-reduce:transition-none",
+              percent >= 100 ? "bg-foreground" : "bg-meter",
             )}
             style={{ width: `${Math.max(2, percent)}%` }}
           />
         </div>
       </div>
-    </div>
+    </li>
   );
 }
 
@@ -90,15 +89,17 @@ export function GoalsCard({ accounts }: { accounts: Account[] }): React.JSX.Elem
   }
 
   return (
-    <Card className="rise-in">
-      <CardContent className="space-y-3 p-4 sm:p-5">
-        <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-          <Target className="size-3.5" /> Hour goals · {rows.length}
-        </p>
+    <section aria-labelledby="goals-heading" className="flex flex-col gap-2.5">
+      <h2 id="goals-heading" className="flex items-center gap-2 text-base font-semibold">
+        <Target className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        Hour goals
+        <span className="font-normal text-muted-foreground">{rows.length}</span>
+      </h2>
+      <ul className="rounded-lg border border-border bg-card">
         {rows.map((row) => (
           <GoalLine key={row.key} row={row} />
         ))}
-      </CardContent>
-    </Card>
+      </ul>
+    </section>
   );
 }

@@ -2,12 +2,12 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+/** Severity reads from weight, icon and words; no tone gets a hue of its own. */
 const TONES = {
-  neutral: "bg-secondary/80 text-foreground/90 border-border/60",
-  primary: "bg-primary/12 text-primary border-primary/25",
-  success: "bg-success/12 text-success border-success/25",
-  warning: "bg-warning/12 text-warning border-warning/25",
-  muted: "bg-muted/60 text-muted-foreground border-border/50",
+  neutral: "text-foreground",
+  success: "text-foreground",
+  warning: "font-semibold text-foreground",
+  muted: "text-muted-foreground",
 } as const;
 
 interface PillProps extends React.HTMLAttributes<HTMLSpanElement> {
@@ -25,7 +25,7 @@ export function Pill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium [&_svg]:size-3",
+        "inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap [&_svg]:size-3.5 [&_svg]:shrink-0",
         TONES[tone],
         className,
       )}

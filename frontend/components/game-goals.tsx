@@ -72,14 +72,14 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
   }
 
   return (
-    <Card className="rise-in">
+    <Card>
       <CardContent className="space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
               <Target className="size-3.5" /> Hour goals
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-[13px] text-muted-foreground">
               A game that reaches its goal stops being announced. Empty = farm forever.
             </p>
           </div>
@@ -97,27 +97,25 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
 
             return (
               <div key={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <GameCapsule appId={appId} className="h-8 w-[84px]" />
+                <GameCapsule appId={appId} className="h-[27px] w-[72px]" />
                 <div className="order-3 min-w-0 basis-full xs:order-none xs:basis-auto xs:flex-1">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="truncate text-sm">
                       {nameOf(appId)}
                       {appId === account.appId && (
-                        <span className="ml-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-                          main
-                        </span>
+                        <span className="ml-1.5 text-[13px] text-muted-foreground">main</span>
                       )}
                     </p>
-                    <p className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    <p className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
                       {formatHours(minutes)}
                       {goal > 0 && ` / ${goal} h`}
                     </p>
                   </div>
-                  <div className="mt-1 h-1 rounded bg-secondary/80">
+                  <div className="mt-1 h-1 rounded-sm bg-secondary">
                     <div
                       className={cn(
-                        "h-1 rounded transition-[width] duration-500",
-                        done ? "bg-success" : "bg-primary/70",
+                        "h-1 rounded-sm transition-[width] duration-500 motion-reduce:transition-none",
+                        done ? "bg-foreground" : "bg-meter",
                       )}
                       style={{ width: `${goal > 0 ? Math.max(2, percent) : 0}%` }}
                     />
@@ -139,7 +137,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
                     }}
                     className="h-8 w-20"
                   />
-                  <span className="text-xs text-muted-foreground">h</span>
+                  <span className="text-[13px] text-muted-foreground">h</span>
                 </div>
               </div>
             );

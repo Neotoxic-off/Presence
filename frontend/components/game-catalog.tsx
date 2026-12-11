@@ -167,21 +167,19 @@ export function GameCatalog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-0 backdrop-blur-sm sm:p-6 md:p-8"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/85 p-0 backdrop-blur-sm sm:p-6 md:p-8"
       role="dialog"
       aria-modal="true"
       aria-label={`Game catalog for ${username}`}
     >
       {/* Pointer-only backdrop: Escape and the Close button cover the keyboard. */}
       <div aria-hidden className="absolute inset-0" onMouseDown={onClose} />
-      <div className="rise-in relative flex h-dvh w-full max-w-5xl flex-col overflow-hidden border border-border bg-card shadow-2xl sm:h-full sm:rounded-xl">
+      <div className="relative flex h-dvh w-full max-w-5xl flex-col overflow-hidden border border-border bg-card shadow-2xl sm:h-full sm:rounded-lg">
         {/* Header */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-3 sm:px-5 sm:py-4">
+        <div className="flex flex-wrap items-center gap-3 border-b border-divider px-4 py-3 sm:px-5 sm:py-4">
           <div className="min-w-0 flex-1">
-            <h2 className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
-              Game catalog
-            </h2>
-            <p className="truncate text-sm font-bold">{username}</p>
+            <h2 className="text-base font-semibold">Game catalog</h2>
+            <p className="truncate font-mono text-xs text-muted-foreground">{username}</p>
           </div>
           <div className="relative order-3 w-full sm:order-none sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -208,7 +206,7 @@ export function GameCatalog({
             </p>
           ) : (
             <>
-              <p className="mb-3 text-[11px] uppercase tracking-[0.2em] text-muted-foreground/70">
+              <p className="mb-3 text-[13px] text-muted-foreground">
                 {total.toLocaleString()} {total === 1 ? "game" : "games"}
               </p>
               <ul className="grid grid-cols-2 gap-3 xs:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
@@ -224,8 +222,8 @@ export function GameCatalog({
                         }}
                         title={entry.name}
                         className={cn(
-                          "group relative block aspect-[2/3] w-full overflow-hidden rounded-lg border text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-lg",
-                          selection ? "border-primary ring-2 ring-primary" : "border-border/70",
+                          "group relative block aspect-[2/3] w-full overflow-hidden rounded-lg border text-left transition-[border-color,transform] hover:border-meter motion-safe:hover:-translate-y-0.5",
+                          selection ? "border-foreground ring-2 ring-foreground" : "border-border",
                         )}
                       >
                         <GameCapsule
@@ -267,7 +265,7 @@ export function GameCatalog({
                           onClick={() => {
                             makeMain(entry);
                           }}
-                          className="absolute right-1.5 top-1.5 rounded-md bg-background/80 p-1.5 text-muted-foreground backdrop-blur transition-colors hover:text-warning"
+                          className="absolute right-1.5 top-1.5 rounded-md bg-background/80 p-1.5 text-muted-foreground backdrop-blur transition-colors hover:text-foreground"
                         >
                           <Star className="size-3.5" />
                         </button>
@@ -292,7 +290,7 @@ export function GameCatalog({
         </div>
 
         {/* Footer: current pick + save */}
-        <div className="border-t border-border/70 px-4 py-3 sm:px-5 sm:py-4">
+        <div className="border-t border-divider px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               {selectedCount === 0 ? (
@@ -314,7 +312,7 @@ export function GameCatalog({
                       {extra.name}
                     </Badge>
                   ))}
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-[13px] text-muted-foreground">
                     {extras.length}/{MAX_EXTRA_GAMES} extras
                   </span>
                 </>
@@ -334,7 +332,11 @@ export function GameCatalog({
               </Button>
             </div>
           </div>
-          {error && items.length > 0 && <p className="mt-2 text-sm text-destructive">{error}</p>}
+          {error && items.length > 0 && (
+            <p role="alert" className="mt-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
         </div>
       </div>
     </div>

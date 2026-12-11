@@ -12,10 +12,27 @@ export interface TabItem<T extends string> {
 }
 
 interface TabsProps<T extends string> {
+  /** Prefix of the tab and panel ids, which tie each tab to its panel. */
+  idPrefix: string;
   items: readonly TabItem<T>[];
   value: T;
   onChange: (value: T) => void;
   className?: string;
+}
+
+interface TabPanelProps {
+  role: "tabpanel";
+  id: string;
+  "aria-labelledby": string;
+}
+
+/** Props for the panel the tab `value` of the strip `idPrefix` shows. */
+export function tabPanelProps(idPrefix: string, value: string): TabPanelProps {
+  return {
+    role: "tabpanel",
+    id: `${idPrefix}-panel-${value}`,
+    "aria-labelledby": `${idPrefix}-tab-${value}`,
+  };
 }
 
 /**
@@ -23,6 +40,7 @@ interface TabsProps<T extends string> {
  * every card at once. Arrow keys move between tabs, as a tablist should.
  */
 export function Tabs<T extends string>({
+  idPrefix,
   items,
   value,
   onChange,
@@ -41,7 +59,7 @@ export function Tabs<T extends string>({
       aria-label="Account sections"
       className={cn(
         // Edge-to-edge scroller on a phone so a long strip never widens the page.
-        "scroll-x -mx-4 flex items-center gap-1 border-b border-border/70 px-4 sm:mx-0 sm:px-0",
+        "scroll-x -mx-4 flex items-center gap-5 border-b border-border px-4 sm:mx-0 sm:px-0",
         className,
       )}
     >
@@ -50,9 +68,11 @@ export function Tabs<T extends string>({
         return (
           <button
             key={item.value}
+            id={`${idPrefix}-tab-${item.value}`}
             role="tab"
             type="button"
             aria-selected={active}
+            aria-controls={`${idPrefix}-panel-${item.value}`}
             tabIndex={active ? 0 : -1}
             onClick={() => {
               onChange(item.value);
@@ -67,15 +87,15 @@ export function Tabs<T extends string>({
               }
             }}
             className={cn(
-              "-mb-px shrink-0 border-b-2 px-3 py-2 text-[11px] font-medium uppercase tracking-[0.2em] transition-colors",
+              "-mb-px shrink-0 border-b-2 py-2.5 text-sm transition-colors",
               active
-                ? "border-primary text-foreground"
+                ? "border-foreground font-medium text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
             {item.label}
             {item.hint && (
-              <span className="ml-1.5 tracking-normal text-muted-foreground tabular-nums">
+              <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
                 {item.hint}
               </span>
             )}

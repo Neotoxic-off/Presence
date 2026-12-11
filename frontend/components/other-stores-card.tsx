@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
 import { Gift } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { listOtherStoreGiveaways, type StoreGiveaway } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
 import { ErrorBanner } from "@/components/error-banner";
 
 function formatDate(iso: string): string {
@@ -17,25 +16,53 @@ function formatDate(iso: string): string {
   });
 }
 
+/** The giveaway's artwork through the backend's same-origin proxy; nothing when it has none. */
+function GiveawayImage({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Element | null {
+  const [failed, setFailed] = useState(false);
+
+  if (giveaway.imageUrl === null || failed) {
+    return null;
+  }
+
+  return (
+    // Same-origin artwork the backend already caches: served as is, behind the session.
+    <Image
+      unoptimized
+      src={`/api/free-games/other/image?key=${encodeURIComponent(giveaway.key)}`}
+      alt=""
+      width={1920}
+      height={1080}
+      className="h-10 w-[72px] shrink-0 rounded-[3px] object-cover"
+      onError={() => {
+        setFailed(true);
+      }}
+    />
+  );
+}
+
 function GiveawayRow({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Element {
   return (
-    <li className="flex items-center gap-3">
-      <Badge variant="muted" className="shrink-0">
-        {giveaway.store}
-      </Badge>
-      <a
-        href={giveaway.url}
-        target="_blank"
-        rel="noreferrer"
-        className="min-w-0 flex-1 truncate text-sm hover:text-primary hover:underline"
-      >
-        {giveaway.title}
-      </a>
-      <span className="shrink-0 text-xs text-muted-foreground">
-        {giveaway.upcoming
-          ? `Starts ${formatDate(giveaway.startDate)}`
-          : `Ends ${formatDate(giveaway.endDate)}`}
-      </span>
+    <li className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0">
+      <GiveawayImage key={giveaway.key} giveaway={giveaway} />
+      <div className="min-w-0 flex-1">
+        <a
+          href={giveaway.url}
+          target="_blank"
+          rel="noreferrer"
+          className="block truncate hover:underline"
+        >
+          {giveaway.title}
+        </a>
+        <p className="truncate text-[13px] text-muted-foreground">
+          {giveaway.store}
+          {" · "}
+          <span className="font-mono text-xs">
+            {giveaway.upcoming
+              ? `Starts ${formatDate(giveaway.startDate)}`
+              : `Ends ${formatDate(giveaway.endDate)}`}
+          </span>
+        </p>
+      </div>
     </li>
   );
 }
@@ -67,17 +94,23 @@ export function OtherStoresCard(): React.JSX.Element | null {
   }
 
   return (
-    <Card className="rise-in">
-      <CardContent className="space-y-3 p-4 sm:p-5">
-        <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-          <Gift className="size-3.5" /> Free on other stores · {giveaways.length}
-        </p>
-        <ul className="space-y-2">
-          {giveaways.map((giveaway) => (
-            <GiveawayRow key={giveaway.key} giveaway={giveaway} />
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+    <section aria-labelledby="other-stores-heading" className="flex flex-col gap-2.5">
+      <h2
+        id="other-stores-heading"
+        className="flex items-center gap-2 text-base leading-8 font-semibold"
+      >
+        <Gift className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        Free on other stores
+        <span className="font-normal text-muted-foreground">{giveaways.length}</span>
+      </h2>
+      <ul className="rounded-lg border border-border bg-card">
+        {giveaways.map((giveaway) => (
+          <GiveawayRow key={giveaway.key} giveaway={giveaway} />
+        ))}
+      </ul>
+      <p className="text-[13px] text-muted-foreground">
+        Alerts only. Claim each one from its store page.
+      </p>
+    </section>
   );
 }

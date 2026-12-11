@@ -4,7 +4,6 @@ import { useId, useState } from "react";
 
 import { formatHours } from "@/lib/format";
 import { areaPath, smoothPath } from "@/lib/trend-path";
-import { Card, CardContent } from "@/components/ui/card";
 
 interface TrendChartProps {
   data: { date: string; minutes: number }[];
@@ -27,6 +26,7 @@ export function TrendChart({
   title = "Emulated trend — last 14 days",
 }: TrendChartProps): React.JSX.Element {
   const gradientId = useId();
+  const headingId = useId();
   const [hover, setHover] = useState<number | null>(null);
 
   const max = Math.max(...data.map((point) => point.minutes), 1);
@@ -46,29 +46,29 @@ export function TrendChart({
   const avg = data.length ? total / data.length : 0;
 
   return (
-    <Card className="rise-in">
-      <CardContent className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            {title}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {active ? (
-              <>
-                <span className="text-foreground">{dayLabel(active.date)}</span> ·{" "}
-                {formatHours(active.minutes)}
-              </>
-            ) : (
-              <>
-                {formatHours(total)} total · {formatHours(avg)}/day avg
-              </>
-            )}
-          </p>
-        </div>
+    <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id={headingId} className="text-base font-semibold">
+          {title}
+        </h2>
+        <p className="text-[13px] text-muted-foreground tabular-nums">
+          {active ? (
+            <>
+              <span className="text-foreground">{dayLabel(active.date)}</span> ·{" "}
+              {formatHours(active.minutes)}
+            </>
+          ) : (
+            <>
+              {formatHours(total)} total · {formatHours(avg)}/day avg
+            </>
+          )}
+        </p>
+      </div>
 
-        <div className="mt-3 flex gap-2">
+      <div className="rounded-lg border border-border bg-card p-4">
+        <div className="flex gap-2">
           {/* Y-axis labels, aligned to the gridlines (PAD-inset top/bottom). */}
-          <div className="flex h-32 w-9 shrink-0 flex-col justify-between py-[7px] text-right text-[10px] tabular-nums text-muted-foreground/70 sm:h-40 sm:w-12">
+          <div className="flex h-32 w-9 shrink-0 flex-col justify-between py-[7px] text-right text-[11px] text-muted-foreground tabular-nums sm:h-40 sm:w-12">
             <span>{formatHours(max)}</span>
             <span>{formatHours(max / 2)}</span>
             <span>0</span>
@@ -85,8 +85,8 @@ export function TrendChart({
             >
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
+                  <stop offset="0%" stopColor="var(--meter)" stopOpacity="0.18" />
+                  <stop offset="100%" stopColor="var(--meter)" stopOpacity="0" />
                 </linearGradient>
               </defs>
 
@@ -97,8 +97,7 @@ export function TrendChart({
                   y1={y}
                   x2={WIDTH - PAD}
                   y2={y}
-                  stroke="var(--border)"
-                  strokeOpacity="0.4"
+                  stroke="var(--divider)"
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -109,7 +108,7 @@ export function TrendChart({
                 <path
                   d={line}
                   fill="none"
-                  stroke="var(--primary)"
+                  stroke="var(--meter)"
                   strokeWidth="2"
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
@@ -127,7 +126,7 @@ export function TrendChart({
                     strokeWidth="1"
                     vectorEffect="non-scaling-stroke"
                   />
-                  <circle cx={active.x} cy={active.y} r="4" fill="var(--primary)" />
+                  <circle cx={active.x} cy={active.y} r="4" fill="var(--foreground)" />
                 </>
               )}
 
@@ -148,11 +147,11 @@ export function TrendChart({
           </div>
         </div>
 
-        <div className="ml-11 mt-1 flex justify-between text-[10px] text-muted-foreground sm:ml-14">
+        <div className="mt-1 ml-11 flex justify-between text-[11px] text-muted-foreground sm:ml-14">
           <span>{dayLabel(data[0]?.date ?? "")}</span>
           <span>{dayLabel(data[data.length - 1]?.date ?? "")}</span>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

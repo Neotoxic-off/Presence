@@ -44,17 +44,15 @@ export function BackupPanel({
   }
 
   return (
-    <Card className="rise-in">
-      <CardHeader>
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
-          Backup
-        </CardTitle>
+    <Card>
+      <CardHeader className="border-b border-divider px-3.5 py-3">
+        <CardTitle className="text-sm font-semibold">Backup</CardTitle>
         <CardDescription>
           Accounts, goals, stats, activity log and refresh tokens. Artwork and the app catalog are
           not included — they re-download on their own.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-3 p-3.5">
         <div className="flex flex-wrap items-center gap-2">
           <a
             href="/api/backup"

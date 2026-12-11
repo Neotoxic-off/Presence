@@ -46,11 +46,13 @@ interface TokenPillProps {
   account: Account;
   /** Healthy tokens are noise on a dashboard; set to show them anyway. */
   showHealthy?: boolean;
+  className?: string;
 }
 
 export function TokenPill({
   account,
   showHealthy = false,
+  className,
 }: TokenPillProps): React.JSX.Element | null {
   const { tokenState, tokenExpiresAt } = account;
 
@@ -74,7 +76,12 @@ export function TokenPill({
     );
 
   return (
-    <Pill tone={tokenState === "ok" ? "muted" : tone} icon={icon} title={tokenHint(account)}>
+    <Pill
+      tone={tokenState === "ok" ? "muted" : tone}
+      icon={icon}
+      title={tokenHint(account)}
+      className={className}
+    >
       {tokenState === "ok"
         ? `Token ok${tokenExpiresAt ? ` · ${Math.round(daysLeft(tokenExpiresAt) ?? 0)} d` : ""}`
         : label(tokenState, tokenExpiresAt)}

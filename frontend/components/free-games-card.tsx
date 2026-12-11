@@ -12,25 +12,22 @@ import {
   type FreeGame,
 } from "@/lib/api";
 import { GameCapsule } from "@/components/game-capsule";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 
 function GameRow({ game }: { game: FreeGame }): React.JSX.Element {
   return (
-    <li className="flex items-center gap-3">
-      <GameCapsule appId={game.appId} className="h-8 w-[84px]" />
+    <li className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0">
+      <GameCapsule appId={game.appId} className="h-[34px] w-[72px]" />
       <a
         href={`https://store.steampowered.com/app/${game.appId}`}
         target="_blank"
         rel="noreferrer"
-        className="min-w-0 flex-1 truncate text-sm hover:text-primary hover:underline"
+        className="min-w-0 flex-1 truncate hover:underline"
       >
         {game.name}
       </a>
-      <Badge
-        variant={game.permanentlyFree ? "muted" : "success"}
-        className="hidden shrink-0 xs:inline-flex"
+      <span
+        className="hidden shrink-0 text-[13px] whitespace-nowrap text-muted-foreground xs:inline"
         title={
           game.permanentlyFree
             ? "Can be claimed from here"
@@ -44,7 +41,7 @@ function GameRow({ game }: { game: FreeGame }): React.JSX.Element {
           : game.packageId
             ? "Free to keep"
             : "Free to keep · store only"}
-      </Badge>
+      </span>
     </li>
   );
 }
@@ -119,74 +116,80 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
   }
 
   return (
-    <Card className="rise-in">
-      <CardContent className="space-y-3 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            <Gift className="size-3.5" /> Free right now · {games.length}
-          </p>
-          <div className="flex flex-1 items-center justify-end gap-2">
-            {running.length > 0 && games.length > 0 && (
-              <>
-                <select
-                  value={target || (running[0]?.username ?? "")}
-                  onChange={(event) => {
-                    setTarget(event.target.value);
-                  }}
-                  aria-label="Account to claim on"
-                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring sm:flex-none"
-                >
-                  {running.map((account) => (
-                    <option key={account.username} value={account.username}>
-                      {account.personaName ?? account.username}
-                    </option>
-                  ))}
-                </select>
-                <Button size="sm" disabled={busy} onClick={() => void run(claim)}>
-                  Claim all
-                </Button>
-              </>
-            )}
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Sweep the store now"
-              title="Sweep the store now (takes about a minute)"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setGames((await refreshFreeGames()).games);
-                })
-              }
-            >
-              <RefreshCw />
+    <section aria-labelledby="free-games-heading" className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2
+          id="free-games-heading"
+          className="flex flex-1 items-center gap-2 text-base font-semibold whitespace-nowrap"
+        >
+          <Gift className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          Free right now
+          <span className="font-normal text-muted-foreground">{games.length}</span>
+        </h2>
+        {running.length > 0 && games.length > 0 && (
+          <>
+            <label className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+              Claim on
+              <select
+                value={target || (running[0]?.username ?? "")}
+                onChange={(event) => {
+                  setTarget(event.target.value);
+                }}
+                className="h-8 min-w-0 rounded-md border border-input bg-card px-2 text-[13px] text-foreground hover:border-meter"
+              >
+                {running.map((account) => (
+                  <option key={account.username} value={account.username}>
+                    {account.personaName ?? account.username}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button size="sm" disabled={busy} onClick={() => void run(claim)}>
+              Claim all
             </Button>
-          </div>
-        </div>
-
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={autoClaim}
-            onChange={(event) => void toggleAutoClaim(event.target.checked)}
-          />
-          Auto-add newly free games (free-to-play and free-to-keep) to every running account
-        </label>
-
-        {games.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            Nothing free at the moment. The store is swept a few times a day.
-          </p>
-        ) : (
-          <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
-            {games.map((game) => (
-              <GameRow key={game.appId} game={game} />
-            ))}
-          </ul>
+          </>
         )}
+        <Button
+          size="icon"
+          variant="outline"
+          aria-label="Sweep the store now"
+          title="Sweep the store now (takes about a minute)"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              setGames((await refreshFreeGames()).games);
+            })
+          }
+        >
+          <RefreshCw />
+        </Button>
+      </div>
 
-        {message && <p className="text-xs text-muted-foreground">{message}</p>}
-      </CardContent>
-    </Card>
+      {games.length === 0 ? (
+        <p className="rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-muted-foreground">
+          Nothing free at the moment. The store is swept a few times a day.
+        </p>
+      ) : (
+        <ul className="max-h-64 overflow-y-auto rounded-lg border border-border bg-card">
+          {games.map((game) => (
+            <GameRow key={game.appId} game={game} />
+          ))}
+        </ul>
+      )}
+
+      <label className="flex items-start gap-2 text-[13px] text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={autoClaim}
+          onChange={(event) => void toggleAutoClaim(event.target.checked)}
+          className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
+        />
+        Auto-add newly free games (free-to-play and free-to-keep) to every running account
+      </label>
+
+      <p role="status" className="text-[13px] text-muted-foreground empty:hidden">
+        {message}
+      </p>
+    </section>
   );
 }

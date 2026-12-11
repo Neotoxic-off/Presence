@@ -114,6 +114,8 @@ public sealed class AppEndpointsTests : IAsyncLifetime
     [Theory]
     [InlineData("", "570.jpg", "header.jpg")]
     [InlineData("?variant=PORTRAIT", "570_portrait.jpg", "library_600x900_2x.jpg")]
+    [InlineData("?variant=hero", "570_hero.jpg", "header.jpg")]
+    [InlineData("?variant=unknown", "570.jpg", "header.jpg")]
     public async Task Image_FallsBackToTheNextArtworkAndCachesIt(string variant, string file, string servedFrom)
     {
         _http.Respond = Routes.By(
@@ -131,6 +133,20 @@ public sealed class AppEndpointsTests : IAsyncLifetime
         Assert.Equal(Jpeg, await second.Content.ReadAsByteArrayAsync());
         Assert.Equal(requestsAfterFirst, _http.Requests.Count);
         Assert.True(File.Exists(Path.Combine(Host.DataDirectory, "images", file)));
+    }
+
+    [Fact]
+    public async Task Image_HeroWithoutLibraryHero_FallsBackToTheHeader()
+    {
+        _http.Respond = Routes.By(
+            ("library_hero.jpg", Routes.Status(HttpStatusCode.NotFound)),
+            ("header.jpg", Routes.Jpeg(Jpeg)));
+
+        HttpResponseMessage response = await Host.Client.GetAsync(new Uri("/api/apps/570/image?variant=hero", UriKind.RelativeOrAbsolute));
+
+        Assert.Equal(Jpeg, await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal(1, Routes.Count(_http, "library_hero.jpg"));
+        Assert.True(File.Exists(Path.Combine(Host.DataDirectory, "images", "570_hero.jpg")));
     }
 
     [Fact]
