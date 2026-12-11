@@ -5,7 +5,7 @@ set -u
 
 (cd /app/backend && ASPNETCORE_URLS=http://127.0.0.1:1011 exec dotnet Presence.dll) &
 backend=$!
-(cd /app/frontend && BACKEND_URL=http://127.0.0.1:1011 HOSTNAME=0.0.0.0 PORT=1010 exec node server.js) &
+(cd /app/frontend && BACKEND_URL=http://127.0.0.1:1011 HOSTNAME=0.0.0.0 PORT=1010 exec node --import ./socket-address.ts server.js) &
 frontend=$!
 
 stop_all() {

@@ -26,6 +26,7 @@ COPY --from=frontend-build /usr/local/bin/node /usr/local/bin/node
 COPY --from=backend-build /out ./backend
 COPY --from=frontend-build /app/.next/standalone ./frontend
 COPY --from=frontend-build /app/.next/static ./frontend/.next/static
+COPY --from=frontend-build /app/lib/socket-address.ts ./frontend/socket-address.ts
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 1010

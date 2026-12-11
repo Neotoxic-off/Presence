@@ -2,9 +2,8 @@
 
 Shows Steam accounts as "In-Game" without launching any game. Multiple accounts,
 one game per account, managed from a web UI. The app runs in one Docker
-container (Compose service `presence`), behind a self-hosted
-[Pangolin](https://github.com/fosrl/pangolin) (1.28.3) in the same compose:
-LAN only, nothing in the cloud.
+container (Compose service `presence`), published on the LAN and locked by an
+`ADMIN_KEY` login: nothing in the cloud.
 
 - **backend/** — .NET 10 minimal API + [SteamKit2](https://github.com/SteamRE/SteamKit).
   One Steam client worker per account, Serilog logging.
@@ -13,98 +12,18 @@ LAN only, nothing in the cloud.
 
 ## Setup (Dokploy, LAN only)
 
-The compose runs three services as one Dokploy deployment:
-
-| Service | Role | Networks | Host ports |
-|---|---|---|---|
-| `presence` | the app | `presence` | none |
-| `pangolin-server` | Pangolin dashboard, API, SSO | `pangolin` | none |
-| `pangolin-traefik` | TLS, Pangolin's SSO check (badger), routing | `pangolin`, `presence` | 8880 (redirect), 8443 (HTTPS) |
-
-Pangolin runs ["without tunneling"](https://docs.pangolin.net/self-host/advanced/without-tunneling):
-no gerbil, no newt. Its Traefik is the only way in, and two locks stand in
-front of the accounts: the Pangolin login, then Presence's own `ADMIN_KEY`
-login. Pangolin's files live in `pangolin/` (nothing secret); the server
-secret is an environment variable and the certificate a Dokploy File Mount.
-
-Do these steps in order.
-
-### 1. DNS or hosts entries
-
-Point both names at the Dokploy host's LAN IP (here `192.168.1.10`), either in
-the LAN's DNS server (router, Pi-hole, AdGuard) or in the hosts file of each
-device that opens the app (`/etc/hosts`, `C:\Windows\System32\drivers\etc\hosts`):
-
-```
-192.168.1.10  pangolin.home.arpa
-192.168.1.10  presence.home.arpa
-```
-
-Without these entries the browser shows `DNS_PROBE_FINISHED_NXDOMAIN`.
-
-### 2. Certificate (mkcert)
-
-On one trusted machine, install [mkcert](https://github.com/FiloSottile/mkcert)
-and create the local CA:
-
-```sh
-mkcert -install
-mkcert -CAROOT    # folder holding rootCA.pem and rootCA-key.pem
-```
-
-Install `rootCA.pem` (never `rootCA-key.pem`) as a trusted root on each device
-that opens the app. Keep `rootCA-key.pem` private: whoever holds it can
-impersonate any site for those devices. Then create one certificate that lists
-both names explicitly:
-
-```sh
-mkcert -cert-file cert.pem -key-file key.pem pangolin.home.arpa presence.home.arpa
-```
-
-No wildcard: `home.arpa` is on the
-[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat), and
-browsers reject `*.home.arpa`.
-
-### 3. Dokploy
-
 1. Create a **Docker Compose** app from this repository, compose path
    `./docker-compose.yml`.
 2. **Environment** tab: paste `.env.example`, then set `ADMIN_KEY`
-   (`openssl rand -base64 32`) and `PANGOLIN_SERVER_SECRET`
-   (`openssl rand -base64 48`). Keep `PANGOLIN_HTTP_PORT=8880` and
-   `PANGOLIN_HTTPS_PORT=8443` unless taken; a new HTTPS port also goes into
-   `app.dashboard_url` in `pangolin/config.yml`. The `presence` container
-   receives only its own variables, never the Pangolin secret.
-3. **Advanced > Volumes**: add two File Mounts, `certs/cert.pem` and
-   `certs/key.pem`, with the content of the mkcert files. Dokploy writes them to
-   `../files/certs/`, which Traefik mounts read-only.
-4. Add no domain in Dokploy: Dokploy's Traefik would route to Presence around
-   Pangolin. Keep **Isolated Deployments** off, so Dokploy adds no network that
-   joins the three services.
-5. Deploy. Traefik starts once `pangolin-server` is healthy.
+   (`openssl rand -base64 32`). Change `PRESENCE_PORT` (default `1010`) if
+   the port is taken.
+3. Deploy, then open **http://<dokploy-host-ip>:1010** and sign in with the
+   `ADMIN_KEY`.
 
-### 4. First Pangolin admin
-
-Read the `SETUP TOKEN` in the `pangolin-server` logs (Dokploy's **Logs** tab,
-or `docker logs <container> 2>&1 | grep -A1 "SETUP TOKEN"`), open
-`https://pangolin.home.arpa:8443/auth/initial-setup`, enter the token, and
-create the admin account and the first organization. Sign-up without an
-invite is off: invite other users from the dashboard.
-
-### 5. Local site and the Presence resource
-
-1. **Sites**: add a site of type **Local** if none exists (the only type
-   without gerbil).
-2. **Resources > Add**: type HTTP, domain `home.arpa`, subdomain `presence`,
-   site **Local**, target `http://presence:1010`.
-3. Keep **Authentication (SSO) on**, allowed to your own user or role only.
-   Never make it public: the app stores Steam credentials.
-
-### 6. Open Presence
-
-Open **https://presence.home.arpa:8443**, sign in to Pangolin, then to
-Presence with the `ADMIN_KEY`. Every URL carries `:8443`; plain
-`http://<name>:8880` redirects to it.
+The UI is plain HTTP: the key and the session cookie cross the LAN
+unencrypted. Keep the port off the internet (no port forward, no public
+domain in Dokploy); for HTTPS, put a reverse proxy in front and have it send
+`X-Forwarded-Proto: https`, so the session cookie gets `Secure`.
 
 Add an account (username + password + game) and press Start. On the first
 login approve the sign-in in the Steam mobile app, or edit the account with a
@@ -112,7 +31,7 @@ fresh Steam Guard code and start again. After the first login a refresh token
 is stored in the `presence-data` volume: restarts need neither passwords nor
 Steam Guard.
 
-### Without Pangolin (development only)
+### Development
 
 Run `dotnet run` in `backend/` with `ADMIN_KEY` set and `npm run dev` in
 `frontend/`, then open `http://localhost:1010`.
@@ -128,9 +47,8 @@ KeyValues, unlock bits, progress counters), the behavior schedules (stability,
 midnight spillover), the goal sanitizer, the bulk-import parser, the stats
 store (deferred writes, monthly compaction) and the token expiry reader.
 
-## Presence login (second lock)
+## Login
 
-Pangolin checks every request first; this login stays behind it.
 `ADMIN_KEY` is required: at least 16 characters, e.g. the output of
 `openssl rand -base64 32`. Without it, with a shorter one or with the
 `.env.example` placeholder, the backend logs why and refuses to start, so the
@@ -148,10 +66,9 @@ container exits.
   from the API sends the browser back to `/login`.
 - **Failed logins**: 5 per minute per client address, and 50 per minute
   overall; past either, the login answers `429` until the minute is over.
-  Existing sessions keep working. The client address is the last
-  `X-Forwarded-For` entry, the one Pangolin's Traefik appends; with no
-  `forwardedHeaders.trustedIPs` set, Traefik drops any `X-Forwarded-*` the
-  client sent. `presence` publishes no port, so no client gets around it.
+  Existing sessions keep working. The client address is the connection's peer
+  address: `frontend/lib/socket-address.ts`, loaded before Next, overwrites any
+  `X-Forwarded-For` the client sent.
 - **CSRF**: a POST / PUT / PATCH / DELETE through the frontend (`/api/*`,
   `/auth/login`, `/auth/logout`) needs an `Origin` (or `Referer` when `Origin`
   is missing) whose `host:port` equals the request's `Host`; otherwise `403`.
@@ -165,8 +82,7 @@ container exits.
 ## How it works
 
 ```
-browser ──https :8443──> pangolin-traefik (TLS, Pangolin SSO) ──http://presence:1010──>
-        Next.js (login, /api proxy route) ──127.0.0.1:1011──> .NET backend ──> Steam network (one client per account)
+browser ──http :1010──> Next.js (login, /api proxy route) ──127.0.0.1:1011──> .NET backend ──> Steam network (one client per account)
         └──────────────────── container presence ──────────────────────┘
 ```
 
@@ -198,16 +114,13 @@ its stats.
 ## Environment variables
 
 Accounts are managed entirely from the web UI; a `.env` at the repo root
-(Dokploy's Environment tab, see `.env.example`) only configures the app and
-Pangolin. `docker-compose.yml` passes `presence` its variables by name, so a
+(Dokploy's Environment tab, see `.env.example`) only configures the app. `docker-compose.yml` passes `presence` its variables by name, so a
 new one must be added to its `environment:` list.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADMIN_KEY` | none, **required** | Login key, at least 16 characters (`openssl rand -base64 32`) |
-| `PANGOLIN_SERVER_SECRET` | none, **required** | Signs Pangolin sessions (`openssl rand -base64 48`); never reaches `presence` |
-| `PANGOLIN_HTTP_PORT` | `8880` | Host port of Traefik's HTTP-to-HTTPS redirect |
-| `PANGOLIN_HTTPS_PORT` | `8443` | Host port of Traefik's HTTPS; keep `app.dashboard_url` in `pangolin/config.yml` in sync |
+| `PRESENCE_PORT` | `1010` | Host port of the web UI |
 | `DISCORD_WEBHOOK_URL` | unset | Notification webhook (an account can override it) |
 | `PRESENCE_SECRETS_KEY` | key generated once in `/data/secrets.key` | Encrypts stored secrets at rest |
 | `AUTO_CLAIM_FREE_GAMES` | `false` | Initial value of the *Auto-add* checkbox |

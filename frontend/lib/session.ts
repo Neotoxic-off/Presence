@@ -6,9 +6,9 @@ const MAX_ADDRESS_LENGTH = 64;
 
 /**
  * The client address the backend rate-limits failed logins on: the last
- * X-Forwarded-For entry, the one Pangolin's Traefik appends. Traefik is the only
- * way in (the container publishes no port) and drops any X-Forwarded-For the
- * client sent, so the client cannot pick this value.
+ * X-Forwarded-For entry. In the container, socket-address.ts overwrites the
+ * header with the connection's peer address before Next sees the request, so
+ * the client cannot pick this value.
  */
 export function clientAddressOf(headers: Headers): string {
   const last = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() ?? "";
