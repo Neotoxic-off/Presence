@@ -16,7 +16,6 @@ import {
 } from "@/lib/api";
 import { subscribeToAccounts } from "@/lib/accounts-stream";
 import { goalPercent } from "@/lib/account-summary";
-import { isDemoAccount } from "@/lib/demo";
 import { formatHours } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AccountForm } from "@/components/account-form";
@@ -222,7 +221,6 @@ export default function AccountDashboard(): React.JSX.Element {
 
   useEffect(
     () =>
-      // The pushed list already carries the client-side demo account when it is on.
       subscribeToAccounts({
         onAccounts: (accounts: Account[]): void => {
           setAccount(
@@ -370,11 +368,6 @@ export default function AccountDashboard(): React.JSX.Element {
               <PersonaPill state={account.personaState} />
               <TokenPill account={account} />
               <HealthPills health={account.health} />
-              {isDemoAccount(account.username) && (
-                <Pill tone="warning" title="Local demo data — not a real Steam account">
-                  Demo
-                </Pill>
-              )}
               {account.profile !== "Custom" ? (
                 <Pill tone="muted" icon={<Moon />}>
                   {account.profile} schedule

@@ -302,10 +302,6 @@ new one must be added to its `environment:` list.
   the first reading after a start is only the baseline. The daily recap lists
   the wallet (with its change since the previous recap), bans, limited status
   and token expiry.
-- **Demo account**: open the UI with `?demo=1` to add an offline fake account
-  (`?demo=0` removes it, the choice is remembered). It is built in the browser,
-  never reaches the backend, and its buttons do nothing — it exists to see every
-  view filled without a Steam account. Rows carry a "Demo" pill.
 - Notifications go to `DISCORD_WEBHOOK_URL`, unless an account carries its own
   webhook (edit form) — useful to split channels across many accounts.
 - Manage → Bulk import creates accounts from `username,password,shared_secret`

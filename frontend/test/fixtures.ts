@@ -1,33 +1,7 @@
 import type { Account, Achievement, AchievementList } from "@/lib/api";
 
-/**
- * Offline demo account. Switched on with `?demo=1` (and off with `?demo=0`),
- * remembered in localStorage. It never touches the backend: the fake account
- * is appended to the live list client-side and its actions are no-ops, so
- * every view can be seen filled without a real Steam account.
- */
-export const DEMO_USERNAME = "demo_farmer";
-
-const STORAGE_KEY = "presence_demo";
-
-export function isDemoAccount(username: string): boolean {
-  return username === DEMO_USERNAME;
-}
-
-/** Reads the flag, applying `?demo=…` first so a link can turn it on or off. */
-export function demoEnabled(): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
-
-  const requested = new URLSearchParams(window.location.search).get("demo");
-
-  if (requested === "1" || requested === "0") {
-    window.localStorage.setItem(STORAGE_KEY, requested);
-  }
-
-  return window.localStorage.getItem(STORAGE_KEY) === "1";
-}
+/** Sample account and achievement data shared by the tests. */
+const SAMPLE_USERNAME = "demo_farmer";
 
 const MAIN_GAME = { appId: 730, name: "Counter-Strike 2", minutes: 14_820 };
 
@@ -109,7 +83,7 @@ const ACHIEVEMENTS: Achievement[] = [
 
 export function demoAccount(): Account {
   return {
-    username: DEMO_USERNAME,
+    username: SAMPLE_USERNAME,
     personaName: "Demo account",
     personaState: "Online",
     appId: 730,

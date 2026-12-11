@@ -1,4 +1,3 @@
-import { demoAchievements, isDemoAccount } from "@/lib/demo";
 import {
   arrayOf,
   type Guard,
@@ -476,10 +475,6 @@ export async function createAccount(input: AccountInput): Promise<void> {
 }
 
 export async function updateAccount(username: string, input: AccountInput): Promise<void> {
-  if (isDemoAccount(username)) {
-    return; // demo account: nothing to call
-  }
-
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}`, {
       method: "PUT",
@@ -490,10 +485,6 @@ export async function updateAccount(username: string, input: AccountInput): Prom
 }
 
 export async function deleteAccount(username: string): Promise<void> {
-  if (isDemoAccount(username)) {
-    return; // demo account: nothing to call
-  }
-
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}`, {
       method: "DELETE",
@@ -502,10 +493,6 @@ export async function deleteAccount(username: string): Promise<void> {
 }
 
 export async function startAccount(username: string): Promise<void> {
-  if (isDemoAccount(username)) {
-    return; // demo account: nothing to call
-  }
-
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/start`, {
       method: "POST",
@@ -514,10 +501,6 @@ export async function startAccount(username: string): Promise<void> {
 }
 
 export async function stopAccount(username: string): Promise<void> {
-  if (isDemoAccount(username)) {
-    return; // demo account: nothing to call
-  }
-
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/stop`, {
       method: "POST",
@@ -526,10 +509,6 @@ export async function stopAccount(username: string): Promise<void> {
 }
 
 export async function pauseAccount(username: string): Promise<void> {
-  if (isDemoAccount(username)) {
-    return; // demo account: nothing to call
-  }
-
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/pause`, {
       method: "POST",
@@ -538,10 +517,6 @@ export async function pauseAccount(username: string): Promise<void> {
 }
 
 export async function listAchievements(username: string): Promise<AchievementList> {
-  if (isDemoAccount(username)) {
-    return demoAchievements();
-  }
-
   const response = await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/achievements`, {
       cache: "no-store",
@@ -552,10 +527,6 @@ export async function listAchievements(username: string): Promise<AchievementLis
 
 /** Pass null to unpin. */
 export async function pinAchievement(username: string, apiName: string | null): Promise<void> {
-  if (isDemoAccount(username)) {
-    return; // demo account: nothing to call
-  }
-
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/pin`, {
       method: "POST",
@@ -566,10 +537,6 @@ export async function pinAchievement(username: string, apiName: string | null): 
 }
 
 export async function resumeAccount(username: string): Promise<void> {
-  if (isDemoAccount(username)) {
-    return; // demo account: nothing to call
-  }
-
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/resume`, {
       method: "POST",
@@ -586,10 +553,6 @@ export async function claimFreeLicenses(
   username: string,
   appIds?: number[],
 ): Promise<FreeLicenseResult> {
-  if (isDemoAccount(username)) {
-    return { ok: true, granted: [], message: "Demo account — nothing was sent to Steam." };
-  }
-
   const response = await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/licenses`, {
       method: "POST",
@@ -633,10 +596,6 @@ export async function setFreeGamesAutoClaim(enabled: boolean): Promise<FreeGames
 
 /** Claims every currently-free game on one running account. */
 export async function claimFreeGames(username: string): Promise<FreeLicenseResult> {
-  if (isDemoAccount(username)) {
-    return { ok: true, granted: [], message: "Demo account — nothing was sent to Steam." };
-  }
-
   const response = await ensureOk(
     await fetch("/api/free-games/claim", {
       method: "POST",

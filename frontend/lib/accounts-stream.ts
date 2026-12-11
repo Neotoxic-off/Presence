@@ -1,5 +1,4 @@
 import { type Account, isAccountList } from "@/lib/api";
-import { demoAccount, demoEnabled } from "@/lib/demo";
 
 export const ACCOUNTS_STREAM_URL = "/api/accounts/stream";
 export const RETRY_DELAY_MS = 5000;
@@ -36,14 +35,13 @@ export function openEventSource(
   return source;
 }
 
-/** The pushed list, plus the client-side demo account when it is on; null on a malformed push. */
-export function accountsFromMessage(data: string, withDemo: boolean): Account[] | null {
+/** The pushed account list; null on a malformed push. */
+export function accountsFromMessage(data: string): Account[] | null {
   const pushed: unknown = JSON.parse(data);
   if (!isAccountList(pushed)) {
     return null;
   }
-  // The demo account is client-side only; the backend knows nothing of it.
-  return withDemo ? [...pushed, demoAccount()] : pushed;
+  return pushed;
 }
 
 /** Follows the live account list and reconnects after a drop; returns the unsubscribe. */
@@ -56,7 +54,7 @@ export function subscribeToAccounts(
   let closed = false;
 
   function onMessage(data: string): void {
-    const accounts = accountsFromMessage(data, demoEnabled());
+    const accounts = accountsFromMessage(data);
     if (accounts === null) {
       handlers.onError(UNEXPECTED_PAYLOAD_MESSAGE);
       return;

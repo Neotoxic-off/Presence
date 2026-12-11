@@ -23,7 +23,6 @@ import {
 } from "@/lib/api";
 import { dropsLeft, goalPercent, todayMinutes } from "@/lib/account-summary";
 import { cn } from "@/lib/utils";
-import { isDemoAccount } from "@/lib/demo";
 import { formatHours } from "@/lib/format";
 import { GameCapsule } from "@/components/game-capsule";
 import { HealthPills } from "@/components/health-pills";
@@ -121,9 +120,6 @@ function AccountCell({ account }: { account: Account }): React.JSX.Element {
         </Link>
         <div className="flex items-center gap-x-2 text-xs leading-tight text-muted-foreground">
           <span className="truncate font-mono">{account.username}</span>
-          {isDemoAccount(account.username) && (
-            <span title="Local demo data — not a real Steam account">Demo</span>
-          )}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5">
           <PersonaPill state={account.personaState} className={COMPACT_PILL} />

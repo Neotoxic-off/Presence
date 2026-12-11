@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import * as api from "./api.ts";
-import { DEMO_USERNAME, demoAccount, demoAchievements } from "./demo.ts";
+import { demoAccount, demoAchievements } from "../test/fixtures.ts";
 
 interface SentRequest {
   method: string;
@@ -74,12 +74,6 @@ const LICENSES: api.FreeLicenseResult = {
   granted: [10],
   message: "Granted",
   storeOnly: null,
-};
-
-const DEMO_LICENSES: api.FreeLicenseResult = {
-  ok: true,
-  granted: [],
-  message: "Demo account — nothing was sent to Steam.",
 };
 
 interface EndpointCase {
@@ -387,59 +381,6 @@ describe("endpoints", () => {
       { result: { restored: 3 }, request: [["POST", "/api/restore", "application/zip", zip]] },
     );
   });
-});
-
-describe("the demo account", () => {
-  const cases: [string, () => Promise<unknown>, unknown][] = [
-    [
-      "updateAccount is a no-op",
-      (): Promise<unknown> => api.updateAccount(DEMO_USERNAME, { autoStart: true }),
-      undefined,
-    ],
-    [
-      "deleteAccount is a no-op",
-      (): Promise<unknown> => api.deleteAccount(DEMO_USERNAME),
-      undefined,
-    ],
-    ["startAccount is a no-op", (): Promise<unknown> => api.startAccount(DEMO_USERNAME), undefined],
-    ["stopAccount is a no-op", (): Promise<unknown> => api.stopAccount(DEMO_USERNAME), undefined],
-    ["pauseAccount is a no-op", (): Promise<unknown> => api.pauseAccount(DEMO_USERNAME), undefined],
-    [
-      "resumeAccount is a no-op",
-      (): Promise<unknown> => api.resumeAccount(DEMO_USERNAME),
-      undefined,
-    ],
-    [
-      "pinAchievement is a no-op",
-      (): Promise<unknown> => api.pinAchievement(DEMO_USERNAME, "DEMO_PLANT"),
-      undefined,
-    ],
-    [
-      "listAchievements serves the demo list",
-      (): Promise<unknown> => api.listAchievements(DEMO_USERNAME),
-      demoAchievements(),
-    ],
-    [
-      "claimFreeLicenses grants nothing",
-      (): Promise<unknown> => api.claimFreeLicenses(DEMO_USERNAME, [10]),
-      DEMO_LICENSES,
-    ],
-    [
-      "claimFreeGames grants nothing",
-      (): Promise<unknown> => api.claimFreeGames(DEMO_USERNAME),
-      DEMO_LICENSES,
-    ],
-  ];
-
-  for (const [name, call, expected] of cases) {
-    it(`${name} without calling the backend`, async () => {
-      backendReplies();
-
-      const result = await call();
-
-      assert.deepEqual({ result, sent }, { result: expected, sent: [] });
-    });
-  }
 });
 
 describe("failed responses", () => {

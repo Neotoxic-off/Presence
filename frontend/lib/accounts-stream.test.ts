@@ -14,28 +14,22 @@ import {
   UNEXPECTED_PAYLOAD_MESSAGE,
 } from "./accounts-stream.ts";
 import type { Account } from "./api.ts";
-import { DEMO_USERNAME, demoAccount } from "./demo.ts";
+import { demoAccount } from "../test/fixtures.ts";
 
 const ACCOUNT: Account = { ...demoAccount(), username: "alice" };
 const PUSH = JSON.stringify([ACCOUNT]);
 
 describe("accountsFromMessage", () => {
   it("returns the pushed accounts", () => {
-    assert.deepEqual(accountsFromMessage(PUSH, false), [ACCOUNT]);
-  });
-
-  it("appends the demo account last when the demo is on", () => {
-    const usernames = accountsFromMessage(PUSH, true)?.map((account) => account.username);
-
-    assert.deepEqual(usernames, ["alice", DEMO_USERNAME]);
+    assert.deepEqual(accountsFromMessage(PUSH), [ACCOUNT]);
   });
 
   it("returns null for a push that is not an account list", () => {
-    assert.equal(accountsFromMessage('[{"username":1}]', false), null);
+    assert.equal(accountsFromMessage('[{"username":1}]'), null);
   });
 
   it("throws on a push that is not JSON", () => {
-    assert.throws(() => accountsFromMessage("{", false), SyntaxError);
+    assert.throws(() => accountsFromMessage("{"), SyntaxError);
   });
 });
 
