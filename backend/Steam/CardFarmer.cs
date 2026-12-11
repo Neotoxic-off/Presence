@@ -1,9 +1,10 @@
+using System.Security.Cryptography;
 using Serilog;
 
 namespace Presence.Steam;
 
 /// <summary>What card farming needs from the Steam session it runs in.</summary>
-public interface ICardFarmSession
+internal interface ICardFarmSession
 {
     /// <summary>The account still wants card farming and the worker still runs; read again under the gate before a swap.</summary>
     bool KeepFarming { get; }
@@ -32,7 +33,10 @@ public interface ICardFarmSession
 /// the games that still drop cards the way ArchiSteamFarm farms them (see
 /// <see cref="BadgePage.SelectFarmApps"/>), until no drop is left. One loop at a time.
 /// </summary>
-public sealed class CardFarmer
+/// <summary>What following the farming toggle did.</summary>
+internal readonly record struct FarmToggle(bool OwnsAnnouncedSet, bool TurnedOff);
+
+internal sealed class CardFarmer
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(5);
@@ -41,7 +45,7 @@ public sealed class CardFarmer
     private const int JitterMinutes = 10;
 
     private readonly ICardFarmSession _session;
-    private readonly object _appsGate;
+    private readonly Lock _appsGate;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly ILogger _logger;
     private int _loopRunning;
@@ -50,7 +54,7 @@ public sealed class CardFarmer
     /// <param name="appsGate">The worker's lock over its announced apps, shared so a toggle edit and a swap never interleave.</param>
     public CardFarmer(
         ICardFarmSession session,
-        object appsGate,
+        Lock appsGate,
         Func<TimeSpan, CancellationToken, Task> delay,
         ILogger logger)
     {
@@ -83,11 +87,11 @@ public sealed class CardFarmer
 
         try
         {
-            await _delay(FirstCheckDelay, runToken);
+            await _delay(FirstCheckDelay, runToken).ConfigureAwait(false);
 
             while (_session.KeepFarming && !runToken.IsCancellationRequested)
             {
-                bool? farming = await CheckAsync(runToken);
+                bool? farming = await CheckAsync(runToken).ConfigureAwait(false);
 
                 if (farming == false)
                 {
@@ -95,9 +99,9 @@ public sealed class CardFarmer
                 }
 
                 TimeSpan wait = farming == true
-                    ? CheckInterval + TimeSpan.FromMinutes(Random.Shared.NextDouble() * JitterMinutes)
+                    ? CheckInterval + TimeSpan.FromSeconds(RandomNumberGenerator.GetInt32(JitterMinutes * 60))
                     : RetryDelay;
-                await _delay(wait, runToken);
+                await _delay(wait, runToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (runToken.IsCancellationRequested)
@@ -117,6 +121,23 @@ public sealed class CardFarmer
         _farmApps = null;
         CardDrops = null;
         return wasFarming;
+    }
+
+    /// <summary>
+    /// Follows the toggle on an account edit: off hands the announced set back,
+    /// on starts the loop unless one runs. The result says whether farming owns
+    /// the announced set, so the edit leaves the games alone, and whether this
+    /// call ended a farming run.
+    /// </summary>
+    public FarmToggle Follow(bool enabled, CancellationToken runToken)
+    {
+        if (!enabled)
+        {
+            return new FarmToggle(OwnsAnnouncedSet: false, TurnedOff: TurnOff());
+        }
+
+        RunAsync(runToken).LogFailure(_logger, "Card farming stopped on an error");
+        return new FarmToggle(OwnsAnnouncedSet: _farmApps is not null, TurnedOff: false);
     }
 
     /// <summary>A title set mid-run needs a games-played entry: drops the last farmed app when the list is full.</summary>
@@ -140,7 +161,7 @@ public sealed class CardFarmer
             return null;
         }
 
-        IReadOnlyList<CardDropGame>? drops = await ReadDropsAsync(runToken);
+        IReadOnlyList<CardDropGame>? drops = await ReadDropsAsync(runToken).ConfigureAwait(false);
 
         if (drops is null)
         {
@@ -172,10 +193,10 @@ public sealed class CardFarmer
             {
                 if (page > 1)
                 {
-                    await _delay(BadgePageDelay, runToken);
+                    await _delay(BadgePageDelay, runToken).ConfigureAwait(false);
                 }
 
-                if (await _session.ReadBadgePageAsync(page, runToken) is not { } html)
+                if (await _session.ReadBadgePageAsync(page, runToken).ConfigureAwait(false) is not { } html)
                 {
                     return null;
                 }

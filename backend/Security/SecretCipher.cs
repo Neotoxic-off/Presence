@@ -11,7 +11,7 @@ namespace Presence.Security;
 /// Without a key everything passes through in plaintext (with a warning).
 /// Stored format: "enc:v1:" + base64(nonce | ciphertext | tag).
 /// </summary>
-public sealed class SecretCipher
+internal sealed class SecretCipher
 {
     private const string Prefix = "enc:v1:";
     private const int NonceSize = 12;
@@ -76,20 +76,28 @@ public sealed class SecretCipher
             return null;
         }
 
+        string encoded = stored[Prefix.Length..];
+        byte[] blob = new byte[encoded.Length];
+
+        if (!Convert.TryFromBase64String(encoded, blob, out int length) || length < NonceSize + TagSize)
+        {
+            _logger.Error("A stored secret is not a valid encrypted value — cannot decrypt");
+            return null;
+        }
+
+        byte[] nonce = blob[..NonceSize];
+        byte[] cipherBytes = blob[NonceSize..(length - TagSize)];
+        byte[] tag = blob[(length - TagSize)..length];
+        byte[] plainBytes = new byte[cipherBytes.Length];
+
         try
         {
-            byte[] blob = Convert.FromBase64String(stored[Prefix.Length..]);
-            byte[] nonce = blob[..NonceSize];
-            byte[] cipherBytes = blob[NonceSize..^TagSize];
-            byte[] tag = blob[^TagSize..];
-            byte[] plainBytes = new byte[cipherBytes.Length];
-
             using AesGcm aes = new(_key, TagSize);
             aes.Decrypt(nonce, cipherBytes, tag, plainBytes);
 
             return Encoding.UTF8.GetString(plainBytes);
         }
-        catch (Exception exception)
+        catch (CryptographicException exception)
         {
             _logger.Error(exception, "Could not decrypt a stored secret — was PRESENCE_SECRETS_KEY changed?");
             return null;

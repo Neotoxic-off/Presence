@@ -1,3 +1,4 @@
+using System.Globalization;
 using Presence.Steam;
 using SteamKit2;
 using SteamKit2.Internal;
@@ -101,7 +102,7 @@ public class AchievementSchemaTests
         KeyValue stats = new("stats");
         root.Children.Add(stats);
 
-        KeyValue bitfield = new(AchievementStatId.ToString());
+        KeyValue bitfield = new(AchievementStatId.ToString(CultureInfo.InvariantCulture));
         bitfield.Children.Add(new KeyValue("type", "4"));
         KeyValue bits = new("bits");
         bitfield.Children.Add(bits);
@@ -112,7 +113,7 @@ public class AchievementSchemaTests
         bits.Children.Add(Bit(
             "1", "ACH_WIN", "Winner", "Win a match", hidden: true, withProgress: false));
 
-        KeyValue counter = new(CounterStatId.ToString());
+        KeyValue counter = new(CounterStatId.ToString(CultureInfo.InvariantCulture));
         counter.Children.Add(new KeyValue("type", "1"));
         counter.Children.Add(new KeyValue("name", "plants_planted"));
         stats.Children.Add(counter);

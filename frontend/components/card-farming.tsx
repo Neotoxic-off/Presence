@@ -32,11 +32,11 @@ export function CardFarming({
 }: {
   account: Account;
   onError: (message: string) => void;
-}) {
+}): React.JSX.Element {
   const [enabled, setEnabled] = useState(account.farmCards);
   const [saving, setSaving] = useState(false);
 
-  async function toggle(next: boolean) {
+  async function toggle(next: boolean): Promise<void> {
     setEnabled(next);
     setSaving(true);
     try {

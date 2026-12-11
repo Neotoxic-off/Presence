@@ -21,16 +21,14 @@ interface GameGoalsProps {
  * same time, so each one gets its own target: a game that reaches it stops
  * being announced, and the account stops once they all have.
  */
-export function GameGoals({ account, onError }: GameGoalsProps) {
+export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Element | null {
   const announced = [account.appId, ...account.extraAppIds].filter((id) => id > 0);
 
   const [goals, setGoals] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       announced.map((appId) => [
         String(appId),
-        account.goalHoursByApp[String(appId)]
-          ? String(account.goalHoursByApp[String(appId)])
-          : "",
+        account.goalHoursByApp[String(appId)] ? String(account.goalHoursByApp[String(appId)]) : "",
       ]),
     ),
   );
@@ -49,13 +47,10 @@ export function GameGoals({ account, onError }: GameGoalsProps) {
     if (appId === account.appId && account.gameName) {
       return account.gameName;
     }
-    return (
-      account.emulatedByGame.find((game) => game.appId === appId)?.name ??
-      `App ${appId}`
-    );
+    return account.emulatedByGame.find((game) => game.appId === appId)?.name ?? `App ${appId}`;
   }
 
-  async function save() {
+  async function save(): Promise<void> {
     setSaving(true);
     try {
       await updateAccount(account.username, {
@@ -136,12 +131,12 @@ export function GameGoals({ account, onError }: GameGoalsProps) {
                     aria-label={`Goal in hours for ${nameOf(appId)}`}
                     placeholder="—"
                     value={goals[String(appId)] ?? ""}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setGoals((current) => ({
                         ...current,
                         [String(appId)]: event.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                     className="h-8 w-20"
                   />
                   <span className="text-xs text-muted-foreground">h</span>

@@ -104,11 +104,66 @@ public sealed class GamePresenceAnnouncerTests
         Assert.Equal([1], SentListSizes());
     }
 
+    [Fact]
+    public void Announce_WithRichPresence_UploadsTheKeysForThePrimaryApp()
+    {
+        GamePresenceAnnouncer announcer = NewAnnouncer(null);
+        announcer.SetRichPresence(new Dictionary<string, string> { ["status"] = "In a Match", ["steam_display"] = "#Lobby" });
+
+        announcer.Announce(_channel);
+
+        ClientMsgProtobuf<CMsgClientRichPresenceUpload> upload = Assert.Single(_channel.RichPresence);
+        KeyValue uploaded = new();
+        uploaded.TryReadAsBinary(new MemoryStream(upload.Body.rich_presence_kv));
+        Assert.Equal(730u, upload.ProtoHeader.routing_appid);
+        Assert.Equal(
+            [("status", "In a Match"), ("steam_display", "#Lobby")],
+            uploaded.Children.Select(child => (child.Name, child.Value)));
+    }
+
+    [Theory]
+    [MemberData(nameof(NoRichPresence))]
+    public void Announce_WithoutRichPresenceOrApps_UploadsNothing(IReadOnlyDictionary<string, string>? richPresence, uint[] apps)
+    {
+        GamePresenceAnnouncer announcer = NewAnnouncer(null);
+        announcer.SetRichPresence(richPresence);
+        announcer.SetApps(apps);
+
+        announcer.Announce(_channel);
+
+        Assert.Empty(_channel.RichPresence);
+    }
+
+    public static TheoryData<IReadOnlyDictionary<string, string>?, uint[]> NoRichPresence() => new()
+    {
+        { null, [730] },
+        { new Dictionary<string, string>(), [730] },
+        { new Dictionary<string, string> { ["status"] = "x" }, [] },
+    };
+
+    [Fact]
+    public void Announce_OnADisconnectedSteamClient_DoesNotThrow()
+    {
+        SteamClient client = new();
+        SteamFriends friends = Assert.IsType<SteamFriends>(client.GetHandler<SteamFriends>());
+        GamePresenceAnnouncer announcer = NewAnnouncer("Idling");
+
+        Exception? thrown = Record.Exception(() =>
+        {
+            announcer.Announce(client, friends);
+            announcer.ClearPresence(client, friends);
+        });
+
+        Assert.Null(thrown);
+    }
+
     private sealed class FakeChannel : IPresenceChannel
     {
         public List<EPersonaState> States { get; } = [];
 
         public List<CMsgClientGamesPlayed> GamesPlayed { get; } = [];
+
+        public List<ClientMsgProtobuf<CMsgClientRichPresenceUpload>> RichPresence { get; } = [];
 
         public bool IsConnected { get; set; } = true;
 
@@ -119,6 +174,11 @@ public sealed class GamePresenceAnnouncerTests
             if (message is ClientMsgProtobuf<CMsgClientGamesPlayed> gamesPlayed)
             {
                 GamesPlayed.Add(gamesPlayed.Body);
+            }
+
+            if (message is ClientMsgProtobuf<CMsgClientRichPresenceUpload> upload)
+            {
+                RichPresence.Add(upload);
             }
         }
     }

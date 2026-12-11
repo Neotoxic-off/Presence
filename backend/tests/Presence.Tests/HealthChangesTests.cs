@@ -96,24 +96,36 @@ public sealed class HealthChangesTests
         Assert.Null(HealthChanges.WalletSummary(Unknown, 1234));
     }
 
-    public static TheoryData<AccountHealth?, TokenHealth, string> RecapHealth => new()
-    {
-        { null, new TokenHealth(TokenHealth.Ok, null), "✅ OK" },
-        { new AccountHealth(VacBannedApps: [], IsLimited: false), new TokenHealth(TokenHealth.Ok, 1_800_000_000), "✅ OK" },
-        { new AccountHealth(VacBannedApps: [730, 440]), new TokenHealth(TokenHealth.Ok, null), "🚫 VAC ×2" },
-        { new AccountHealth(IsLimited: true), new TokenHealth(TokenHealth.Missing, null), "⚠️ Limited · 🔑 Token missing" },
-        {
+    // AccountHealth and TokenHealth are internal: a public theory cannot take them, so it takes the case index.
+    private static readonly (AccountHealth? Health, TokenHealth Token, string Expected)[] RecapHealthCases =
+    [
+        (null, new TokenHealth(TokenHealth.Ok, null), "✅ OK"),
+        (new AccountHealth(VacBannedApps: [], IsLimited: false), new TokenHealth(TokenHealth.Ok, 1_800_000_000), "✅ OK"),
+        (new AccountHealth(VacBannedApps: [730, 440]), new TokenHealth(TokenHealth.Ok, null), "🚫 VAC ×2"),
+        (new AccountHealth(IsLimited: true), new TokenHealth(TokenHealth.Missing, null), "⚠️ Limited · 🔑 Token missing"),
+        (
             new AccountHealth(VacBannedApps: [730], IsLimited: true),
             new TokenHealth(TokenHealth.Expiring, 1_800_000_000),
             "🚫 VAC ×1 · ⚠️ Limited · 🔑 Token expiring <t:1800000000:R>"
-        },
-    };
+        ),
+    ];
+
+    public static TheoryData<int> RecapHealth => new(Enumerable.Range(0, RecapHealthCases.Length));
 
     [Theory]
     [MemberData(nameof(RecapHealth))]
-    public void Recap_health_line_lists_what_needs_a_look_or_says_ok(
-        AccountHealth? health, TokenHealth token, string expected)
+    public void Recap_health_line_lists_what_needs_a_look_or_says_ok(int index)
     {
+        (AccountHealth? health, TokenHealth token, string expected) = RecapHealthCases[index];
+
         Assert.Equal(expected, HealthChanges.HealthLine(health, token));
+    }
+
+    [Fact]
+    public void Detect_WhenTheBanListBecomesUnknown_RaisesNoBan()
+    {
+        HealthAlerts alerts = HealthChanges.Detect(new AccountHealth(VacBannedApps: [730]), Unknown);
+
+        Assert.Empty(alerts.NewVacBans);
     }
 }

@@ -1,22 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   CUSTOM_GAME_TITLE_MAX_LENGTH,
   createAccount,
+  isBehaviorProfile,
   updateAccount,
   type Account,
   type BehaviorProfile,
 } from "@/lib/api";
+import { formatRichPresence, parseRichPresence } from "@/lib/rich-presence";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -32,18 +28,6 @@ const PROFILES: { value: BehaviorProfile; label: string; hint: string }[] = [
   { value: "Shared", label: "Shared account", hint: "several people, near 24/7 with short gaps" },
 ];
 
-function parseRichPresence(raw: string): Record<string, string> {
-  const pairs: Record<string, string> = {};
-  for (const line of raw.split("\n")) {
-    const index = line.indexOf("=");
-    if (index <= 0) continue;
-    const key = line.slice(0, index).trim();
-    const value = line.slice(index + 1).trim();
-    if (key && value) pairs[key] = value;
-  }
-  return pairs;
-}
-
 interface AccountFormProps {
   editing: Account | null;
   onSaved: () => void;
@@ -57,45 +41,28 @@ interface AccountFormProps {
  * picked afterwards from the catalog. Editing additionally exposes the
  * behavior profile and rich presence.
  */
-export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: AccountFormProps) {
-  const [username, setUsername] = useState("");
+export function AccountForm({
+  editing,
+  onSaved,
+  onCancelEdit,
+  onCreated,
+}: AccountFormProps): React.JSX.Element {
+  // Seeded from `editing` once: the parent remounts the form (key) when the target changes.
+  const [username, setUsername] = useState(editing?.username ?? "");
   const [password, setPassword] = useState("");
   const [guardCode, setGuardCode] = useState("");
   const [sharedSecret, setSharedSecret] = useState("");
-  const [humanizeHours, setHumanizeHours] = useState("0");
-  const [profile, setProfile] = useState<BehaviorProfile>("Custom");
-  const [richPresence, setRichPresence] = useState("");
+  const [humanizeHours, setHumanizeHours] = useState(String(editing?.humanizeHours ?? 0));
+  const [profile, setProfile] = useState<BehaviorProfile>(editing?.profile ?? "Custom");
+  const [richPresence, setRichPresence] = useState(
+    formatRichPresence(editing?.richPresence ?? null),
+  );
   const [webhook, setWebhook] = useState("");
-  const [customTitle, setCustomTitle] = useState("");
+  const [customTitle, setCustomTitle] = useState(editing?.customGameTitle ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (editing) {
-      setUsername(editing.username);
-      setHumanizeHours(String(editing.humanizeHours));
-      setProfile(editing.profile ?? "Custom");
-      setRichPresence(
-        Object.entries(editing.richPresence ?? {})
-          .map(([key, value]) => `${key}=${value}`)
-          .join("\n"),
-      );
-      setCustomTitle(editing.customGameTitle ?? "");
-    } else {
-      setUsername("");
-      setHumanizeHours("0");
-      setProfile("Custom");
-      setRichPresence("");
-      setCustomTitle("");
-    }
-    setPassword("");
-    setGuardCode("");
-    setSharedSecret("");
-    setWebhook("");
-    setError(null);
-  }, [editing]);
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setSaving(true);
     setError(null);
@@ -145,7 +112,12 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form
+          onSubmit={(event) => {
+            void handleSubmit(event);
+          }}
+          className="space-y-5"
+        >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-2">
               <Label htmlFor="username" className={LABEL_CLASS}>
@@ -154,7 +126,9 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
               <Input
                 id="username"
                 value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                }}
                 placeholder="steam login"
                 required
                 disabled={editing !== null}
@@ -168,7 +142,9 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                 id="password"
                 type="password"
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                }}
                 placeholder={editing?.hasPassword ? "unchanged" : "first login only"}
               />
             </div>
@@ -179,7 +155,9 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
               <Input
                 id="guardCode"
                 value={guardCode}
-                onChange={(event) => setGuardCode(event.target.value)}
+                onChange={(event) => {
+                  setGuardCode(event.target.value);
+                }}
                 placeholder="only if asked"
               />
             </div>
@@ -191,11 +169,11 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                 id="sharedSecret"
                 type="password"
                 value={sharedSecret}
-                onChange={(event) => setSharedSecret(event.target.value)}
+                onChange={(event) => {
+                  setSharedSecret(event.target.value);
+                }}
                 placeholder={
-                  editing?.hasSharedSecret
-                    ? "unchanged"
-                    : "optional — base64 from your maFile"
+                  editing?.hasSharedSecret ? "unchanged" : "optional — base64 from your maFile"
                 }
                 autoComplete="off"
               />
@@ -208,7 +186,9 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                 <textarea
                   id="richPresence"
                   value={richPresence}
-                  onChange={(event) => setRichPresence(event.target.value)}
+                  onChange={(event) => {
+                    setRichPresence(event.target.value);
+                  }}
                   placeholder={"steam_display=#Status_InLobby\nstatus=In Lobby"}
                   rows={2}
                   className="flex w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -227,7 +207,9 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                   id="webhook"
                   type="url"
                   value={webhook}
-                  onChange={(event) => setWebhook(event.target.value)}
+                  onChange={(event) => {
+                    setWebhook(event.target.value);
+                  }}
                   placeholder={
                     editing.hasDiscordWebhook
                       ? "unchanged — set for this account"
@@ -248,13 +230,16 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                 <Input
                   id="customTitle"
                   value={customTitle}
-                  onChange={(event) => setCustomTitle(event.target.value)}
+                  onChange={(event) => {
+                    setCustomTitle(event.target.value);
+                  }}
                   placeholder="optional — e.g. Idling for cards"
                   maxLength={CUSTOM_GAME_TITLE_MAX_LENGTH}
                   autoComplete="off"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Shown on the profile as the game being played; the real games still collect playtime. Empty = off.
+                  Shown on the profile as the game being played; the real games still collect
+                  playtime. Empty = off.
                 </p>
               </div>
             )}
@@ -267,7 +252,10 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                   Profile
                   <select
                     value={profile}
-                    onChange={(event) => setProfile(event.target.value as BehaviorProfile)}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      if (isBehaviorProfile(next)) setProfile(next);
+                    }}
                     className={`${SELECT_CLASS} h-8 w-44`}
                   >
                     {PROFILES.map((option) => (
@@ -286,7 +274,9 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                       max={20}
                       step={0.5}
                       value={humanizeHours}
-                      onChange={(event) => setHumanizeHours(event.target.value)}
+                      onChange={(event) => {
+                        setHumanizeHours(event.target.value);
+                      }}
                       className="h-8 w-20"
                     />
                     h / day

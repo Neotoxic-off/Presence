@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
+import { useEffect, useState } from "react";
 import { Lock, Pin, PinOff, Trophy } from "lucide-react";
 
 import {
@@ -14,7 +15,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-type Filter = "locked" | "unlocked" | "all";
+const FILTERS = ["locked", "unlocked", "all"] as const;
+
+type Filter = (typeof FILTERS)[number];
 
 const FILTER_LABELS: Record<Filter, string> = {
   locked: "To unlock",
@@ -27,9 +30,7 @@ function activeCounter(achievement: Achievement): AchievementCounter | null {
   if (achievement.unlocked || !achievement.counter) {
     return null;
   }
-  return achievement.counter.max > achievement.counter.min
-    ? achievement.counter
-    : null;
+  return achievement.counter.max > achievement.counter.min ? achievement.counter : null;
 }
 
 function counterPercent(counter: AchievementCounter): number {
@@ -39,7 +40,7 @@ function counterPercent(counter: AchievementCounter): number {
 
 /** Steam counters are floats; drop the decimals on whole numbers ("3 / 10"). */
 function counterLabel(counter: AchievementCounter): string {
-  const round = (value: number) =>
+  const round = (value: number): string =>
     Number.isInteger(value) ? String(value) : value.toFixed(1);
   return `${round(counter.current)} / ${round(counter.max)}`;
 }
@@ -51,7 +52,7 @@ function CounterBar({
 }: {
   counter: AchievementCounter;
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <div className={cn("flex items-center gap-2", className)}>
       <div className="h-1 flex-1 rounded-full bg-secondary/80">
@@ -89,9 +90,7 @@ function rarityClass(percent: number | null): string {
 }
 
 function iconUrl(appId: number, achievement: Achievement): string | null {
-  const icon = achievement.unlocked
-    ? achievement.icon
-    : (achievement.iconGray ?? achievement.icon);
+  const icon = achievement.unlocked ? achievement.icon : (achievement.iconGray ?? achievement.icon);
   return icon ? `/api/apps/${appId}/achievement/${icon}` : null;
 }
 
@@ -103,7 +102,7 @@ function AchievementIcon({
   appId: number;
   achievement: Achievement;
   size?: string;
-}) {
+}): React.JSX.Element {
   const [failed, setFailed] = useState(false);
   const url = iconUrl(appId, achievement);
 
@@ -116,22 +115,22 @@ function AchievementIcon({
           size,
         )}
       >
-        {achievement.unlocked ? (
-          <Trophy className="size-4" />
-        ) : (
-          <Lock className="size-4" />
-        )}
+        {achievement.unlocked ? <Trophy className="size-4" /> : <Lock className="size-4" />}
       </div>
     );
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    // Same-origin icon the backend already caches: served as is, behind the session.
+    <Image
+      unoptimized
       src={url}
       alt=""
-      loading="lazy"
-      onError={() => setFailed(true)}
+      width={64}
+      height={64}
+      onError={() => {
+        setFailed(true);
+      }}
       className={cn(
         "shrink-0 rounded-md border border-border/60 object-cover",
         !achievement.unlocked && "opacity-70",
@@ -161,7 +160,7 @@ export function Achievements({
   progress,
   pinnedApiName,
   onError,
-}: AchievementsProps) {
+}: AchievementsProps): React.JSX.Element | null {
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [ready, setReady] = useState(true);
   const [connected, setConnected] = useState(false);
@@ -171,26 +170,26 @@ export function Achievements({
   const unlockedCount = progress?.unlocked ?? 0;
   const total = progress?.total ?? 0;
 
-  const load = useCallback(async () => {
-    try {
-      const result = await listAchievements(username);
-      setAchievements(result.achievements);
-      setReady(result.ready);
-      setConnected(result.connected);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Request failed");
-    } finally {
-      setLoading(false);
-    }
-  }, [username, onError]);
-
   // Refetch whenever the counts move: the stream carries the totals, the list
   // itself is too big to push on every frame.
   useEffect(() => {
-    void load();
-  }, [load, unlockedCount, total, appId]);
+    void listAchievements(username)
+      .then(
+        (result) => {
+          setAchievements(result.achievements);
+          setReady(result.ready);
+          setConnected(result.connected);
+        },
+        (err: unknown) => {
+          onError(err instanceof Error ? err.message : "Request failed");
+        },
+      )
+      .finally(() => {
+        setLoading(false);
+      });
+  }, [username, onError, unlockedCount, total, appId]);
 
-  async function togglePin(apiName: string) {
+  async function togglePin(apiName: string): Promise<void> {
     const next = apiName === pinnedApiName ? null : apiName;
     try {
       await pinAchievement(username, next);
@@ -226,11 +225,7 @@ export function Achievements({
   const pinned = progress?.pinned ?? null;
   const pinnedCounter = pinned ? activeCounter(pinned) : null;
   const visible = achievements.filter((achievement) =>
-    filter === "all"
-      ? true
-      : filter === "locked"
-        ? !achievement.unlocked
-        : achievement.unlocked,
+    filter === "all" ? true : filter === "locked" ? !achievement.unlocked : achievement.unlocked,
   );
 
   return (
@@ -253,12 +248,14 @@ export function Achievements({
             </p>
           </div>
           <div className="flex items-center gap-1.5">
-            {(Object.keys(FILTER_LABELS) as Filter[]).map((option) => (
+            {FILTERS.map((option) => (
               <Button
                 key={option}
                 size="sm"
                 variant={filter === option ? "secondary" : "ghost"}
-                onClick={() => setFilter(option)}
+                onClick={() => {
+                  setFilter(option);
+                }}
               >
                 {FILTER_LABELS[option]}
               </Button>
@@ -275,24 +272,16 @@ export function Achievements({
 
         {pinned && (
           <div className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
-            <AchievementIcon
-              appId={appId}
-              achievement={pinned}
-              size="size-12"
-            />
+            <AchievementIcon appId={appId} achievement={pinned} size="size-12" />
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
                 Chasing
               </p>
               <p className="truncate text-sm font-semibold">{pinned.name}</p>
               {pinned.description && (
-                <p className="truncate text-xs text-muted-foreground">
-                  {pinned.description}
-                </p>
+                <p className="truncate text-xs text-muted-foreground">{pinned.description}</p>
               )}
-              {pinnedCounter && (
-                <CounterBar counter={pinnedCounter} className="mt-1.5" />
-              )}
+              {pinnedCounter && <CounterBar counter={pinnedCounter} className="mt-1.5" />}
             </div>
             <p
               className={cn(
@@ -301,9 +290,7 @@ export function Achievements({
               )}
               title="Share of players who unlocked it"
             >
-              {pinned.globalPercent === null
-                ? "—"
-                : `${pinned.globalPercent.toFixed(1)} %`}
+              {pinned.globalPercent === null ? "—" : `${pinned.globalPercent.toFixed(1)} %`}
             </p>
             <Button
               size="icon"
@@ -324,9 +311,7 @@ export function Achievements({
         <div className="max-h-[26rem] space-y-1 overflow-y-auto pr-1">
           {visible.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted-foreground">
-              {filter === "locked"
-                ? "Everything unlocked. 🏆"
-                : "Nothing to show here yet."}
+              {filter === "locked" ? "Everything unlocked. 🏆" : "Nothing to show here yet."}
             </p>
           ) : (
             visible.map((achievement) => {
@@ -356,9 +341,7 @@ export function Achievements({
                       >
                         {achievement.name}
                       </p>
-                      {isPinned && (
-                        <Pin className="size-3 shrink-0 text-primary" />
-                      )}
+                      {isPinned && <Pin className="size-3 shrink-0 text-primary" />}
                     </div>
                     <p className="truncate text-xs text-muted-foreground">
                       {achievement.hidden && !achievement.description

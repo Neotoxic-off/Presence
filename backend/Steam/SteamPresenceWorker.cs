@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography;
 using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Notifications;
@@ -12,8 +14,13 @@ namespace Presence.Steam;
 /// Owns one Steam client lifecycle for one account: connect, authenticate,
 /// announce presence, and reconnect until cancellation. One instance per run.
 /// </summary>
-public sealed class SteamPresenceWorker : ICardFarmSession
+internal sealed class SteamPresenceWorker : ICardFarmSession
 {
+    private const string LiveSession =
+        "SteamKit2 callback or timer of a live Steam CM session, which tests cannot open; "
+        + "its decisions live in SessionRules, PlaytimeGoals, TokenExpiryCheck, AchievementUnlocks, "
+        + "FreeLicenseOutcome, PresenceEmbeds and CardFarmer, which are tested.";
+
     /// <summary>
     /// Live account settings. Swapped in place by <see cref="ApplyAccountUpdate"/>
     /// so a game change reaches the running session without a reconnect.
@@ -48,10 +55,10 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// Guards <see cref="_activeApps"/>: the goal check runs on the callback
     /// thread while a live game swap comes in from the API thread.
     /// </summary>
-    private readonly object _appsGate = new();
+    private readonly Lock _appsGate = new();
 
-    /// <summary>Achievements already unlocked at the previous refresh; null until the first one.</summary>
-    private HashSet<string>? _unlockedBaseline;
+    /// <summary>Achievements already unlocked at the previous refresh.</summary>
+    private readonly AchievementUnlocks _unlocks = new();
 
     private bool _running = true;
     private bool _stopping;
@@ -95,12 +102,11 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// <summary>When the achievement list was last read from Steam.</summary>
     public DateTimeOffset? AchievementsUpdatedAt { get; private set; }
 
-    private string AvatarUrl => SteamAvatars.UrlFor(AvatarHash);
+    private PlayerCard Card => new(PersonaName ?? _account.Username, AvatarHash, SteamId64);
 
     private DateTimeOffset _lastProfileRefresh = DateTimeOffset.MinValue;
     private DateTimeOffset? _humanBreakStartedAt;
-    private DateTimeOffset _lastTokenExpiryCheck = DateTimeOffset.MinValue;
-    private bool _tokenExpiryWarned;
+    private readonly TokenExpiryCheck _tokenExpiry = new();
 
     public SteamPresenceWorker(
         AccountRecord account,
@@ -158,19 +164,11 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
         // Apps that already met their goal are never announced again, so a
         // restart doesn't quietly resume farming them.
-        _activeApps = announcer.AppIds.Where(appId => !IsGoalReached(appId)).ToList();
+        _activeApps = PlaytimeGoals.StillOpen(account, statsStore, announcer.AppIds);
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        cancellationToken.Register(() =>
-        {
-            _logger.Information("Stop requested, logging off");
-            _stopping = true;
-            _user.LogOff();
-            _client.Disconnect();
-        });
-
         _runToken = cancellationToken;
 
         if (_activeApps.Count == 0 && !_account.FarmCards)
@@ -181,6 +179,20 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             return;
         }
 
+        await RunSessionAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task RunSessionAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.Register(() =>
+        {
+            _logger.Information("Stop requested, logging off");
+            _stopping = true;
+            _user.LogOff();
+            _client.Disconnect();
+        });
+
         _announcer.SetApps(_activeApps);
         _logger.Information("Connecting to Steam, announcing apps {AppIds}", _activeApps);
         Status = WorkerStatus.Connecting;
@@ -189,34 +201,49 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
         if (_account.HumanizeHoursPerDay > 0 || _account.Profile != BehaviorProfile.Custom)
         {
-            _ = HumanizeLoopAsync(cancellationToken);
+            HumanizeLoopAsync(cancellationToken).LogFailure(_logger, "Humanized breaks stopped on an error");
         }
 
-        _ = FlushStatsLoopAsync(cancellationToken);
-        _ = PersonaVariationLoopAsync(cancellationToken);
-        _ = AchievementLoopAsync(cancellationToken);
+        FlushStatsLoopAsync(cancellationToken).LogFailure(_logger, "Stats flush stopped on an error");
+        PersonaVariationLoopAsync(cancellationToken).LogFailure(_logger, "Persona variation stopped on an error");
+        AchievementLoopAsync(cancellationToken).LogFailure(_logger, "Achievement refresh stopped on an error");
 
         if (_account.FarmCards)
         {
-            _ = _farmer.RunAsync(cancellationToken);
+            _farmer.RunAsync(cancellationToken).LogFailure(_logger, "Card farming stopped on an error");
         }
 
         while (_running)
         {
-            await _callbacks.RunWaitCallbackAsync(CancellationToken.None);
+            await _callbacks.RunWaitCallbackAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
         Status = LastError is null ? WorkerStatus.Stopped : WorkerStatus.Error;
         _logger.Information("Worker stopped");
     }
 
-    private async void OnConnected(SteamClient.ConnectedCallback callback)
+    // A callback cannot be awaited: an unexpected failure is logged and the session
+    // restarted through the normal reconnect path instead of crashing every account.
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnConnected(SteamClient.ConnectedCallback callback) =>
+        _ = LogOnAfterConnectAsync().ContinueWith(
+            failed =>
+            {
+                _logger.Error(failed.Exception, "Logon after connect failed — reconnecting");
+                _client.Disconnect();
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task LogOnAfterConnectAsync()
     {
         _logger.Information("Connected to Steam");
         Status = WorkerStatus.Authenticating;
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterConnects);
 
-        string? refreshToken = await _tokenProvider.GetTokenAsync(_client);
+        string? refreshToken = await _tokenProvider.GetTokenAsync(_client).ConfigureAwait(false);
 
         if (refreshToken is null)
         {
@@ -240,6 +267,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         });
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLoggedOn(SteamUser.LoggedOnCallback callback)
     {
         if (callback.Result != EResult.OK)
@@ -256,7 +284,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 callback.Result,
                 callback.ExtendedResult);
 
-            if (callback.Result is EResult.InvalidPassword or EResult.AccessDenied or EResult.Expired)
+            if (SessionRules.IsTokenRejected(callback.Result))
             {
                 _logger.Warning("Stored token rejected — deleting it; set a password and start again");
                 _tokenStore.Delete();
@@ -274,8 +302,8 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterAuths);
         _lastLogonAt = DateTimeOffset.UtcNow;
         SteamId64 = _client.SteamID?.ConvertToUInt64();
-        _ = FetchSteamPlaytimeAsync();
-        _ = RefreshAchievementsAsync();
+        FetchSteamPlaytimeAsync().LogFailure(_logger, "Steam playtime fetch failed");
+        RefreshAchievementsAsync().LogFailure(_logger, "Achievement refresh failed");
         RefreshProfile();
 
         // Honour a manual pause across reconnects: don't re-announce.
@@ -289,13 +317,14 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         // Defer announcing so Steam can tell us if the account is already
         // playing for real — then we yield instead of stealing the session.
         Status = WorkerStatus.Connecting;
-        _ = AnnounceWhenClearAsync();
+        AnnounceWhenClearAsync().LogFailure(_logger, "Announce after logon failed");
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task AnnounceWhenClearAsync()
     {
         DateTimeOffset logon = _lastLogonAt;
-        await Task.Delay(TimeSpan.FromSeconds(4));
+        await Task.Delay(TimeSpan.FromSeconds(4)).ConfigureAwait(false);
 
         if (_lastLogonAt != logon || _manualPaused || _stopping || _client.SteamID is null)
         {
@@ -312,7 +341,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             // so the recovery is announced whenever the presence comes back.
             if (_conflictNotified)
             {
-                _ = ConfirmRecoveryAsync();
+                ConfirmRecoveryAsync().LogFailure(_logger, "Recovery watch failed");
             }
 
             return;
@@ -336,17 +365,17 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// episode the regular notice is replaced by a recovery watcher, so the
     /// account is never silently back in-game.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void AnnounceInGame(string title, string description, bool rateLimited)
     {
         if (_conflictNotified)
         {
-            _ = ConfirmRecoveryAsync();
+            ConfirmRecoveryAsync().LogFailure(_logger, "Recovery watch failed");
             return;
         }
 
         // Rate-limited on reconnects: a flapping connection would flood the webhook.
-        if (rateLimited
-            && DateTimeOffset.UtcNow - _lastConnectNotification <= TimeSpan.FromMinutes(10))
+        if (rateLimited && !SessionRules.IsConnectNoticeDue(_lastConnectNotification, DateTimeOffset.UtcNow))
         {
             return;
         }
@@ -381,7 +410,14 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             _announcer.SetRichPresence(updated.RichPresence);
             _announcer.SetCustomTitle(updated.CustomGameTitle);
 
-            if (ApplyFarmToggle(updated))
+            FarmToggle toggle = _farmer.Follow(updated.FarmCards, _runToken);
+
+            if (toggle.TurnedOff)
+            {
+                _events.Add(_account.Username, "muted", "Card farming turned off");
+            }
+
+            if (toggle.OwnsAnnouncedSet)
             {
                 // Card farming owns the announced set; only a new title is re-sent.
                 if (titleChanged)
@@ -397,12 +433,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 return true;
             }
 
-            List<uint> apps = new List<uint> { updated.AppId }
-                .Concat(updated.ExtraAppIds)
-                .Where(appId => appId > 0)
-                .Distinct()
-                .Where(appId => !IsGoalReached(appId))
-                .ToList();
+            List<uint> apps = PlaytimeGoals.ConfiguredApps(updated, _statsStore);
 
             // Card farming picks its games at its next badges read.
             bool farmingPending = updated.FarmCards && !_farmer.IsDone;
@@ -432,7 +463,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             // may have just changed — drop them instead of showing the old game's.
             Achievements = [];
             AchievementsUpdatedAt = null;
-            _unlockedBaseline = null;
+            _unlocks.Reset();
             SteamPlaytimeMinutes = null;
 
             if (apps.Count == 0 && farmingPending)
@@ -476,8 +507,8 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 Status = WorkerStatus.InGame;
                 InGameSince = DateTimeOffset.UtcNow;
 
-                _ = RefreshAchievementsAsync();
-                _ = FetchSteamPlaytimeAsync();
+                RefreshAchievementsAsync().LogFailure(_logger, "Achievement refresh failed");
+                FetchSteamPlaytimeAsync().LogFailure(_logger, "Steam playtime fetch failed");
             }
 
             return true;
@@ -521,9 +552,6 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         }
     }
 
-    private static string FormatMinutes(long minutes) =>
-        minutes < 60 ? $"{minutes} min" : $"{minutes / 60.0:0.#} h";
-
     private long EmulatedMinutesTotal()
     {
         long seconds = _statsStore.GetSeconds(_account.Username, _account.AppId);
@@ -557,30 +585,12 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         uint color,
         string? imageUrl = null,
         IReadOnlyList<(string Name, string Value)>? fields = null,
-        string? titleUrl = null,
-        string? thumbnailUrl = null) =>
-        new(
-            title,
-            description,
-            color,
-            ImageUrl: imageUrl,
-            ThumbnailUrl: thumbnailUrl ?? AvatarUrl,
-            Fields: fields,
-            AuthorName: PersonaName ?? _account.Username,
-            AuthorAvatarUrl: AvatarUrl,
-            AuthorUrl: SteamId64 is { } steamId
-                ? $"https://steamcommunity.com/profiles/{steamId}"
-                : null,
-            Url: titleUrl);
+        string? titleUrl = null) =>
+        Card.Embed(title, description, color, imageUrl, fields, titleUrl);
 
-    private string StoreUrl => StoreUrlOf(_account.AppId);
+    private string StoreUrl => PresenceEmbeds.StoreUrlOf(_account.AppId);
 
-    private string GameHeaderUrl => HeaderUrlOf(_account.AppId);
-
-    private static string StoreUrlOf(uint appId) => $"https://store.steampowered.com/app/{appId}";
-
-    private static string HeaderUrlOf(uint appId) =>
-        $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg";
+    private string GameHeaderUrl => PresenceEmbeds.HeaderUrlOf(_account.AppId);
 
     /// <summary>Display name of one of the announced apps, app id as the fallback.</summary>
     private string NameOf(uint appId) =>
@@ -588,51 +598,27 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         ?? _gameNames.GetName(appId)
         ?? $"App {appId}";
 
-    private List<(string Name, string Value)> StatsFields()
-    {
-        string gameName = NameOf(_account.AppId);
-        long emulated = EmulatedMinutesTotal();
-        int others = Math.Max(0, _activeApps.Count - 1);
-
-        string gameValue = others > 0
-            ? $"[{gameName}]({StoreUrl}) *+{others} more*"
-            : $"[{gameName}]({StoreUrl})";
-
-        List<(string, string)> fields =
-        [
-            ("Game", gameValue),
-            ("Emulated", $"**{FormatMinutes(emulated)}**"),
-            ("On Steam", SteamPlaytimeMinutes is { } steam ? $"**{FormatMinutes(steam)}**" : "—"),
-        ];
-
-        double goal = _account.GoalFor(_account.AppId);
-
-        if (goal > 0)
-        {
-            double percent = Math.Min(100, emulated / (goal * 60) * 100);
-            fields.Add(("Goal", $"{ProgressBar(percent)} {percent:0} % of {goal:0.#} h"));
-        }
-
-        return fields;
-    }
-
-    private static string ProgressBar(double percent)
-    {
-        int filled = (int)Math.Round(Math.Clamp(percent, 0, 100) / 20);
-        return new string('▰', filled) + new string('▱', 5 - filled);
-    }
+    private List<(string Name, string Value)> StatsFields() =>
+        PresenceEmbeds.StatsFields(new PlaytimeSummary(
+            _account.AppId,
+            NameOf(_account.AppId),
+            EmulatedMinutesTotal(),
+            SteamPlaytimeMinutes,
+            Math.Max(0, _activeApps.Count - 1),
+            _account.GoalFor(_account.AppId)));
 
     /// <summary>
     /// Pauses/resumes the presence to mimic human habits: a nightly sleep
     /// window plus two short daytime breaks, deterministic per account+day.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task HumanizeLoopAsync(CancellationToken cancellationToken)
     {
         try
         {
             while (!cancellationToken.IsCancellationRequested && _running)
             {
-                await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
+                await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken).ConfigureAwait(false);
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 // Manual pause wins: keep it paused, never auto-resume under it.
@@ -653,14 +639,14 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                     _events.Add(_account.Username, "muted", "Paused (human break)");
 
                     List<(string, string)> fields = StatsFields();
-                    fields.Insert(1, ("Session", FormatMinutes(sessionMinutes)));
+                    fields.Insert(1, ("Session", PresenceEmbeds.FormatMinutes(sessionMinutes)));
 
                     if (!_manualPaused && BehaviorSchedule.ScheduledBreakEndUtc(_account, now) is { } breakEnd)
                     {
                         long breakMinutes = (long)(breakEnd - now).TotalMinutes;
                         fields.Insert(
                             2,
-                            ("Break", $"~{FormatMinutes(breakMinutes)} — back <t:{breakEnd.ToUnixTimeSeconds()}:t>"));
+                            ("Break", $"~{PresenceEmbeds.FormatMinutes(breakMinutes)} — back <t:{breakEnd.ToUnixTimeSeconds()}:t>"));
                     }
 
                     NotifyEvent(
@@ -681,7 +667,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
                     if (_humanBreakStartedAt is { } breakStart)
                     {
-                        fields.Insert(1, ("Was away", FormatMinutes((long)(now - breakStart).TotalMinutes)));
+                        fields.Insert(1, ("Was away", PresenceEmbeds.FormatMinutes((long)(now - breakStart).TotalMinutes)));
                         _humanBreakStartedAt = null;
                     }
 
@@ -704,25 +690,21 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// on an independent per-account timer, so presence looks like a real player
     /// idling rather than a bot that is always "Online".
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task PersonaVariationLoopAsync(CancellationToken cancellationToken)
     {
         try
         {
             while (!cancellationToken.IsCancellationRequested && _running)
             {
-                await Task.Delay(TimeSpan.FromMinutes(Random.Shared.Next(20, 75)), cancellationToken);
+                await Task.Delay(TimeSpan.FromMinutes(RandomNumberGenerator.GetInt32(20, 75)), cancellationToken).ConfigureAwait(false);
 
                 if (Status != WorkerStatus.InGame || _manualPaused || _client.SteamID is null)
                 {
                     continue;
                 }
 
-                int roll = Random.Shared.Next(100);
-                EPersonaState state = roll < 68
-                    ? EPersonaState.Online
-                    : roll < 90
-                        ? EPersonaState.Away
-                        : EPersonaState.Snooze;
+                EPersonaState state = SessionRules.PersonaForRoll(RandomNumberGenerator.GetInt32(100));
 
                 _friends.SetPersonaState(state);
                 _logger.Debug("Persona micro-variation: {State}", state);
@@ -738,13 +720,14 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// Commits the in-flight session to disk every 5 minutes, so a hard crash
     /// or power loss costs at most 5 minutes of stats instead of the whole session.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task FlushStatsLoopAsync(CancellationToken cancellationToken)
     {
         try
         {
             while (!cancellationToken.IsCancellationRequested && _running)
             {
-                await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken);
+                await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken).ConfigureAwait(false);
 
                 if (InGameSince is { } start)
                 {
@@ -774,55 +757,25 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         }
     }
 
-    /// <summary>
-    /// Once a day, parses the stored refresh token's JWT expiry and warns on
-    /// Discord (once) when it expires within 7 days.
-    /// </summary>
+    /// <summary>Warns on Discord (once) when the stored refresh token expires within 7 days.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void CheckTokenExpiry()
     {
-        if (DateTimeOffset.UtcNow - _lastTokenExpiryCheck < TimeSpan.FromHours(24))
+        if (_tokenExpiry.Check(DateTimeOffset.UtcNow, _tokenStore.Load) is not { } warning)
         {
             return;
         }
 
-        _lastTokenExpiryCheck = DateTimeOffset.UtcNow;
-
-        if (SteamTokens.GetExpiry(_tokenStore.Load()) is not { } expiry)
-        {
-            return;
-        }
-
-        TimeSpan remaining = expiry - DateTimeOffset.UtcNow;
-
-        if (remaining > TimeSpan.FromDays(7))
-        {
-            _tokenExpiryWarned = false; // token was renewed since the last warning
-            return;
-        }
-
-        if (_tokenExpiryWarned)
-        {
-            return;
-        }
-
-        _tokenExpiryWarned = true;
-
-        bool canReauth = !string.IsNullOrEmpty(_account.Password)
-            && !string.IsNullOrEmpty(_account.SharedSecret);
-        string action = canReauth
-            ? "Password + shared secret are stored — re-auth will happen automatically."
-            : "Set a password (and ideally a shared secret) so re-auth can happen without you.";
-
-        _logger.Warning("Refresh token expires {Expiry} ({Days:0.#} days)", expiry, remaining.TotalDays);
+        _logger.Warning("Refresh token expires {Expiry} ({Days:0.#} days)", warning.Expiry, warning.Remaining.TotalDays);
         _events.Add(
             _account.Username,
             "warning",
-            $"Refresh token expires in {Math.Max(0, remaining.TotalDays):0.#} day(s)");
+            $"Refresh token expires in {Math.Max(0, warning.Remaining.TotalDays):0.#} day(s)");
         NotifyEvent(
             "Token expires soon",
-            action,
+            TokenExpiryCheck.ActionFor(_account),
             DiscordNotifier.Orange,
-            fields: [("Expires", $"<t:{expiry.ToUnixTimeSeconds()}:R>")]);
+            fields: [("Expires", $"<t:{warning.Expiry.ToUnixTimeSeconds()}:R>")]);
     }
 
     private void CommitSession()
@@ -853,19 +806,12 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         }
     }
 
-    private bool IsGoalReached(uint appId)
-    {
-        double goal = _account.GoalFor(appId);
-
-        return goal > 0
-            && _statsStore.GetSeconds(_account.Username, appId) >= (long)(goal * 3600);
-    }
-
     /// <summary>
     /// Drops every app that reached its goal from the announced set — it stops
     /// collecting playtime there and then — and shuts the worker down once
     /// nothing is left to farm. True when the worker is stopping.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private bool CheckGoals()
     {
         if (_farmer.FarmApps is not null)
@@ -877,7 +823,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
         lock (_appsGate)
         {
-            reached = _activeApps.Where(IsGoalReached).ToList();
+            reached = _activeApps.Where(appId => PlaytimeGoals.IsReached(_account, _statsStore, appId)).ToList();
         }
 
         if (reached.Count == 0)
@@ -904,9 +850,9 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 "🎯 Goal reached",
                 $"{goal:0.#} h emulated on **{NameOf(appId)}**",
                 DiscordNotifier.Green,
-                HeaderUrlOf(appId),
+                PresenceEmbeds.HeaderUrlOf(appId),
                 StatsFields(),
-                titleUrl: StoreUrlOf(appId));
+                titleUrl: PresenceEmbeds.StoreUrlOf(appId));
         }
 
         if (_activeApps.Count == 0)
@@ -933,6 +879,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         return false;
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task FetchSteamPlaytimeAsync()
     {
         try
@@ -948,7 +895,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             };
             request.appids_filter.Add(_account.AppId);
 
-            var response = await playerService.GetOwnedGames(request);
+            SteamUnifiedMessages.ServiceMethodResponse<CPlayer_GetOwnedGames_Response> response = await playerService.GetOwnedGames(request);
 
             if (response.Result == EResult.OK)
             {
@@ -957,7 +904,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 SteamPlaytimeMinutes = game?.playtime_forever ?? 0;
             }
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is AsyncJobFailedException or TaskCanceledException)
         {
             _logger.Debug(exception, "Could not fetch Steam playtime");
         }
@@ -967,17 +914,18 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// Re-reads the achievements every 2 minutes while the session is live, so
     /// anything unlocked in the real game shows up on the profile on its own.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task AchievementLoopAsync(CancellationToken cancellationToken)
     {
         try
         {
             while (!cancellationToken.IsCancellationRequested && _running)
             {
-                await Task.Delay(TimeSpan.FromMinutes(2), cancellationToken);
+                await Task.Delay(TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
 
                 if (_client.SteamID is not null)
                 {
-                    await RefreshAchievementsAsync();
+                    await RefreshAchievementsAsync().ConfigureAwait(false);
                 }
             }
         }
@@ -992,6 +940,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// Web API key, works on private profiles), then merges in the global
     /// unlock rates and orders the list easiest first.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task RefreshAchievementsAsync()
     {
         if (_account.AppId == 0 || _client.SteamID is not { } steamId)
@@ -999,82 +948,56 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             return;
         }
 
-        try
+        CMsgClientGetUserStatsResponse? response = await _userStats.GetUserStatsAsync(
+            _account.AppId, steamId, TimeSpan.FromSeconds(20), CancellationToken.None).ConfigureAwait(false);
+
+        if (response is null)
         {
-            CMsgClientGetUserStatsResponse? response = await _userStats.GetUserStatsAsync(
-                _account.AppId, steamId, TimeSpan.FromSeconds(20), CancellationToken.None);
-
-            if (response is null)
-            {
-                _logger.Warning(
-                    "No user stats response for app {AppId} — achievements stay empty",
-                    _account.AppId);
-                return;
-            }
-
-            IReadOnlyList<AchievementInfo> parsed = AchievementSchema.Parse(response, _logger);
-
-            if (parsed.Count == 0)
-            {
-                // Game without achievements, or not owned by this account.
-                Achievements = [];
-                AchievementsUpdatedAt = DateTimeOffset.UtcNow;
-                return;
-            }
-
-            IReadOnlyDictionary<string, double> rates =
-                await _achievementRates.GetAsync(_account.AppId, CancellationToken.None);
-
-            Achievements = parsed
-                .Select(achievement => rates.TryGetValue(achievement.ApiName, out double percent)
-                    ? achievement with { GlobalPercent = percent }
-                    : achievement)
-                // Easiest first: the more owners hold it, the easier it is.
-                // Rate-less achievements sort last rather than pretending to be hard.
-                .OrderByDescending(achievement => achievement.GlobalPercent ?? -1)
-                .ThenBy(achievement => achievement.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            AchievementsUpdatedAt = DateTimeOffset.UtcNow;
-            NotifyNewUnlocks(Achievements);
-        }
-        catch (Exception exception)
-        {
-            _logger.Debug(exception, "Could not refresh achievements");
-        }
-    }
-
-    /// <summary>
-    /// Announces the achievements unlocked since the previous refresh, one
-    /// embed each. The first refresh only records the baseline — otherwise
-    /// every achievement already earned would be announced on each restart.
-    /// </summary>
-    private void NotifyNewUnlocks(IReadOnlyList<AchievementInfo> achievements)
-    {
-        HashSet<string> unlocked = achievements
-            .Where(achievement => achievement.Unlocked)
-            .Select(achievement => achievement.ApiName)
-            .ToHashSet(StringComparer.Ordinal);
-
-        if (_unlockedBaseline is null)
-        {
-            _unlockedBaseline = unlocked;
+            _logger.Warning(
+                "No user stats response for app {AppId} — achievements stay empty",
+                _account.AppId);
             return;
         }
 
-        List<AchievementInfo> fresh = achievements
-            .Where(achievement => achievement.Unlocked
-                && !_unlockedBaseline.Contains(achievement.ApiName))
+        IReadOnlyList<AchievementInfo> parsed = AchievementSchema.Parse(response, _logger);
+
+        if (parsed.Count == 0)
+        {
+            // Game without achievements, or not owned by this account.
+            Achievements = [];
+            AchievementsUpdatedAt = DateTimeOffset.UtcNow;
+            return;
+        }
+
+        IReadOnlyDictionary<string, double> rates =
+            await _achievementRates.GetAsync(_account.AppId, CancellationToken.None).ConfigureAwait(false);
+
+        Achievements = parsed
+            .Select(achievement => rates.TryGetValue(achievement.ApiName, out double percent)
+                ? achievement with { GlobalPercent = percent }
+                : achievement)
+            // Easiest first: the more owners hold it, the easier it is.
+            // Rate-less achievements sort last rather than pretending to be hard.
+            .OrderByDescending(achievement => achievement.GlobalPercent ?? -1)
+            .ThenBy(achievement => achievement.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        _unlockedBaseline = unlocked;
+        AchievementsUpdatedAt = DateTimeOffset.UtcNow;
+        NotifyNewUnlocks(Achievements);
+    }
 
-        if (fresh.Count == 0)
+    /// <summary>Announces the achievements unlocked since the previous refresh.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void NotifyNewUnlocks(IReadOnlyList<AchievementInfo> achievements)
+    {
+        UnlockReport report = _unlocks.Update(achievements);
+
+        if (report.Fresh.Count == 0)
         {
             return;
         }
 
-        foreach (AchievementInfo achievement in fresh)
+        foreach (AchievementInfo achievement in report.Fresh)
         {
             _logger.Information("Achievement unlocked: {Name}", achievement.Name);
             _events.Add(
@@ -1083,54 +1006,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 $"Achievement unlocked — {achievement.Name}");
         }
 
-        string progress = $"**{unlocked.Count} / {achievements.Count}** achievements";
-        List<DiscordNotifier.Embed> embeds;
-
-        // A burst this large is the game re-reporting its whole set (schema or
-        // ownership hiccup) rather than real play: one line instead of a flood.
-        if (fresh.Count > 5)
-        {
-            embeds =
-            [
-                BuildEmbed(
-                    $"🏆 {fresh.Count} achievements unlocked",
-                    string.Join(", ", fresh.Take(10).Select(achievement => achievement.Name)),
-                    DiscordNotifier.Pink,
-                    fields: [("Game", $"[{NameOf(_account.AppId)}]({StoreUrl})"), ("Progress", progress)],
-                    titleUrl: StoreUrl),
-            ];
-        }
-        else
-        {
-            embeds = fresh
-                .Select(achievement => BuildEmbed(
-                    $"🏆 {achievement.Name}",
-                    achievement.Description ?? string.Empty,
-                    DiscordNotifier.Pink,
-                    fields:
-                    [
-                        ("Game", $"[{NameOf(_account.AppId)}]({StoreUrl})"),
-                        ("Rarity", achievement.GlobalPercent is { } percent
-                            ? $"{percent:0.#} % of players"
-                            : "—"),
-                        ("Progress", progress),
-                    ],
-                    titleUrl: StoreUrl,
-                    thumbnailUrl: AchievementIconUrl(achievement)))
-                .ToList();
-        }
-
-        if (unlocked.Count == achievements.Count)
-        {
-            embeds.Add(BuildEmbed(
-                "💯 100 % achievements",
-                $"Every achievement of {NameOf(_account.AppId)} is unlocked",
-                DiscordNotifier.Green,
-                GameHeaderUrl,
-                titleUrl: StoreUrl));
-        }
-
-        _notifier.NotifyBatch(embeds);
+        _notifier.NotifyBatch(PresenceEmbeds.Unlocks(report, Card, _account.AppId, NameOf(_account.AppId)));
     }
 
     /// <summary>
@@ -1155,6 +1031,14 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             return new FreeLicenseResult(false, [], "Account is not logged on");
         }
 
+        return await ClaimFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task<FreeLicenseResult> ClaimFreeLicensesAsync(
+        IReadOnlyList<uint> appIds,
+        IReadOnlyDictionary<uint, uint>? freePackages)
+    {
         SteamApps steamApps = _client.GetHandler<SteamApps>()!;
         List<uint> granted = [];
         List<uint> ungranted = [];
@@ -1170,7 +1054,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             if (!first)
             {
                 // Steam rate-limits license requests fired back to back.
-                await Task.Delay(TimeSpan.FromMilliseconds(400));
+                await Task.Delay(TimeSpan.FromMilliseconds(400)).ConfigureAwait(false);
             }
 
             first = false;
@@ -1179,7 +1063,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 ? package
                 : null;
 
-            (IReadOnlyList<uint> packages, string? failure) = await ClaimOneAsync(steamApps, appId, packageId);
+            (IReadOnlyList<uint> packages, string? failure) = await ClaimOneAsync(steamApps, appId, packageId).ConfigureAwait(false);
 
             if (failure is null)
             {
@@ -1213,11 +1097,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                     : null);
         }
 
-        string message = granted.Count > 0
-            ? failures.Count == 0
-                ? $"Added {granted.Count} game(s)"
-                : $"Added {granted.Count} game(s); skipped {string.Join("; ", failures)}"
-            : $"Nothing added — {string.Join("; ", failures)}";
+        string message = FreeLicenseOutcome.Summary(granted.Count, failures);
 
         return new FreeLicenseResult(
             granted.Count > 0,
@@ -1232,6 +1112,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// for a promotion it refuses, the store with the free package. The failure
     /// is null when Steam granted it.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task<(IReadOnlyList<uint> Packages, string? Failure)> ClaimOneAsync(
         SteamApps steamApps,
         uint appId,
@@ -1252,9 +1133,9 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 return (callback.GrantedPackages.ToList(), null);
             }
 
-            failure = DescribeFreeLicense(callback.Result);
+            failure = FreeLicenseOutcome.Describe(callback.Result);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is AsyncJobFailedException or TaskCanceledException)
         {
             _logger.Warning(exception, "Free license request failed for {AppId}", appId);
             failure = exception.Message;
@@ -1265,31 +1146,9 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             return ([], failure);
         }
 
-        string? storeFailure = await _storeClaimer.ClaimAsync(package);
+        string? storeFailure = await _storeClaimer.ClaimAsync(package).ConfigureAwait(false);
         return storeFailure is null ? ([package], null) : ([], storeFailure);
     }
-
-    /// <summary>
-    /// Plain-language reason for an app Steam refused to grant. An <c>OK</c> with
-    /// no grant is deliberately ambiguous: Steam answers exactly that both for a
-    /// game the account already holds and for a giveaway it only hands out from
-    /// the store page, and the session cannot tell them apart.
-    /// </summary>
-    private static string DescribeFreeLicense(EResult result) => result switch
-    {
-        EResult.OK => "already on the account, or claimable only from the store page",
-        EResult.AccessDenied or EResult.InvalidState or EResult.Invalid or EResult.Fail =>
-            "not free on demand — claim it from the store page",
-        EResult.RateLimitExceeded => "rate limited by Steam, retry in a minute",
-        EResult.Timeout => "Steam did not answer in time",
-        _ => result.ToString(),
-    };
-
-    /// <summary>Public CDN URL of an achievement icon, for Discord thumbnails.</summary>
-    private string? AchievementIconUrl(AchievementInfo achievement) =>
-        achievement.Icon is { Length: > 0 } icon
-            ? $"https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/{_account.AppId}/{icon}"
-            : null;
 
     /// <summary>
     /// Closes a conflict episode: waits for the presence to hold in-game for 90
@@ -1298,6 +1157,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// cancels it, which used to leave the account silent for good. Gives up only
     /// when the account is kicked again (a new logon starts a fresh watcher).
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task ConfirmRecoveryAsync()
     {
         if (_recoveryPending)
@@ -1314,7 +1174,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
             while (_running && !_stopping && _conflictNotified && _lastLogonAt == loggedOnAt)
             {
-                await Task.Delay(TimeSpan.FromSeconds(10));
+                await Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
                 if (Status != WorkerStatus.InGame)
                 {
@@ -1324,7 +1184,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
                 inGameSince ??= DateTimeOffset.UtcNow;
 
-                if (DateTimeOffset.UtcNow - inGameSince < TimeSpan.FromSeconds(90))
+                if (!SessionRules.IsRecoveryStable(inGameSince.Value, DateTimeOffset.UtcNow))
                 {
                     continue;
                 }
@@ -1348,11 +1208,13 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         }
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnAccountInfo(SteamUser.AccountInfoCallback callback)
     {
         PersonaName = callback.PersonaName;
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void RefreshProfile()
     {
         _lastProfileRefresh = DateTimeOffset.UtcNow;
@@ -1365,6 +1227,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         }
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnPersonaState(SteamFriends.PersonaStateCallback callback)
     {
         if (callback.FriendID != _client.SteamID)
@@ -1389,6 +1252,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// Auto-pause while the real Steam client is playing on this account,
     /// and resume once it stops — no more session tug-of-war.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnPlayingSessionState(SteamUser.PlayingSessionStateCallback callback)
     {
         _playingElsewhere = callback.PlayingBlocked;
@@ -1422,13 +1286,12 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         }
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLoggedOff(SteamUser.LoggedOffCallback callback)
     {
         _logger.Warning("Logged off: {Result}", callback.Result);
 
-        _sessionConflict = callback.Result
-            is EResult.LoggedInElsewhere
-            or EResult.LogonSessionReplaced;
+        _sessionConflict = SessionRules.IsSessionConflict(callback.Result);
 
         // A session conflict is a normal state (the account is simply being
         // used somewhere else), not an error.
@@ -1440,7 +1303,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
             // One notification per conflict episode: a 15+ minute stable
             // session in between counts as a new episode.
-            if (DateTimeOffset.UtcNow - _lastLogonAt > TimeSpan.FromMinutes(15))
+            if (SessionRules.StartsNewConflictEpisode(_lastLogonAt, DateTimeOffset.UtcNow))
             {
                 _conflictNotified = false;
             }
@@ -1466,7 +1329,12 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         }
     }
 
-    private async void OnDisconnected(SteamClient.DisconnectedCallback callback)
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnDisconnected(SteamClient.DisconnectedCallback callback) =>
+        ReconnectAfterDisconnectAsync(callback).LogFailure(_logger, "Reconnect after disconnect failed");
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task ReconnectAfterDisconnectAsync(SteamClient.DisconnectedCallback callback)
     {
         CommitSession();
         PersonaState = null; // stale until the next connection reports it
@@ -1478,38 +1346,31 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             return;
         }
 
-        TimeSpan delay;
-
         if (_sessionConflict)
         {
-            // Conflict: reconnecting fast just keeps kicking the other session.
-            delay = _reconnectDelay < TimeSpan.FromMinutes(5) ? TimeSpan.FromMinutes(5) : _reconnectDelay;
             Status = WorkerStatus.InUseElsewhere;
         }
         else
         {
-            // Transient failure (Steam down, rate-limited, CM dropped): exponential
-            // backoff capped at 5 min so we stop hammering the logon servers.
+            // Transient failure (Steam down, rate-limited, CM dropped).
             _reconnectAttempts++;
-            double seconds = Math.Min(
-                _reconnectDelay.TotalSeconds * Math.Pow(2, _reconnectAttempts - 1),
-                300);
-            delay = TimeSpan.FromSeconds(seconds);
             Status = WorkerStatus.Connecting;
         }
 
         // Jitter so many accounts don't reconnect in lockstep (and look less botty).
-        delay += TimeSpan.FromMilliseconds(Random.Shared.Next(0, 8000));
+        TimeSpan delay = SessionRules.ReconnectDelay(_reconnectDelay, _sessionConflict, _reconnectAttempts)
+            + TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(0, 8000));
 
         _logger.Warning(
             "Disconnected, reconnecting in {Delay} (attempt {Attempt})", delay, _reconnectAttempts);
-        await Task.Delay(delay);
+        await Task.Delay(delay).ConfigureAwait(false);
         _client.Connect();
     }
 
     /// <summary>What the CM session reports about the account's standing; fields stay null until Steam sends them.</summary>
     public AccountHealth Health { get; private set; } = new();
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnWalletInfo(SteamUser.WalletInfoCallback callback) =>
         UpdateHealth(Health with
         {
@@ -1517,9 +1378,11 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             WalletCurrency = callback.HasWallet ? callback.Currency.ToString() : null,
         });
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnVacStatus(SteamApps.VACStatusCallback callback) =>
         UpdateHealth(Health with { VacBannedApps = callback.BannedApps.Order().ToList() });
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLimitedAccount(LimitedAccountHandler.LimitedAccountCallback callback) =>
         UpdateHealth(Health with { IsLimited = callback.IsLimited });
 
@@ -1528,6 +1391,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// reading survives reconnects, so a ban that lands mid-run is caught;
     /// a restart starts from a fresh baseline.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void UpdateHealth(AccountHealth current)
     {
         HealthAlerts alerts = HealthChanges.Detect(Health, current);
@@ -1535,7 +1399,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
         if (alerts.NewVacBans.Count > 0)
         {
-            string games = string.Join(", ", alerts.NewVacBans.Select(appId => $"[{NameOf(appId)}]({StoreUrlOf(appId)})"));
+            string games = string.Join(", ", alerts.NewVacBans.Select(appId => $"[{NameOf(appId)}]({PresenceEmbeds.StoreUrlOf(appId)})"));
             _logger.Warning("New VAC ban on apps {AppIds}", alerts.NewVacBans);
             _events.Add(_account.Username, "error", $"New VAC ban — {string.Join(", ", alerts.NewVacBans.Select(NameOf))}");
             NotifyEvent("🚫 New VAC ban", games, DiscordNotifier.Red, fields: [("Total bans", $"**{current.VacBannedApps?.Count ?? 0}**")]);
@@ -1556,6 +1420,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
     private readonly StoreLicenseClaimer _storeClaimer;
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLicenseList(SteamApps.LicenseListCallback callback)
     {
         if (callback.Result == EResult.OK)
@@ -1568,6 +1433,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     /// <c>steamLoginSecure</c> value for the web session: an access token minted
     /// from the stored refresh token. Never logged.
     /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task<string?> MintWebLoginAsync(CancellationToken cancellationToken)
     {
         if (_client.SteamID is not { } steamId || _tokenStore.Load() is not { } refreshToken)
@@ -1578,7 +1444,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
         try
         {
             SteamKit2.Authentication.AccessTokenGenerateResult result =
-                await _client.Authentication.GenerateAccessTokenForAppAsync(steamId, refreshToken, allowRenewal: false);
+                await _client.Authentication.GenerateAccessTokenForAppAsync(steamId, refreshToken, allowRenewal: false).ConfigureAwait(false);
             return $"{steamId.ConvertToUInt64()}||{result.AccessToken}";
         }
         catch (Exception exception) when (exception
@@ -1607,6 +1473,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
     bool ICardFarmSession.HasCustomTitle => !string.IsNullOrEmpty(_account.CustomGameTitle);
 
     /// <summary>The page signed in as this account; a signed-out copy renews the session once.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
     async Task<string?> ICardFarmSession.ReadBadgePageAsync(int page, CancellationToken cancellationToken)
     {
         if (SteamId64 is not { } steamId)
@@ -1618,7 +1485,7 @@ public sealed class SteamPresenceWorker : ICardFarmSession
 
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            if (await _web.GetAsync(url, cancellationToken) is not { } response)
+            if (await _web.GetAsync(url, cancellationToken).ConfigureAwait(false) is not { } response)
             {
                 return null;
             }
@@ -1665,8 +1532,8 @@ public sealed class SteamPresenceWorker : ICardFarmSession
                 "🃏 Card farming started",
                 $"Idling **{apps.Count}** game(s) for their trading cards",
                 DiscordNotifier.Pink,
-                HeaderUrlOf(apps[0]),
-                [("Drops left", $"**{dropsLeft}**"), ("Games", FarmGameLinks(apps))],
+                PresenceEmbeds.HeaderUrlOf(apps[0]),
+                [("Drops left", $"**{dropsLeft}**"), ("Games", PresenceEmbeds.GameLinks(apps, NameOf))],
                 titleUrl: SteamId64 is { } steamId ? BadgePage.UrlFor(steamId, 1) : null);
         }
     }
@@ -1693,30 +1560,6 @@ public sealed class SteamPresenceWorker : ICardFarmSession
             ApplyAccountUpdate(_account);
         }
     }
-
-    /// <summary>
-    /// Follows the toggle on an account edit. True while farming owns the
-    /// announced set, so the edit leaves the games alone.
-    /// </summary>
-    private bool ApplyFarmToggle(AccountRecord updated)
-    {
-        if (!updated.FarmCards)
-        {
-            if (_farmer.TurnOff())
-            {
-                _events.Add(_account.Username, "muted", "Card farming turned off");
-            }
-
-            return false;
-        }
-
-        _ = _farmer.RunAsync(_runToken); // no-op when the loop already runs
-        return _farmer.FarmApps is not null;
-    }
-
-    private string FarmGameLinks(IReadOnlyList<uint> apps) =>
-        string.Join(", ", apps.Take(5).Select(appId => $"[{NameOf(appId)}]({StoreUrlOf(appId)})"))
-        + (apps.Count > 5 ? $" *+{apps.Count - 5} more*" : string.Empty);
 
     #endregion
 }

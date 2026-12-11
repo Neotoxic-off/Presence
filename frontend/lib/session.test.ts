@@ -6,7 +6,11 @@ import { clientAddressOf, sessionCookieOptions } from "./session.ts";
 describe("clientAddressOf", () => {
   const cases: [string, Record<string, string>, string][] = [
     ["takes the only forwarded address", { "x-forwarded-for": "192.168.1.10" }, "192.168.1.10"],
-    ["takes the entry the proxy appended, not a client-sent one", { "x-forwarded-for": " 6.6.6.6 , 192.168.1.10 " }, "192.168.1.10"],
+    [
+      "takes the entry the proxy appended, not a client-sent one",
+      { "x-forwarded-for": " 6.6.6.6 , 192.168.1.10 " },
+      "192.168.1.10",
+    ],
     ["falls back on a trailing empty entry", { "x-forwarded-for": "6.6.6.6," }, "unknown"],
     ["falls back without the header", {}, "unknown"],
     ["falls back on an empty header", { "x-forwarded-for": " " }, "unknown"],
@@ -37,11 +41,14 @@ describe("sessionCookieOptions", () => {
 
   it("is httpOnly, SameSite=Strict, site-wide and lasts 30 days", () => {
     const { httpOnly, sameSite, path, maxAge } = sessionCookieOptions(null);
-    assert.deepEqual({ httpOnly, sameSite, path, maxAge }, {
-      httpOnly: true,
-      sameSite: "strict",
-      path: "/",
-      maxAge: 2_592_000,
-    });
+    assert.deepEqual(
+      { httpOnly, sameSite, path, maxAge },
+      {
+        httpOnly: true,
+        sameSite: "strict",
+        path: "/",
+        maxAge: 2_592_000,
+      },
+    );
   });
 });

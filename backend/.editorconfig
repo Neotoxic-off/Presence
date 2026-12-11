@@ -1,0 +1,32 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+insert_final_newline = true
+csharp_style_var_for_built_in_types = false:warning
+csharp_style_var_when_type_is_apparent = true:warning
+csharp_style_var_elsewhere = false:warning
+# HttpClient, StreamReader and the like dispose what their constructor takes
+dotnet_code_quality.CA2000.dispose_ownership_transfer_at_constructor = true
+
+[tests/**.cs]
+# test names are Method_Condition_Result, which CA1707 rejects
+dotnet_diagnostic.CA1707.severity = none
+# the test project is an Exe (Microsoft.NET.Test.Sdk), so CA1515 wants internal types, but xUnit test classes must be public
+dotnet_diagnostic.CA1515.severity = none
+# xUnit1030 forbids ConfigureAwait(false) in test methods; CA2007 could then only be met with a no-op ConfigureAwait(true)
+dotnet_diagnostic.CA2007.severity = none
+# tests feed invalid URL text (null, blank, malformed) on purpose, which a Uri parameter cannot carry
+dotnet_diagnostic.CA1054.severity = none
+
+# Steam Guard codes are RFC 6238 TOTP, which Steam defines over HMAC-SHA1: the protocol
+# leaves no other choice, and HMAC-SHA1 is not weakened by SHA-1 collisions.
+[Authentication/SteamGuardAuthenticator.cs]
+dotnet_diagnostic.CA5350.severity = none
+
+# The humanized schedule must be the same for one account and day across restarts, which
+# needs a seeded generator; CA5394 rejects any seeded Random, and the schedule guards no secret.
+[Steam/BehaviorSchedule.cs]
+dotnet_diagnostic.CA5394.severity = none

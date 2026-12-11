@@ -8,7 +8,7 @@ namespace Presence.Steam;
 /// free-to-keep promotion. Counted only once the package shows up in the
 /// license list; the store's own answer is too erratic to trust.
 /// </summary>
-public sealed class StoreLicenseClaimer
+internal sealed class StoreLicenseClaimer
 {
     private const int ConfirmPolls = 20;
     private static readonly TimeSpan ConfirmPollDelay = TimeSpan.FromMilliseconds(500);
@@ -43,7 +43,7 @@ public sealed class StoreLicenseClaimer
 
         try
         {
-            response = await _postClaim(packageId);
+            response = await _postClaim(packageId).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
@@ -64,7 +64,7 @@ public sealed class StoreLicenseClaimer
                 return null;
             }
 
-            await _delay(ConfirmPollDelay);
+            await _delay(ConfirmPollDelay).ConfigureAwait(false);
         }
 
         return _ownedPackages.Contains(packageId) ? null : StoreFreeLicense.DescribeUnconfirmed(response);

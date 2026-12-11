@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Gift, RefreshCw } from "lucide-react";
 
 import {
@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
-function GameRow({ game }: { game: FreeGame }) {
+function GameRow({ game }: { game: FreeGame }): React.JSX.Element {
   return (
     <li className="flex items-center gap-3">
       <GameCapsule appId={game.appId} className="h-8 w-[84px]" />
@@ -55,7 +55,7 @@ function GameRow({ game }: { game: FreeGame }) {
  * client session, free-to-keep promotions through the store with their free
  * package; a promotion without one has to be taken from the store page.
  */
-export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
+export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.Element | null {
   const [games, setGames] = useState<FreeGame[] | null>(null);
   const [autoClaim, setAutoClaim] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -66,21 +66,19 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
     (account) => account.status !== "Stopped" && account.status !== "Error",
   );
 
-  const load = useCallback(async () => {
-    try {
-      const response = await listFreeGames();
-      setGames(response.games);
-      setAutoClaim(response.autoClaim);
-    } catch {
-      setGames([]);
-    }
+  useEffect(() => {
+    listFreeGames().then(
+      (response) => {
+        setGames(response.games);
+        setAutoClaim(response.autoClaim);
+      },
+      () => {
+        setGames([]);
+      },
+    );
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>): Promise<void> {
     setBusy(true);
     setMessage(null);
     try {
@@ -92,7 +90,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
     }
   }
 
-  async function claim() {
+  async function claim(): Promise<void> {
     const username = target || running[0]?.username;
     if (!username) {
       return;
@@ -103,7 +101,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
     setMessage(result.message);
   }
 
-  async function toggleAutoClaim(enabled: boolean) {
+  async function toggleAutoClaim(enabled: boolean): Promise<void> {
     setAutoClaim(enabled);
     try {
       const response = await setFreeGamesAutoClaim(enabled);
@@ -131,8 +129,10 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
             {running.length > 0 && games.length > 0 && (
               <>
                 <select
-                  value={target || running[0].username}
-                  onChange={(event) => setTarget(event.target.value)}
+                  value={target || (running[0]?.username ?? "")}
+                  onChange={(event) => {
+                    setTarget(event.target.value);
+                  }}
                   aria-label="Account to claim on"
                   className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring sm:flex-none"
                 >
@@ -153,7 +153,11 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
               aria-label="Sweep the store now"
               title="Sweep the store now (takes about a minute)"
               disabled={busy}
-              onClick={() => void run(async () => setGames((await refreshFreeGames()).games))}
+              onClick={() =>
+                void run(async () => {
+                  setGames((await refreshFreeGames()).games);
+                })
+              }
             >
               <RefreshCw />
             </Button>

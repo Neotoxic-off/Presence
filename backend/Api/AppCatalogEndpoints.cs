@@ -1,8 +1,9 @@
+using System.Text.Json;
 using Presence.Steam;
 
 namespace Presence.Api;
 
-public static class AppCatalogEndpoints
+internal static class AppCatalogEndpoints
 {
     public static void MapAppCatalogEndpoints(this WebApplication app)
     {
@@ -20,11 +21,11 @@ public static class AppCatalogEndpoints
             try
             {
                 CatalogPage result =
-                    await catalog.SearchAsync(query, safePage, safePageSize, cancellationToken);
+                    await catalog.SearchAsync(query, safePage, safePageSize, cancellationToken).ConfigureAwait(false);
 
                 return Results.Ok(result);
             }
-            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException)
             {
                 return Results.Json(new { error = "Steam app list unreachable" }, statusCode: 502);
             }

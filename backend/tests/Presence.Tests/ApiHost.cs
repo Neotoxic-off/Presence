@@ -6,15 +6,17 @@ using Microsoft.Extensions.Logging;
 using Presence.Accounts;
 using Presence.Api;
 using Presence.Configuration;
-using Presence.Notifications;
 using Presence.Security;
-using Presence.Steam;
 using Serilog.Core;
 
 namespace Presence.Tests;
 
-/// <summary>The account and backup endpoints behind the cross-origin guard and the session check, on a real loopback port, over a temp data folder.</summary>
-public sealed class ApiHost : IAsyncDisposable
+/// <summary>
+/// The whole API, composed as in production (<see cref="PresenceApi"/>), on a
+/// real loopback port over a temp data folder. Outbound HTTP goes to
+/// <see cref="Http"/> instead of the internet.
+/// </summary>
+internal sealed class ApiHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
     private readonly string _directory;
@@ -27,13 +29,14 @@ public sealed class ApiHost : IAsyncDisposable
     private ApiHost(
         WebApplication app,
         string directory,
-        IAccountRepository accounts,
+        StubHttp http,
         SessionStore sessions,
         PartitionedRateLimiter<string> failedLogins)
     {
         _app = app;
         _directory = directory;
-        Accounts = accounts;
+        Http = http;
+        Accounts = app.Services.GetRequiredService<IAccountRepository>();
         Sessions = sessions;
         FailedLogins = failedLogins;
         Client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
@@ -47,14 +50,22 @@ public sealed class ApiHost : IAsyncDisposable
 
     public SessionStore Sessions { get; }
 
+    /// <summary>What the app sends to Steam, Epic or Discord, and what they answer.</summary>
+    public StubHttp Http { get; }
+
     /// <summary>A one-hour window, so it never replenishes during a test.</summary>
     public PartitionedRateLimiter<string> FailedLogins { get; }
 
     /// <summary>The data volume: the backup reads its files from here.</summary>
     public string DataDirectory => _directory;
 
-    public static async Task<ApiHost> StartAsync()
+    public IServiceProvider Services => _app.Services;
+
+    public static async Task<ApiHost> StartAsync(
+        StubHttp? http = null,
+        Action<IServiceCollection>? replaceServices = null)
     {
+        StubHttp outbound = http ?? new StubHttp();
         string directory = Directory.CreateTempSubdirectory("presence-api-").FullName;
         PresenceOptions options = new()
         {
@@ -68,35 +79,23 @@ public sealed class ApiHost : IAsyncDisposable
             SecretsKeyPath = Path.Combine(directory, "secrets.key"),
             SessionsPath = Path.Combine(directory, "sessions.json"),
         };
-        SecretCipher cipher = new("test-key", Logger.None);
-        JsonFileAccountRepository accounts = new(options.AccountsPath, cipher, Logger.None);
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-        builder.Services.AddHttpClient();
-        builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton<IAccountRepository>(accounts);
-        builder.Services.AddSingleton(services => new FreeGamesWatcher(
-            services.GetRequiredService<IHttpClientFactory>(),
-            options.FreeGamesPath,
-            new DiscordNotifier(null, Logger.None),
-            Logger.None));
-        builder.Services.AddSingleton(services => new PresenceManager(
-            options, accounts, cipher, services.GetRequiredService<IHttpClientFactory>(), Logger.None));
+        builder.Services.AddPresenceServices(options, new SecretCipher("test-key", Logger.None));
+        builder.Services.ConfigureHttpClientDefaults(
+            client => client.ConfigurePrimaryHttpMessageHandler(outbound.CreateHandler));
+        replaceServices?.Invoke(builder.Services);
 
         WebApplication app = builder.Build();
         SessionStore sessions = new(options.SessionsPath, AdminKey, TimeProvider.System, Logger.None);
         PartitionedRateLimiter<string> failedLogins = AuthEndpoints.CreateFailedLoginLimiter(
             AuthEndpoints.MaxFailedLoginsPerClient, MaxFailedLoginsOverall, TimeSpan.FromHours(1));
-        app.UseCrossOriginGuard();
-        app.UseSessionAuth(sessions);
-        app.MapAuthEndpoints(AdminKey, failedLogins, sessions);
-        app.MapAccountEndpoints();
-        app.MapBackupEndpoints();
+        app.MapPresenceApi(AdminKey, failedLogins, sessions);
         await app.StartAsync();
 
-        return new ApiHost(app, directory, accounts, sessions, failedLogins);
+        return new ApiHost(app, directory, outbound, sessions, failedLogins);
     }
 
     public async ValueTask DisposeAsync()

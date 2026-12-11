@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Configuration;
@@ -9,7 +10,7 @@ using SteamKit2.Authentication;
 
 namespace Presence.Steam;
 
-public sealed record GamePlaytime(uint AppId, long Minutes, string? Name);
+internal sealed record GamePlaytime(uint AppId, long Minutes, string? Name);
 
 /// <summary>
 /// Outcome of a free-license request: which apps Steam actually granted, and
@@ -17,7 +18,7 @@ public sealed record GamePlaytime(uint AppId, long Minutes, string? Name);
 /// store-side button (<paramref name="StoreOnly"/>) — the client session cannot
 /// claim those, so silently counting them as added would be a lie.
 /// </summary>
-public sealed record FreeLicenseResult(
+internal sealed record FreeLicenseResult(
     bool Ok,
     IReadOnlyList<uint> Granted,
     string Message,
@@ -30,9 +31,9 @@ public sealed record FreeLicenseResult(
     // Why each ungranted app was not added, when the worker knows (store claims).
     IReadOnlyDictionary<uint, string>? Reasons = null);
 
-public sealed record DailyPlaytime(string Date, long Minutes);
+internal sealed record DailyPlaytime(string Date, long Minutes);
 
-public sealed record ConnectionCounters(
+internal sealed record ConnectionCounters(
     long Connects,
     long Auths,
     long Disconnects,
@@ -44,7 +45,7 @@ public sealed record ConnectionCounters(
 /// or <c>expired</c>. <paramref name="ExpiresAt"/> is Unix seconds, null when
 /// unknown.
 /// </summary>
-public sealed record TokenHealth(string State, long? ExpiresAt)
+internal sealed record TokenHealth(string State, long? ExpiresAt)
 {
     public const string Missing = "missing";
     public const string Ok = "ok";
@@ -52,7 +53,7 @@ public sealed record TokenHealth(string State, long? ExpiresAt)
     public const string Expired = "expired";
 }
 
-public sealed record AccountSnapshot(
+internal sealed record AccountSnapshot(
     WorkerStatus Status,
     string? LastError,
     string? PersonaName,
@@ -73,14 +74,33 @@ public sealed record AccountSnapshot(
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
 /// </summary>
-public sealed class PresenceManager
+internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource
 {
-    private sealed record ManagedWorker(SteamPresenceWorker Worker, CancellationTokenSource Cts, Task RunTask);
+    /// <summary>A running worker and the cancellation source that stops it, which it owns.</summary>
+    private sealed class ManagedWorker : IDisposable
+    {
+        private readonly CancellationTokenSource _stop = new();
+
+        public ManagedWorker(SteamPresenceWorker worker, ILogger logger)
+        {
+            Worker = worker;
+            RunTask = Task.Run(() => worker.RunAsync(_stop.Token));
+            RunTask.LogFailure(logger, "Worker crashed");
+        }
+
+        public SteamPresenceWorker Worker { get; }
+
+        public Task RunTask { get; }
+
+        public Task StopAsync() => _stop.CancelAsync();
+
+        public void Dispose() => _stop.Dispose();
+    }
 
     private readonly PresenceOptions _options;
     private readonly IAccountRepository _repository;
     private readonly ILogger _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<string, ManagedWorker> _workers = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly PlaytimeStatsStore _stats;
@@ -93,24 +113,28 @@ public sealed class PresenceManager
         IAccountRepository repository,
         SecretCipher cipher,
         IHttpClientFactory httpClientFactory,
+        TimeProvider clock,
         ILogger logger)
     {
         _options = options;
+        _clock = clock;
         _repository = repository;
         _cipher = cipher;
         _logger = logger;
-        _achievementRates = new AchievementRates(httpClientFactory, logger);
-        _stats = new PlaytimeStatsStore(options.StatsPath, logger);
+        _achievementRates = new AchievementRates(httpClientFactory, clock, logger);
+        _stats = new PlaytimeStatsStore(options.StatsPath, clock, logger);
         _notifier = new DiscordNotifier(options.DiscordWebhookUrl, logger);
         string dataDir = Path.GetDirectoryName(options.StatsPath) ?? "/data";
-        _gameNames = new GameNameResolver(Path.Combine(dataDir, "gamenames.json"), logger);
-        _events = new EventLog(Path.Combine(dataDir, "events.json"), logger);
+        _gameNames = new GameNameResolver(
+            Path.Combine(dataDir, "gamenames.json"), httpClientFactory.CreateClient(), logger);
+        _events = new EventLog(Path.Combine(dataDir, "events.json"), clock, logger);
     }
 
     private readonly DiscordNotifier _notifier;
     private readonly GameNameResolver _gameNames;
     private readonly EventLog _events;
     private readonly SecretCipher _cipher;
+    private readonly TimeProvider _clock;
     private readonly AchievementRates _achievementRates;
 
     /// <summary>username → (token file mtime, parsed expiry), so the JWT is parsed only on change.</summary>
@@ -123,6 +147,32 @@ public sealed class PresenceManager
     /// <summary>Writes pending playtime to disk — call on shutdown, after the workers stopped.</summary>
     public void FlushStats() => _stats.Flush();
 
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            foreach (ManagedWorker managed in _workers.Values)
+            {
+                managed.Dispose();
+            }
+
+            _workers.Clear();
+        }
+
+        _stats.Dispose();
+    }
+
+    /// <summary>
+    /// Re-reads stats, activity and game names after a restore replaced their
+    /// files, so the next flush does not write the old ones back.
+    /// </summary>
+    public void ReloadData()
+    {
+        _stats.Reload();
+        _events.Reload();
+        _gameNames.Reload();
+    }
+
     /// <summary>
     /// Starts the auto-start accounts, then reports the roster on Discord once
     /// the workers have had time to log on — sending it any earlier would just
@@ -132,8 +182,8 @@ public sealed class PresenceManager
     {
         try
         {
-            await StartAllAutoStartAsync(cancellationToken);
-            await Task.Delay(TimeSpan.FromSeconds(20), cancellationToken);
+            await StartAllAutoStartAsync(cancellationToken).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromSeconds(20), _clock, cancellationToken).ConfigureAwait(false);
             NotifyAppStarted();
         }
         catch (OperationCanceledException)
@@ -142,7 +192,10 @@ public sealed class PresenceManager
         }
     }
 
-    private void NotifyAppStarted()
+    private void NotifyAppStarted() => _notifier.NotifyBatch(ComposeRoster());
+
+    /// <summary>The "Presence started" message: a summary, then one embed per account.</summary>
+    public IReadOnlyList<DiscordNotifier.Embed> ComposeRoster()
     {
         IReadOnlyList<AccountRecord> accounts = _repository.GetAll();
         int live = accounts.Count(account => IsRunning(account.Username));
@@ -187,7 +240,7 @@ public sealed class PresenceManager
                     : null));
         }
 
-        _notifier.NotifyBatch(embeds);
+        return embeds;
     }
 
     private static uint StatusColor(WorkerStatus status) => status switch
@@ -250,7 +303,7 @@ public sealed class PresenceManager
         // announce; join it so the entry doesn't linger as "running".
         if (!worker.ApplyAccountUpdate(updated))
         {
-            await StopAsync(updated.Username);
+            await StopAsync(updated.Username).ConfigureAwait(false);
         }
 
         return true;
@@ -289,7 +342,7 @@ public sealed class PresenceManager
         }
 
         long liveSeconds = worker?.InGameSince is { } start
-            ? (long)(DateTimeOffset.UtcNow - start).TotalSeconds
+            ? (long)(_clock.GetUtcNow() - start).TotalSeconds
             : 0;
 
         Dictionary<uint, long> byGame = new(_stats.GetBreakdown(username));
@@ -299,7 +352,7 @@ public sealed class PresenceManager
             byGame[worker.AppId] = byGame.GetValueOrDefault(worker.AppId) + liveSeconds;
         }
 
-        List<DailyPlaytime> daily = _stats.GetDaily(username, 14)
+        var daily = _stats.GetDaily(username, 14)
             .Select((entry, index) => new DailyPlaytime(
                 entry.Key,
                 (entry.Value + (index == 13 ? liveSeconds : 0)) / 60))
@@ -365,7 +418,7 @@ public sealed class PresenceManager
             || cached.WrittenAt != writtenAt)
         {
             string tokenPath = path;
-            ITokenStore store = new FileTokenStore(
+            var store = new FileTokenStore(
                 tokenPath, _cipher, _logger.ForContext("Account", username));
             cached = (writtenAt, SteamTokens.GetExpiry(store.Load()));
             _tokenExpiry[username] = cached;
@@ -377,7 +430,7 @@ public sealed class PresenceManager
             return new TokenHealth(TokenHealth.Ok, null);
         }
 
-        TimeSpan remaining = expiry - DateTimeOffset.UtcNow;
+        TimeSpan remaining = expiry - _clock.GetUtcNow();
         string state = remaining <= TimeSpan.Zero
             ? TokenHealth.Expired
             : remaining <= TimeSpan.FromDays(7)
@@ -448,7 +501,7 @@ public sealed class PresenceManager
 
         return worker is null
             ? new FreeLicenseResult(false, [], "Account is not running — start it first")
-            : await worker.RequestFreeLicensesAsync(appIds, freePackages);
+            : await worker.RequestFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
     }
 
     public bool IsRunning(string username)
@@ -486,7 +539,7 @@ public sealed class PresenceManager
 
     public bool Start(string username)
     {
-        AccountRecord? account = _repository.Get(username);
+        AccountRecord? account = _repository.Find(username);
 
         // AppId 0 = account created but no game picked yet; nothing to announce.
         if (account is null || account.AppId == 0)
@@ -525,21 +578,8 @@ public sealed class PresenceManager
             SteamPresenceWorker worker = new(
                 account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, notifier, _gameNames, _events, _achievementRates, accountLogger);
 
-            CancellationTokenSource cts = new();
-
-            Task runTask = Task.Run(async () =>
-            {
-                try
-                {
-                    await worker.RunAsync(cts.Token);
-                }
-                catch (Exception exception)
-                {
-                    accountLogger.Error(exception, "Worker crashed");
-                }
-            });
-
-            _workers[username] = new ManagedWorker(worker, cts, runTask);
+            existing?.Dispose();
+            _workers[username] = new ManagedWorker(worker, accountLogger);
             _logger.Information("Started worker for {Account}", account.Username);
             return true;
         }
@@ -559,19 +599,22 @@ public sealed class PresenceManager
             return false;
         }
 
-        managed.Cts.Cancel();
-        await Task.WhenAny(managed.RunTask, Task.Delay(TimeSpan.FromSeconds(10)));
+        await managed.StopAsync().ConfigureAwait(false);
+        await Task.WhenAny(managed.RunTask, Task.Delay(TimeSpan.FromSeconds(10))).ConfigureAwait(false);
         _logger.Information("Stopped worker for {Account}", username);
         return true;
     }
 
     public async Task DeleteAsync(string username)
     {
-        await StopAsync(username);
+        await StopAsync(username).ConfigureAwait(false);
 
         lock (_gate)
         {
-            _workers.Remove(username);
+            if (_workers.Remove(username, out ManagedWorker? removed))
+            {
+                removed.Dispose();
+            }
         }
 
         string tokenPath = Path.Combine(_options.TokenDirectory, $"{username}.token");
@@ -586,11 +629,9 @@ public sealed class PresenceManager
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                DateTime nowUtc = DateTime.UtcNow;
-                DateTime today8 = nowUtc.Date.AddHours(8);
-                DateTime next = nowUtc < today8 ? today8 : today8.AddDays(1);
+                DateTimeOffset now = _clock.GetUtcNow();
 
-                await Task.Delay(next - nowUtc, cancellationToken);
+                await Task.Delay(NextDailyRecapUtc(now) - now, _clock, cancellationToken).ConfigureAwait(false);
                 SendDailyRecap();
             }
         }
@@ -600,13 +641,34 @@ public sealed class PresenceManager
         }
     }
 
+    /// <summary>The next 08:00 UTC strictly after <paramref name="nowUtc"/>.</summary>
+    public static DateTimeOffset NextDailyRecapUtc(DateTimeOffset nowUtc)
+    {
+        DateTimeOffset today8 = new DateTimeOffset(nowUtc.UtcDateTime.Date, TimeSpan.Zero).AddHours(8);
+        return nowUtc < today8 ? today8 : today8.AddDays(1);
+    }
+
     private void SendDailyRecap()
+    {
+        IReadOnlyList<DiscordNotifier.Embed> embeds = ComposeDailyRecap();
+
+        if (embeds.Count > 0)
+        {
+            _notifier.NotifyBatch(embeds);
+        }
+    }
+
+    /// <summary>
+    /// Yesterday's emulated time per account plus a total; empty with no
+    /// account. Today's wallet balances become the baseline of the next recap.
+    /// </summary>
+    public IReadOnlyList<DiscordNotifier.Embed> ComposeDailyRecap()
     {
         IReadOnlyList<AccountRecord> accounts = _repository.GetAll();
 
         if (accounts.Count == 0)
         {
-            return;
+            return [];
         }
 
         long totalMinutes = 0;
@@ -665,7 +727,7 @@ public sealed class PresenceManager
                 ("Total yesterday", $"**{FormatHours(totalMinutes)}**"),
             ]));
 
-        _notifier.NotifyBatch(embeds);
+        return embeds;
     }
 
     private static string FormatHours(long minutes) =>
@@ -682,8 +744,8 @@ public sealed class PresenceManager
             {
                 // Stagger + jitter so accounts don't all log on at the same instant.
                 TimeSpan stagger =
-                    _options.StartStagger + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 4000));
-                await Task.Delay(stagger, cancellationToken);
+                    _options.StartStagger + TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(0, 4000));
+                await Task.Delay(stagger, cancellationToken).ConfigureAwait(false);
             }
 
             first = false;
@@ -700,6 +762,6 @@ public sealed class PresenceManager
             usernames = _workers.Keys.ToList();
         }
 
-        await Task.WhenAll(usernames.Select(StopAsync));
+        await Task.WhenAll(usernames.Select(StopAsync)).ConfigureAwait(false);
     }
 }

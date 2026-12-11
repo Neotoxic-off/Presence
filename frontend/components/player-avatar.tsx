@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -11,14 +12,13 @@ interface PlayerAvatarProps {
 }
 
 /** Steam avatar with an initial-letter fallback while offline / uncached. */
-export function PlayerAvatar({ username, name, className }: PlayerAvatarProps) {
-  const [failed, setFailed] = useState(false);
+export function PlayerAvatar({ username, name, className }: PlayerAvatarProps): React.JSX.Element {
+  // A failure belongs to one username: another one gets its own try.
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const failed = failedFor === username;
 
-  useEffect(() => {
-    setFailed(false);
-  }, [username]);
-
-  const initial = (name || username).charAt(0).toUpperCase();
+  // A blank persona name falls back to the username too, not only a missing one.
+  const initial = (name?.trim() ? name : username).charAt(0).toUpperCase();
 
   if (failed) {
     return (
@@ -35,13 +35,17 @@ export function PlayerAvatar({ username, name, className }: PlayerAvatarProps) {
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    // Same-origin avatar the backend already caches: served as is, behind the session.
+    <Image
+      unoptimized
       src={`/api/players/${encodeURIComponent(username)}/avatar`}
       alt=""
-      loading="lazy"
+      width={184}
+      height={184}
       className={cn("rounded-full object-cover", className)}
-      onError={() => setFailed(true)}
+      onError={() => {
+        setFailedFor(username);
+      }}
     />
   );
 }

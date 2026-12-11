@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -24,20 +25,20 @@ export function GameCapsule({
   className,
   variant = "landscape",
   fallbackLabel,
-}: GameCapsuleProps) {
+}: GameCapsuleProps): React.JSX.Element {
   // portrait: cover → cropped landscape → placeholder; landscape: capsule → placeholder
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    setAttempt(0);
-  }, [appId, variant]);
+  // The failed attempts belong to one artwork: a new appId or variant starts over.
+  const artwork = `${appId}:${variant}`;
+  const [failures, setFailures] = useState({ artwork, attempt: 0 });
+  const attempt = failures.artwork === artwork ? failures.attempt : 0;
 
   const sources =
     variant === "portrait"
       ? [`/api/apps/${appId}/image?variant=portrait`, `/api/apps/${appId}/image`]
       : [`/api/apps/${appId}/image`];
 
-  if (appId <= 0 || attempt >= sources.length) {
+  const source = sources[attempt];
+  if (appId <= 0 || source === undefined) {
     return (
       <div
         aria-hidden
@@ -52,13 +53,17 @@ export function GameCapsule({
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={sources[attempt]}
+    // Same-origin artwork the backend already caches: served as is, behind the session.
+    <Image
+      unoptimized
+      src={source}
       alt=""
-      loading="lazy"
+      width={variant === "portrait" ? 600 : 231}
+      height={variant === "portrait" ? 900 : 87}
       className={cn("shrink-0 rounded-sm border border-border/60 object-cover", className)}
-      onError={() => setAttempt((current) => current + 1)}
+      onError={() => {
+        setFailures({ artwork, attempt: attempt + 1 });
+      }}
     />
   );
 }

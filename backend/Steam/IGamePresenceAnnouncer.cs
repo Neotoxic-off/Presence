@@ -5,7 +5,7 @@ namespace Presence.Steam;
 /// <summary>
 /// Announces the "in-game" presence for the configured apps.
 /// </summary>
-public interface IGamePresenceAnnouncer
+internal interface IGamePresenceAnnouncer
 {
     /// <summary>Apps announced by the next <see cref="Announce"/>, primary first.</summary>
     IReadOnlyList<uint> AppIds { get; }

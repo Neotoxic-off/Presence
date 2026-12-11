@@ -12,14 +12,14 @@ namespace Presence.Steam;
 /// plants"): the backing stat's current value against the target the schema
 /// declares. Null on achievements that are a plain one-shot flag.
 /// </summary>
-public sealed record AchievementCounter(double Current, double Min, double Max);
+internal sealed record AchievementCounter(double Current, double Min, double Max);
 
 /// <summary>
 /// One achievement of the announced game, as seen by one account: schema data
 /// (name, description, artwork) merged with the account's unlock state, the
 /// counter behind it when it has one, and the share of players who own it.
 /// </summary>
-public sealed record AchievementInfo(
+internal sealed record AchievementInfo(
     string ApiName,
     string Name,
     string? Description,
@@ -32,14 +32,14 @@ public sealed record AchievementInfo(
     AchievementCounter? Counter = null);
 
 /// <summary>Unlock count for the announced game, plus the achievement being chased.</summary>
-public sealed record AchievementProgress(int Unlocked, int Total, AchievementInfo? Pinned);
+internal sealed record AchievementProgress(int Unlocked, int Total, AchievementInfo? Pinned);
 
 /// <summary>
 /// Reads the achievement schema and unlock bits out of a ClientGetUserStats
 /// response. The schema is a binary KeyValues blob keyed by stat id; stats of
 /// type 4 are achievement bitfields and each bit is one achievement.
 /// </summary>
-public static class AchievementSchema
+internal static class AchievementSchema
 {
     public static IReadOnlyList<AchievementInfo> Parse(
         CMsgClientGetUserStatsResponse response,
@@ -175,7 +175,7 @@ public static class AchievementSchema
     /// achievement's progress node may reference. Steam ships the raw bits and
     /// omits stats still at zero, so a missing entry reads as 0 downstream.
     /// </summary>
-    private static IReadOnlyDictionary<string, double> ReadStatValues(
+    private static Dictionary<string, double> ReadStatValues(
         KeyValue stats,
         CMsgClientGetUserStatsResponse response)
     {
@@ -319,7 +319,7 @@ public static class AchievementSchema
 /// GetGlobalAchievementPercentagesForApp endpoint. Cached in memory for 12 h —
 /// these numbers move by fractions of a percent per week.
 /// </summary>
-public sealed class AchievementRates(IHttpClientFactory httpClientFactory, ILogger logger)
+internal sealed class AchievementRates(IHttpClientFactory httpClientFactory, TimeProvider clock, ILogger logger)
 {
     private const string GlobalPercentUrl =
         "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=";
@@ -335,7 +335,7 @@ public sealed class AchievementRates(IHttpClientFactory httpClientFactory, ILogg
         CancellationToken cancellationToken)
     {
         if (_cache.TryGetValue(appId, out CachedRates? cached) &&
-            DateTimeOffset.UtcNow - cached.FetchedAt < CacheLifetime)
+            clock.GetUtcNow() - cached.FetchedAt < CacheLifetime)
         {
             return cached.Rates;
         }
@@ -344,9 +344,9 @@ public sealed class AchievementRates(IHttpClientFactory httpClientFactory, ILogg
 
         try
         {
-            HttpClient client = httpClientFactory.CreateClient();
+            using HttpClient client = httpClientFactory.CreateClient();
             RatesEnvelope? envelope = await client.GetFromJsonAsync<RatesEnvelope>(
-                GlobalPercentUrl + appId, JsonOptions, cancellationToken);
+                GlobalPercentUrl + appId, JsonOptions, cancellationToken).ConfigureAwait(false);
 
             foreach (RateEntry entry in envelope?.Body?.Achievements ?? [])
             {
@@ -369,7 +369,7 @@ public sealed class AchievementRates(IHttpClientFactory httpClientFactory, ILogg
             }
         }
 
-        _cache[appId] = new CachedRates(DateTimeOffset.UtcNow, rates);
+        _cache[appId] = new CachedRates(clock.GetUtcNow(), rates);
         return rates;
     }
 

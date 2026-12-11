@@ -5,7 +5,7 @@ import { SESSION_COOKIE } from "@/lib/session";
 
 // Resolved at request time so the container's BACKEND_URL is honored
 // (rewrites in next.config are baked at build time in standalone output).
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:1011";
+const BACKEND_URL = process.env["BACKEND_URL"] ?? "http://localhost:1011";
 
 async function proxy(
   request: NextRequest,
@@ -38,7 +38,7 @@ async function proxy(
       method: request.method,
       headers,
       // Buffered as bytes, not text: backup restore uploads a zip.
-      body: hasBody ? await request.arrayBuffer() : undefined,
+      body: hasBody ? await request.arrayBuffer() : null,
       cache: "no-store",
     });
 
@@ -47,8 +47,7 @@ async function proxy(
     }
 
     const responseHeaders: Record<string, string> = {
-      "Content-Type":
-        response.headers.get("content-type") ?? "application/json",
+      "Content-Type": response.headers.get("content-type") ?? "application/json",
     };
     const cacheControl = response.headers.get("cache-control");
     if (cacheControl) {

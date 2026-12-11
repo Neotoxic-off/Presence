@@ -35,7 +35,7 @@ function CatalogOverlay({
 }: {
   target: CatalogTarget | null;
   onDone: () => void;
-}) {
+}): React.JSX.Element | null {
   if (!target) {
     return null;
   }
@@ -52,7 +52,7 @@ function CatalogOverlay({
   );
 }
 
-export default function ManagePage() {
+export default function ManagePage(): React.JSX.Element {
   const { accounts, error, setError } = useAccountsStream();
   const [editing, setEditing] = useState<Account | null>(null);
   const [catalogTarget, setCatalogTarget] = useState<CatalogTarget | null>(null);
@@ -65,27 +65,38 @@ export default function ManagePage() {
         <ErrorBanner message={error} />
 
         <AccountForm
+          key={editing?.username ?? "new"}
           editing={editing}
-          onSaved={() => setEditing(null)}
-          onCancelEdit={() => setEditing(null)}
-          onCreated={(username) =>
-            // Step 2: the account exists, now pick its games.
-            setCatalogTarget({ username, appId: 0, gameName: null, extraAppIds: [] })
-          }
+          onSaved={() => {
+            setEditing(null);
+          }}
+          onCancelEdit={() => {
+            setEditing(null);
+          }}
+          onCreated={(username) => {
+            setCatalogTarget({ username, appId: 0, gameName: null, extraAppIds: [] });
+          }}
         />
 
         <AccountsTable
           accounts={accounts}
           onEdit={setEditing}
           onError={setError}
-          onConfigureGames={(account) => setCatalogTarget(targetOf(account))}
+          onConfigureGames={(account) => {
+            setCatalogTarget(targetOf(account));
+          }}
         />
 
         <BulkImport onError={setError} />
         <BackupPanel onError={setError} />
       </main>
 
-      <CatalogOverlay target={catalogTarget} onDone={() => setCatalogTarget(null)} />
+      <CatalogOverlay
+        target={catalogTarget}
+        onDone={() => {
+          setCatalogTarget(null);
+        }}
+      />
     </div>
   );
 }

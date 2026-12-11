@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading.RateLimiting;
 using Presence.Api;
 using Xunit;
@@ -135,7 +136,7 @@ public sealed class AdminKeyAuthTests : IAsyncLifetime
     {
         using RateLimitLease spent = Host.FailedLogins.AttemptAcquire(ClientA, AuthEndpoints.MaxFailedLoginsPerClient);
 
-        using HttpResponseMessage response = await Host.Client.GetAsync("/api/accounts");
+        using HttpResponseMessage response = await Host.Client.GetAsync(new Uri("/api/accounts", UriKind.RelativeOrAbsolute));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -145,7 +146,7 @@ public sealed class AdminKeyAuthTests : IAsyncLifetime
     {
         await File.WriteAllTextAsync(Path.Combine(Host.DataDirectory, "secrets.key"), "key");
 
-        byte[] zip = await Host.Client.GetByteArrayAsync("/api/backup");
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
 
         using ZipArchive archive = new(new MemoryStream(zip));
         Assert.DoesNotContain(archive.Entries, entry => entry.Name is "secrets.key" or "sessions.json");
@@ -154,8 +155,8 @@ public sealed class AdminKeyAuthTests : IAsyncLifetime
     private async Task<string> LoginForTokenAsync()
     {
         using HttpResponseMessage response = await LoginAsync(ApiHost.AdminKey, ClientA);
-        LoginResult? result = await response.Content.ReadFromJsonAsync<LoginResult>();
-        return result?.Token ?? throw new InvalidOperationException("login returned no token");
+        JsonElement result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return result.GetProperty("token").GetString() ?? throw new InvalidOperationException("login returned no token");
     }
 
     private async Task<HttpResponseMessage> LoginAsync(string key, string clientAddress)
@@ -178,6 +179,4 @@ public sealed class AdminKeyAuthTests : IAsyncLifetime
         using HttpClient anonymous = new() { BaseAddress = Host.Client.BaseAddress };
         return await anonymous.SendAsync(request);
     }
-
-    private sealed record LoginResult(string Token);
 }

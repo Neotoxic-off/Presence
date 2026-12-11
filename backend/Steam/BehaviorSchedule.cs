@@ -9,7 +9,7 @@ namespace Presence.Steam;
 /// All times are UTC hours since midnight; a window starting past 24 h spills
 /// into the next day (a nerd going to bed at 01:30).
 /// </summary>
-public static class BehaviorSchedule
+internal static class BehaviorSchedule
 {
     /// <summary>True while the account should be showing as away.</summary>
     public static bool IsInBreak(AccountRecord account, DateTimeOffset nowUtc) =>
@@ -98,17 +98,15 @@ public static class BehaviorSchedule
 
         yield return (SleepStartFor(account, day), sleepHours);
 
-        if (breakHours > 0)
-        {
-            double phase = AccountPhase(account.Username);
-            Random breakRandom = new(DailySeed(account.Username, day) ^ 0x5EED);
-            double firstBreak = 9 + phase * 3 + breakRandom.NextDouble() * 3;   // ~09:00-15:00
-            double secondBreak = 16 + phase * 2 + breakRandom.NextDouble() * 3; // ~16:00-21:00
-            double half = breakHours / 2;
+        // breakHours is a quarter of a positive total, so always positive here.
+        double phase = AccountPhase(account.Username);
+        Random breakRandom = new(DailySeed(account.Username, day) ^ 0x5EED);
+        double firstBreak = 9 + phase * 3 + breakRandom.NextDouble() * 3;   // ~09:00-15:00
+        double secondBreak = 16 + phase * 2 + breakRandom.NextDouble() * 3; // ~16:00-21:00
+        double half = breakHours / 2;
 
-            yield return (firstBreak, half);
-            yield return (secondBreak, half);
-        }
+        yield return (firstBreak, half);
+        yield return (secondBreak, half);
     }
 
     /// <summary>
@@ -207,7 +205,8 @@ public static class BehaviorSchedule
             hash = unchecked(hash * 31 + character);
         }
 
-        return (Math.Abs(hash) % 1000) / 1000.0;
+        // long: Math.Abs(int.MinValue) overflows, and some usernames hash to it.
+        return (Math.Abs((long)hash) % 1000) / 1000.0;
     }
 
     /// <summary>Per-account bedtime (21:30–01:30) plus ±30 min of daily jitter.</summary>

@@ -2,8 +2,11 @@ using System.Text.Json;
 
 namespace Presence.Authentication;
 
-public static class SteamTokens
+internal static class SteamTokens
 {
+    private static readonly long MinUnixSeconds = DateTimeOffset.MinValue.ToUnixTimeSeconds();
+    private static readonly long MaxUnixSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+
     /// <summary>
     /// Expiry of a Steam refresh token (a JWT), or null when it cannot be parsed.
     /// </summary>
@@ -21,18 +24,29 @@ public static class SteamTokens
             return null;
         }
 
+        string payload = parts[1].Replace('-', '+').Replace('_', '/');
+        payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+        byte[] json = new byte[payload.Length];
+
+        if (!Convert.TryFromBase64String(payload, json, out int length))
+        {
+            return null;
+        }
+
         try
         {
-            string payload = parts[1].Replace('-', '+').Replace('_', '/');
-            payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+            using var document = JsonDocument.Parse(json.AsMemory(0, length));
 
-            using JsonDocument document = JsonDocument.Parse(Convert.FromBase64String(payload));
-
-            return document.RootElement.TryGetProperty("exp", out JsonElement exp)
-                ? DateTimeOffset.FromUnixTimeSeconds(exp.GetInt64())
-                : null;
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("exp", out JsonElement exp)
+                && exp.ValueKind == JsonValueKind.Number
+                && exp.TryGetInt64(out long seconds)
+                && seconds >= MinUnixSeconds
+                && seconds <= MaxUnixSeconds
+                    ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                    : null;
         }
-        catch
+        catch (JsonException)
         {
             return null;
         }

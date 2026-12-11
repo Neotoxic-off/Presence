@@ -12,7 +12,7 @@ namespace Presence.Steam;
 /// account" button grants; null when appdetails listed none (and in caches
 /// written before it was captured).
 /// </summary>
-public sealed record FreeGame(
+internal sealed record FreeGame(
     uint AppId,
     string Name,
     bool PermanentlyFree,
@@ -34,10 +34,11 @@ public sealed record FreeGame(
 /// here for the store-side claim. With <see cref="AutoClaim"/> on, every game the
 /// sweep newly finds is handed to <see cref="ClaimHandler"/> right away.
 /// </summary>
-public sealed partial class FreeGamesWatcher(
+internal sealed partial class FreeGamesWatcher(
     IHttpClientFactory httpClientFactory,
     string cachePath,
     DiscordNotifier notifier,
+    TimeProvider clock,
     ILogger logger,
     bool autoClaimDefault = false)
 {
@@ -61,7 +62,7 @@ public sealed partial class FreeGamesWatcher(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly string _settingsPath =
         Path.Combine(
             Path.GetDirectoryName(cachePath) ?? ".",
@@ -132,12 +133,12 @@ public sealed partial class FreeGamesWatcher(
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (DateTimeOffset.UtcNow - _lastRefresh >= RefreshInterval)
+                if (clock.GetUtcNow() - _lastRefresh >= RefreshInterval)
                 {
-                    await RefreshAsync(cancellationToken);
+                    await RefreshAsync(cancellationToken).ConfigureAwait(false);
                 }
 
-                await Task.Delay(TimeSpan.FromMinutes(30), cancellationToken);
+                await Task.Delay(TimeSpan.FromMinutes(30), clock, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -150,11 +151,11 @@ public sealed partial class FreeGamesWatcher(
     {
         try
         {
-            HttpClient client = httpClientFactory.CreateClient();
+            using HttpClient client = httpClientFactory.CreateClient();
             client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
 
-            string body = await client.GetStringAsync(SearchUrl, cancellationToken);
-            IReadOnlyList<uint> candidates = ParseCandidates(body).Take(MaxCandidates).ToList();
+            string body = await client.GetStringAsync(new Uri(SearchUrl), cancellationToken).ConfigureAwait(false);
+            var candidates = ParseCandidates(body).Take(MaxCandidates).ToList();
 
             logger.Information("Free-games sweep: {Count} candidate(s) from the store search", candidates.Count);
 
@@ -162,21 +163,21 @@ public sealed partial class FreeGamesWatcher(
 
             foreach (uint appId in candidates)
             {
-                if (await ConfirmAsync(appId, client, cancellationToken) is { } game)
+                if (await ConfirmAsync(appId, client, cancellationToken).ConfigureAwait(false) is { } game)
                 {
                     confirmed.Add(game);
                 }
 
-                await Task.Delay(ConfirmDelay, cancellationToken);
+                await Task.Delay(ConfirmDelay, clock, cancellationToken).ConfigureAwait(false);
             }
 
-            IReadOnlyList<FreeGame> fresh = Publish(confirmed);
+            List<FreeGame> fresh = Publish(confirmed);
 
             if (fresh.Count > 0 && AutoClaim && ClaimHandler is { } claim)
             {
                 try
                 {
-                    await claim(fresh, cancellationToken);
+                    await claim(fresh, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -184,7 +185,8 @@ public sealed partial class FreeGamesWatcher(
                 }
             }
 
-            return confirmed;
+            // The merged list: a game already known keeps its first-seen date.
+            return Current;
         }
         catch (Exception exception)
             when (exception is HttpRequestException or TaskCanceledException or JsonException)
@@ -204,7 +206,7 @@ public sealed partial class FreeGamesWatcher(
 
         try
         {
-            using JsonDocument document = JsonDocument.Parse(searchResponse);
+            using var document = JsonDocument.Parse(searchResponse);
 
             if (document.RootElement.TryGetProperty("results_html", out JsonElement results))
             {
@@ -242,11 +244,11 @@ public sealed partial class FreeGamesWatcher(
     {
         try
         {
-            await using Stream stream = await client.GetStreamAsync(AppDetailsUrl + appId, cancellationToken);
+            using Stream stream = await client.GetStreamAsync(new Uri(AppDetailsUrl + appId), cancellationToken).ConfigureAwait(false);
             using JsonDocument document =
-                await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+                await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            return ParseAppDetails(appId, document.RootElement, DateTimeOffset.UtcNow);
+            return ParseAppDetails(appId, document.RootElement, clock.GetUtcNow());
         }
         catch (Exception exception)
             when (exception is HttpRequestException or TaskCanceledException or JsonException)
@@ -343,14 +345,14 @@ public sealed partial class FreeGamesWatcher(
     /// announces what wasn't there before. Returns those new games, so the
     /// caller can auto-claim them.
     /// </summary>
-    private IReadOnlyList<FreeGame> Publish(IReadOnlyList<FreeGame> found)
+    private List<FreeGame> Publish(IReadOnlyList<FreeGame> found)
     {
         List<FreeGame> fresh;
         List<FreeGame> merged;
 
         lock (_gate)
         {
-            Dictionary<uint, FreeGame> known = _games.ToDictionary(game => game.AppId);
+            var known = _games.ToDictionary(game => game.AppId);
 
             merged = found
                 .Select(game => known.TryGetValue(game.AppId, out FreeGame? seen)
@@ -360,7 +362,7 @@ public sealed partial class FreeGamesWatcher(
 
             fresh = merged.Where(game => !known.ContainsKey(game.AppId)).ToList();
             _games = merged;
-            _lastRefresh = DateTimeOffset.UtcNow;
+            _lastRefresh = clock.GetUtcNow();
         }
 
         SaveToDisk(merged);
@@ -415,12 +417,12 @@ public sealed partial class FreeGamesWatcher(
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_settingsPath)) ?? ".");
             File.WriteAllText(
                 _settingsPath,
                 JsonSerializer.Serialize(new WatcherSettings(autoClaim), JsonOptions));
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.Warning(exception, "Could not write the free-games settings");
         }
@@ -456,10 +458,10 @@ public sealed partial class FreeGamesWatcher(
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(cachePath)) ?? ".");
             File.WriteAllText(cachePath, JsonSerializer.Serialize(games, JsonOptions));
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.Warning(exception, "Could not write the free-games cache");
         }

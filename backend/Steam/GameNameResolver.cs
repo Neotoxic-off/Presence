@@ -9,21 +9,25 @@ namespace Presence.Steam;
 /// the data volume. Lookups are non-blocking: unknown ids return null and are
 /// fetched in the background; failures are negative-cached to avoid hammering.
 /// </summary>
-public sealed class GameNameResolver
+internal sealed class GameNameResolver
 {
-    private static readonly HttpClient Http = new();
 
     private readonly string _path;
+    private readonly HttpClient _http;
     private readonly ILogger _logger;
-    private readonly ConcurrentDictionary<string, string> _names;
+    private ConcurrentDictionary<string, string> _names;
     private readonly ConcurrentDictionary<uint, byte> _pending = new();
 
-    public GameNameResolver(string path, ILogger logger)
+    public GameNameResolver(string path, HttpClient http, ILogger logger)
     {
         _path = path;
+        _http = http;
         _logger = logger;
         _names = Load();
     }
+
+    /// <summary>Re-reads the file after a restore replaced it.</summary>
+    public void Reload() => _names = Load();
 
     public string? GetName(uint appId)
     {
@@ -40,13 +44,13 @@ public sealed class GameNameResolver
         return null;
     }
 
-    private async Task FetchAsync(uint appId)
+    /// <summary>Looks the name up on the store and caches the answer, an empty one on failure.</summary>
+    public async Task FetchAsync(uint appId)
     {
         try
         {
-            string url =
-                $"https://store.steampowered.com/api/appdetails?appids={appId}&filters=basic";
-            using JsonDocument document = JsonDocument.Parse(await Http.GetStringAsync(url));
+            Uri url = new($"https://store.steampowered.com/api/appdetails?appids={appId}&filters=basic");
+            using var document = JsonDocument.Parse(await _http.GetStringAsync(url).ConfigureAwait(false));
 
             string resolved = "";
 
@@ -63,6 +67,7 @@ public sealed class GameNameResolver
             Save();
         }
         catch (Exception exception)
+            when (exception is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             _logger.Debug(exception, "Game name lookup failed for {AppId}", appId);
             _names[appId.ToString()] = "";
@@ -88,7 +93,7 @@ public sealed class GameNameResolver
                 }
             }
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
             _logger.Warning(exception, "Could not read game name cache {Path}", _path);
         }
@@ -100,10 +105,15 @@ public sealed class GameNameResolver
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            string? directory = Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
             File.WriteAllText(_path, JsonSerializer.Serialize(_names));
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.Warning(exception, "Could not write game name cache {Path}", _path);
         }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -12,14 +12,13 @@ const NAV = [
   { href: "/manage", label: "Manage" },
 ];
 
-function NavLinks() {
+function NavLinks(): React.JSX.Element {
   const pathname = usePathname();
 
   return (
     <nav className="scroll-x flex items-center gap-1">
       {NAV.map((item) => {
-        const active =
-          item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+        const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
 
         return (
           <Link
@@ -40,7 +39,9 @@ function NavLinks() {
   );
 }
 
-export function SiteHeader() {
+export function SiteHeader(): React.JSX.Element {
+  const router = useRouter();
+
   return (
     <header className="sticky top-0 z-10 border-b border-border/70 bg-background/85 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4 sm:px-6">
@@ -61,7 +62,8 @@ export function SiteHeader() {
           title="Sign out"
           onClick={() => {
             void fetch("/auth/logout", { method: "POST" }).then(() => {
-              window.location.href = "/login";
+              router.replace("/login");
+              router.refresh();
             });
           }}
         >

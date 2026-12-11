@@ -17,7 +17,7 @@ function formatDate(iso: string): string {
   });
 }
 
-function GiveawayRow({ giveaway }: { giveaway: StoreGiveaway }) {
+function GiveawayRow({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Element {
   return (
     <li className="flex items-center gap-3">
       <Badge variant="muted" className="shrink-0">
@@ -44,18 +44,18 @@ function GiveawayRow({ giveaway }: { giveaway: StoreGiveaway }) {
  * Free-to-keep games on other launchers. Alerts only: the backend never logs
  * into those stores, so each one is claimed by hand from its store page.
  */
-export function OtherStoresCard() {
+export function OtherStoresCard(): React.JSX.Element | null {
   const [giveaways, setGiveaways] = useState<StoreGiveaway[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     listOtherStoreGiveaways()
       .then(setGiveaways)
-      .catch((err: unknown) =>
+      .catch((err: unknown) => {
         setError(
           `Other stores' giveaways: ${err instanceof Error ? err.message : "Request failed"}`,
-        ),
-      );
+        );
+      });
   }, []);
 
   if (error) {

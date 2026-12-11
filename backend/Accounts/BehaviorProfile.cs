@@ -7,7 +7,7 @@ namespace Presence.Accounts;
 /// account+day, so restarts never shift the schedule.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum BehaviorProfile
+internal enum BehaviorProfile
 {
     /// <summary>Legacy behavior: HumanizeHoursPerDay drives the downtime.</summary>
     Custom,

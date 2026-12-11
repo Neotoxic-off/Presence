@@ -6,7 +6,7 @@ using Presence.Steam;
 namespace Presence.Api;
 
 /// <summary>One account to create, as parsed from a CSV line or a maFile.</summary>
-public sealed record ImportEntry(
+internal sealed record ImportEntry(
     string Username,
     string? Password,
     string? SharedSecret);
@@ -15,13 +15,13 @@ public sealed record ImportEntry(
 /// Raw import payload: CSV lines, one or several maFiles pasted together, or a
 /// mix. Parsing happens server-side so the same rules apply to every client.
 /// </summary>
-public sealed record ImportRequest(string? Text, bool? AutoStart);
+internal sealed record ImportRequest(string? Text, bool? AutoStart);
 
-public sealed record ImportOutcome(string Username, string Status, string? Detail);
+internal sealed record ImportOutcome(string Username, string Status, string? Detail);
 
-public sealed record ImportResponse(int Created, int Skipped, IReadOnlyList<ImportOutcome> Results);
+internal sealed record ImportResponse(int Created, int Skipped, IReadOnlyList<ImportOutcome> Results);
 
-public static class ImportEndpoints
+internal static class ImportEndpoints
 {
     private const int MaxAccounts = 200;
 
@@ -52,7 +52,7 @@ public static class ImportEndpoints
 
             foreach (ImportEntry entry in entries.Take(MaxAccounts))
             {
-                if (repository.Get(entry.Username) is not null)
+                if (repository.Find(entry.Username) is not null)
                 {
                     results.Add(new ImportOutcome(entry.Username, "skipped", "already exists"));
                     continue;
@@ -98,7 +98,7 @@ public static class ImportEndpoints
 /// same user fills it in.</item>
 /// </list>
 /// </summary>
-public static class ImportParser
+internal static class ImportParser
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -130,10 +130,10 @@ public static class ImportParser
 
             foreach (MaFile file in files ?? [])
             {
-                if (!string.IsNullOrWhiteSpace(file.AccountName))
+                if (file.AccountName?.Trim() is { } name && AccountRecord.IsValidUsername(name))
                 {
                     yield return new ImportEntry(
-                        file.AccountName.Trim(),
+                        name,
                         null,
                         string.IsNullOrWhiteSpace(file.SharedSecret) ? null : file.SharedSecret.Trim());
                 }
@@ -145,11 +145,8 @@ public static class ImportParser
     {
         try
         {
-            return block.StartsWith('[')
-                ? JsonSerializer.Deserialize<List<MaFile>>(block, JsonOptions)
-                : JsonSerializer.Deserialize<MaFile>(block, JsonOptions) is { } single
-                    ? [single]
-                    : null;
+            // A lone maFile reads as a list of one.
+            return JsonSerializer.Deserialize<List<MaFile>>(block.StartsWith('[') ? block : $"[{block}]", JsonOptions);
         }
         catch (JsonException)
         {
@@ -210,10 +207,8 @@ public static class ImportParser
         {
             string line = rawLine.Trim().TrimEnd(',');
 
-            // Skip blanks, comments and the header row.
-            if (line.Length == 0
-                || line.StartsWith('#')
-                || line.StartsWith("username", StringComparison.OrdinalIgnoreCase))
+            // Skip blanks and comments.
+            if (line.Length == 0 || line.StartsWith('#'))
             {
                 continue;
             }
@@ -221,9 +216,10 @@ public static class ImportParser
             string[] parts = line.Split(line.Contains(';') ? ';' : ',');
             string username = parts[0].Trim();
 
-            // Anything that isn't a Steam login is JSON left over from a maFile
-            // in the same paste, or punctuation — not an account.
-            if (!IsPlausibleUsername(username))
+            // Skip the header row, and anything that isn't a Steam login: JSON
+            // left over from a maFile in the same paste, or punctuation.
+            if (username.Equals("username", StringComparison.OrdinalIgnoreCase)
+                || !AccountRecord.IsValidUsername(username))
             {
                 continue;
             }
@@ -234,11 +230,6 @@ public static class ImportParser
                 parts.Length > 2 && parts[2].Trim().Length > 0 ? parts[2].Trim() : null);
         }
     }
-
-    /// <summary>Steam logins are 3-64 chars of letters, digits, '_' or '-'.</summary>
-    private static bool IsPlausibleUsername(string value) =>
-        value.Length is >= 3 and <= 64
-        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
     private sealed record MaFile(
         [property: JsonPropertyName("account_name")] string? AccountName,

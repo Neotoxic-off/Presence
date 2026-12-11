@@ -22,7 +22,7 @@ const OTHER_COLOR = "oklch(0.55 0.02 320)";
 
 const MAX_SLICES = 6;
 
-export function GameBreakdown({ games }: { games: GameSlice[] }) {
+export function GameBreakdown({ games }: { games: GameSlice[] }): React.JSX.Element | null {
   const ranked = [...games].filter((g) => g.minutes > 0).sort((a, b) => b.minutes - a.minutes);
   if (ranked.length === 0) return null;
 

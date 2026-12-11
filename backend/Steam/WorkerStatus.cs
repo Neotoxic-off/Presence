@@ -1,6 +1,6 @@
 namespace Presence.Steam;
 
-public enum WorkerStatus
+internal enum WorkerStatus
 {
     Stopped,
     Connecting,

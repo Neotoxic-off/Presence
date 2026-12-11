@@ -1,0 +1,271 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using Microsoft.Extensions.DependencyInjection;
+using Presence.Accounts;
+using Presence.Steam;
+using Xunit;
+
+namespace Presence.Tests;
+
+/// <summary>
+/// Backup and restore over HTTP: the zip carries exactly the state that cannot
+/// be rebuilt, comes back intact, and a crafted archive writes nothing else.
+/// </summary>
+public sealed class BackupEndpointsTests : ApiTest
+{
+    private const int Megabyte = 1024 * 1024;
+
+    private string TokenDirectory => Path.Combine(Host.DataDirectory, "tokens");
+
+    [Fact]
+    public async Task Backup_ZipsTheKnownFilesAndTheRefreshTokensOnly()
+    {
+        Host.Accounts.Upsert(new AccountRecord { Username = "alice", AutoStart = false });
+        await WriteDataAsync("stats.json", """{"playtime":{},"counters":{}}""");
+        await WriteDataAsync("events.json", "[]");
+        await WriteDataAsync("gamenames.json", "{}");
+        await WriteDataAsync("secrets.key", "key");
+        await WriteDataAsync("tokens/alice.token", "refresh");
+        await WriteDataAsync("tokens/notes.txt", "not a token");
+
+        using HttpResponseMessage response = await Host.Client.GetAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+
+        using ZipArchive archive = new(await response.Content.ReadAsStreamAsync());
+        Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
+        Assert.Matches(@"^presence-backup-\d{8}-\d{4}\.zip$", response.Content.Headers.ContentDisposition?.FileName);
+        Assert.Equal(
+            ["accounts.json", "events.json", "gamenames.json", "stats.json", "tokens/alice.token"],
+            archive.Entries.Select(entry => entry.FullName).Order());
+    }
+
+    [Fact]
+    public async Task Backup_OfAnEmptyDataFolder_IsAnEmptyZip()
+    {
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+
+        using ZipArchive archive = new(new MemoryStream(zip));
+        Assert.Empty(archive.Entries);
+    }
+
+    [Fact]
+    public async Task Restore_OfADownloadedBackup_BringsBackTheAccountsAndTokens()
+    {
+        Host.Accounts.Upsert(new AccountRecord { Username = "alice", Password = "pw", AutoStart = false });
+        await WriteDataAsync("tokens/alice.token", "refresh");
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        Host.Accounts.Delete("alice");
+        File.Delete(Path.Combine(TokenDirectory, "alice.token"));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, (await JsonOf(response)).GetProperty("restored").GetInt32());
+        Assert.Equal("pw", Host.Accounts.Find("alice")?.Password);
+        Assert.Equal("refresh", await File.ReadAllTextAsync(Path.Combine(TokenDirectory, "alice.token")));
+    }
+
+    [Fact]
+    public async Task Restore_WritesOnlyKnownFilesAndPlainTokenNames()
+    {
+        byte[] zip = Zip(
+            "../evil.json",
+            "other.json",
+            "secrets.key",
+            "sessions.json",
+            "tokens/../escape.token",
+            "tokens/sub/nested.token",
+            "tokens/readme.txt",
+            "tokens/bob.token");
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(1, (await JsonOf(response)).GetProperty("restored").GetInt32());
+        Assert.Equal(["bob.token"], Directory.GetFiles(TokenDirectory).Select(Path.GetFileName));
+        Assert.DoesNotContain(
+            Directory.GetFiles(Host.DataDirectory).Select(Path.GetFileName),
+            name => name is "other.json" or "secrets.key" or "escape.token" or "evil.json");
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(Host.DataDirectory) ?? "/", "evil.json")));
+    }
+
+    [Theory]
+    [InlineData("[{ not json", "accounts.json is not a valid account list: not valid JSON: ")]
+    [InlineData("""[{"username":"../x"}]""", "accounts.json is not a valid account list: account #1 has an invalid username")]
+    [InlineData("""[{"username":"bob"},null]""", "accounts.json is not a valid account list: account #2 is null")]
+    [InlineData(
+        """[{"username":"bob"},{"username":"BOB"}]""",
+        "accounts.json is not a valid account list: account #2 repeats the username of an earlier account (usernames ignore case)")]
+    public async Task Restore_WithAnUnusableAccountList_Returns400AndTouchesNothing(string accounts, string expectedError)
+    {
+        Host.Accounts.Upsert(new AccountRecord { Username = "alice", AutoStart = false });
+        string storedAccounts = await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "accounts.json"));
+        string? storedStats = await ReadIfAnyAsync("stats.json");
+        byte[] zip = ZipWithContent(
+            ("accounts.json", accounts),
+            ("stats.json", """{"Playtime":{},"Counters":{}}"""),
+            ("tokens/bob.token", "refresh"));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith(expectedError, await ErrorOf(response), StringComparison.Ordinal);
+        Assert.Equal(storedAccounts, await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "accounts.json")));
+        Assert.Equal(storedStats, await ReadIfAnyAsync("stats.json"));
+        Assert.False(File.Exists(Path.Combine(TokenDirectory, "bob.token")));
+        Assert.Equal("alice", Assert.Single(Host.Accounts.GetAll()).Username);
+    }
+
+    [Fact]
+    public async Task Restore_OfAnAccountListWithAByteOrderMark_IsAccepted()
+    {
+        byte[] zip = ZipWithContent(("accounts.json", "\uFEFF[{\"username\":\"bob\"}]"));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("bob", Host.Accounts.Find("bob")?.Username);
+    }
+
+    [Fact]
+    public async Task Restore_OfAnArchiveThatUnpacksPast64Mb_Returns400()
+    {
+        byte[] zip = ZipWithContent(("stats.json", new string(' ', (64 * Megabyte) + 1)));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("the archive unpacks to more than 64 MB", await ErrorOf(response));
+    }
+
+    [Fact]
+    public async Task Restore_OfABodyThatIsNotAZip_Returns400()
+    {
+        using HttpResponseMessage response = await RestoreAsync(Encoding.UTF8.GetBytes("not a zip"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith("not a readable zip: ", await ErrorOf(response), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_OfAnEmptyBody_Returns400()
+    {
+        using HttpResponseMessage response = await RestoreAsync([]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("expected a zip body of 1..32 MB", await ErrorOf(response));
+    }
+
+    [Theory]
+    [InlineData("application/zip; charset=binary")]
+    [InlineData("APPLICATION/ZIP")]
+    public async Task Restore_AcceptsTheZipTypeInAnyCaseAndWithParameters(string contentType)
+    {
+        using ByteArrayContent body = new(Encoding.UTF8.GetBytes("not a zip"));
+        body.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
+
+        using HttpResponseMessage response = await Host.Client.PostAsync(new Uri("/api/restore", UriKind.RelativeOrAbsolute), body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith("not a readable zip", await ErrorOf(response), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("application/json")]
+    [InlineData("application/zipper")]
+    public async Task Restore_WithoutTheZipType_Returns415(string? contentType)
+    {
+        using ByteArrayContent body = new(Zip("tokens/bob.token"));
+        body.Headers.ContentType = contentType is null ? null : MediaTypeHeaderValue.Parse(contentType);
+
+        using HttpResponseMessage response = await Host.Client.PostAsync(new Uri("/api/restore", UriKind.RelativeOrAbsolute), body);
+
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        Assert.Equal("expected Content-Type: application/zip", await ErrorOf(response));
+    }
+
+    [Fact]
+    public async Task Restore_JustUnderThe32MbCap_ReachesTheZipCheck()
+    {
+        using HttpResponseMessage response = await RestoreAsync(new byte[(32 * Megabyte) - 1]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith("not a readable zip", await ErrorOf(response), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_OverThe32MbCap_Returns413()
+    {
+        using HttpResponseMessage response = await RestoreAsync(new byte[(32 * Megabyte) + 1]);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Restore_ReplacesTheStatsActivityAndGameNamesHeldInMemory()
+    {
+        PresenceManager manager = Host.Services.GetRequiredService<PresenceManager>();
+        byte[] zip = ZipWithContent(
+            ("stats.json", """{"Playtime":{"alice":{"440":{"2026-12-01":120}}},"Counters":{}}"""),
+            ("events.json", """[{"Timestamp":"2026-12-01T00:00:00Z","Username":"alice","Level":"info","Message":"restored"}]"""),
+            ("gamenames.json", """{"440":"Team Fortress 2"}"""));
+        AccountRecord alice = new() { Username = "alice", AppId = 440 };
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        AccountSnapshot snapshot = manager.GetSnapshot(alice);
+        Assert.Equal(2, snapshot.EmulatedMinutes);
+        Assert.Equal("Team Fortress 2", snapshot.ResolvedGameName);
+        Assert.Equal("restored", Assert.Single(manager.GetRecentEvents(10)).Message);
+    }
+
+    private async Task WriteDataAsync(string relativePath, string content)
+    {
+        string path = Path.Combine(Host.DataDirectory, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? Host.DataDirectory);
+        await File.WriteAllTextAsync(path, content);
+    }
+
+    private async Task<string?> ReadIfAnyAsync(string relativePath)
+    {
+        string path = Path.Combine(Host.DataDirectory, relativePath);
+        return File.Exists(path) ? await File.ReadAllTextAsync(path) : null;
+    }
+
+    private async Task<HttpResponseMessage> RestoreAsync(byte[] zip)
+    {
+        using ByteArrayContent body = new(zip);
+        body.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        return await Host.Client.PostAsync(new Uri("/api/restore", UriKind.RelativeOrAbsolute), body);
+    }
+
+    private static byte[] ZipWithContent(params (string Name, string Content)[] entries)
+    {
+        MemoryStream buffer = new();
+
+        using (ZipArchive archive = new(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Array.ForEach(entries, entry =>
+            {
+                using StreamWriter writer = new(archive.CreateEntry(entry.Name).Open());
+                writer.Write(entry.Content);
+            });
+        }
+
+        return buffer.ToArray();
+    }
+
+    private static byte[] Zip(params string[] entryNames)
+    {
+        MemoryStream buffer = new();
+
+        using (ZipArchive archive = new(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Array.ForEach(entryNames, name => archive.CreateEntry(name).Open().Dispose());
+        }
+
+        return buffer.ToArray();
+    }
+}

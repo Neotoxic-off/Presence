@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Mvc;
 using Presence.Accounts;
 using Presence.Configuration;
 using Presence.Steam;
@@ -12,10 +13,13 @@ namespace Presence.Api;
 /// Artwork and the Steam app catalog are left out — they re-download on their
 /// own and would dwarf the archive.
 /// </summary>
-public static class BackupEndpoints
+internal static class BackupEndpoints
 {
     private const long MaxUploadBytes = 32 * 1024 * 1024;
     private const string TokensEntryPrefix = "tokens/";
+
+    /// <summary>Unpacked size cap: the archive is held in memory before anything is written.</summary>
+    private const long MaxRestoredBytes = 64 * 1024 * 1024;
 
     /// <summary>
     /// Archive entry name → the configured path it lives at. Paths are read
@@ -84,9 +88,9 @@ public static class BackupEndpoints
             }
 
             using MemoryStream buffer = new();
-            await httpRequest.Body.CopyToAsync(buffer);
+            await httpRequest.Body.CopyToAsync(buffer).ConfigureAwait(false);
 
-            if (buffer.Length == 0 || buffer.Length > MaxUploadBytes)
+            if (buffer.Length == 0)
             {
                 return Results.BadRequest(new
                 {
@@ -96,54 +100,109 @@ public static class BackupEndpoints
 
             buffer.Position = 0;
 
+            // Read and checked in full first: a bad backup never stops the
+            // workers nor touches the data folder.
+            RestorePlan plan = Plan(buffer, options);
+
+            if (plan.Error is { } error)
+            {
+                return Results.BadRequest(new { error });
+            }
+
             // Workers hold the files being replaced, and a restored account list
             // must not race a running session.
-            await manager.StopAllAsync();
+            await manager.StopAllAsync().ConfigureAwait(false);
 
-            try
+            foreach ((string path, byte[] content) in plan.Files)
             {
-                int written = Extract(buffer, options);
-                repository.Reload();
-                await manager.StartAllAutoStartAsync(CancellationToken.None);
+                new FileInfo(path).Directory?.Create();
+                await File.WriteAllBytesAsync(path, content, CancellationToken.None).ConfigureAwait(false);
+            }
 
-                return Results.Ok(new { restored = written });
-            }
-            catch (InvalidDataException exception)
-            {
-                return Results.BadRequest(new { error = $"not a readable zip: {exception.Message}" });
-            }
-        });
+            repository.Reload();
+            manager.ReloadData();
+            await manager.StartAllAutoStartAsync(CancellationToken.None).ConfigureAwait(false);
+
+            return Results.Ok(new { restored = plan.Files.Count });
+        })
+        // Kestrel's default 30 MB cap would otherwise refuse a body the message allows.
+        .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes));
     }
 
     private static bool IsZip(string? contentType) =>
         MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? type)
         && string.Equals(type.MediaType, "application/zip", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The files a restore writes, or why the archive is refused.</summary>
+    private sealed record RestorePlan(IReadOnlyList<(string Path, byte[] Content)> Files, string? Error);
+
+    private static RestorePlan Refuse(string error) => new([], error);
+
     /// <summary>
-    /// Extracts the known entries only. Anything else in the archive — nested
+    /// Reads the known entries only. Anything else in the archive — nested
     /// paths, traversal attempts, stray files — is ignored rather than trusted.
+    /// The account list must pass the same checks as the store's own file.
     /// </summary>
-    private static int Extract(Stream zip, PresenceOptions options)
+    private static RestorePlan Plan(Stream zip, PresenceOptions options)
     {
         Dictionary<string, string> files = FileMap(options);
-        using ZipArchive archive = new(zip, ZipArchiveMode.Read);
-        int written = 0;
+        List<(string Path, byte[] Content)> planned = [];
+        long total = 0;
 
-        foreach (ZipArchiveEntry entry in archive.Entries)
+        try
         {
-            string? target = TargetPath(entry.FullName, files, options);
+            using ZipArchive archive = new(zip, ZipArchiveMode.Read);
 
-            if (target is null)
+            foreach (ZipArchiveEntry entry in archive.Entries)
             {
-                continue;
-            }
+                if (TargetPath(entry.FullName, files, options) is not { } target)
+                {
+                    continue;
+                }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            entry.ExtractToFile(target, overwrite: true);
-            written++;
+                total += entry.Length;
+
+                if (total > MaxRestoredBytes)
+                {
+                    return Refuse($"the archive unpacks to more than {MaxRestoredBytes / 1024 / 1024} MB");
+                }
+
+                planned.Add((target, ReadEntry(entry)));
+            }
+        }
+        catch (InvalidDataException exception)
+        {
+            return Refuse($"not a readable zip: {exception.Message}");
         }
 
-        return written;
+        return AccountsProblem(planned, options.AccountsPath) is { } problem
+            ? Refuse($"accounts.json is not a valid account list: {problem}")
+            : new RestorePlan(planned, null);
+    }
+
+    private static byte[] ReadEntry(ZipArchiveEntry entry)
+    {
+        using Stream source = entry.Open();
+        using MemoryStream content = new();
+        source.CopyTo(content);
+        return content.ToArray();
+    }
+
+    private static string? AccountsProblem(List<(string Path, byte[] Content)> planned, string accountsPath)
+    {
+        foreach ((string path, byte[] content) in planned.Where(file => file.Path == accountsPath))
+        {
+            // Decoded like File.ReadAllText, which the store loads it with: a BOM is skipped.
+            using MemoryStream bytes = new(content);
+            using StreamReader reader = new(bytes);
+
+            if (AccountStoreFile.Parse(reader.ReadToEnd()).Error is { } error)
+            {
+                return error;
+            }
+        }
+
+        return null;
     }
 
     private static string? TargetPath(

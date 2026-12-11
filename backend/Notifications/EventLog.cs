@@ -3,24 +3,31 @@ using Serilog;
 
 namespace Presence.Notifications;
 
-public sealed record ActivityEvent(string Timestamp, string Username, string Level, string Message);
+internal sealed record ActivityEvent(string Timestamp, string Username, string Level, string Message);
 
 /// <summary>
 /// Ring buffer of recent activity events, persisted to the data volume so the
 /// dashboard log survives restarts.
 /// </summary>
-public sealed class EventLog
+internal sealed class EventLog
 {
     private const int Capacity = 200;
 
     private readonly string _path;
+    private readonly TimeProvider _clock;
     private readonly ILogger _logger;
-    private readonly object _gate = new();
-    private readonly LinkedList<ActivityEvent> _events;
+    private readonly Lock _gate = new();
+    private LinkedList<ActivityEvent> _events;
 
     public EventLog(string path, ILogger logger)
+        : this(path, TimeProvider.System, logger)
+    {
+    }
+
+    public EventLog(string path, TimeProvider clock, ILogger logger)
     {
         _path = path;
+        _clock = clock;
         _logger = logger;
         _events = Load();
     }
@@ -28,7 +35,7 @@ public sealed class EventLog
     public void Add(string username, string level, string message)
     {
         ActivityEvent entry = new(
-            DateTimeOffset.UtcNow.ToString("O"),
+            _clock.GetUtcNow().ToString("O"),
             username,
             level,
             message);
@@ -43,6 +50,15 @@ public sealed class EventLog
             }
 
             Save();
+        }
+    }
+
+    /// <summary>Re-reads the file after a restore replaced it.</summary>
+    public void Reload()
+    {
+        lock (_gate)
+        {
+            _events = Load();
         }
     }
 
@@ -69,7 +85,7 @@ public sealed class EventLog
                 }
             }
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
             _logger.Warning(exception, "Could not read event log {Path}", _path);
         }
@@ -81,10 +97,15 @@ public sealed class EventLog
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            string? directory = Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
             File.WriteAllText(_path, JsonSerializer.Serialize(_events));
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.Warning(exception, "Could not write event log {Path}", _path);
         }

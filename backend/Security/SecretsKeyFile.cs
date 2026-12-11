@@ -7,7 +7,7 @@ namespace Presence.Security;
 /// The secrets key used when PRESENCE_SECRETS_KEY is unset: generated once into
 /// the data volume (mode 600), so secrets are never stored in plaintext.
 /// </summary>
-public static class SecretsKeyFile
+internal static class SecretsKeyFile
 {
     private const int KeyBytes = 32;
 

@@ -1,7 +1,7 @@
 namespace Presence.Api;
 
 /// <summary>Normalises the per-app hour goals coming from the API.</summary>
-public static class GoalSanitizer
+internal static class GoalSanitizer
 {
     /// <summary>
     /// Keeps only positive goals on apps the account actually announces. The
@@ -17,7 +17,7 @@ public static class GoalSanitizer
     {
         HashSet<uint> announced = [primaryAppId, .. extraAppIds];
 
-        Dictionary<uint, double> cleaned = (goals ?? [])
+        var cleaned = (goals ?? [])
             .Where(pair => pair.Value > 0 && announced.Contains(pair.Key))
             .ToDictionary(pair => pair.Key, pair => Math.Clamp(pair.Value, 0, 100000));
 

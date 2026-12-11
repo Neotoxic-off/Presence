@@ -88,6 +88,16 @@ public sealed class SessionStoreTests : IDisposable
         Assert.False(store.IsValid("anything"));
     }
 
+    [Fact]
+    public void Create_WhenTheStoreFileCannotBeWritten_StillIssuesAValidToken()
+    {
+        SessionStore store = new(_directory, AdminKey, _clock, Logger.None);
+
+        string token = store.Create();
+
+        Assert.True(store.IsValid(token));
+    }
+
     private SessionStore Open(string adminKey) => new(StorePath, adminKey, _clock, Logger.None);
 
     private sealed class ManualClock : TimeProvider

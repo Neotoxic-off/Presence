@@ -11,7 +11,7 @@ namespace Presence.Security;
 /// SHA-256 hash and expiry, next to a hash of the admin key: a new key signs
 /// every session out.
 /// </summary>
-public sealed class SessionStore
+internal sealed class SessionStore
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
 

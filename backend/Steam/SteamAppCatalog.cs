@@ -5,9 +5,9 @@ using System.Text.Json.Serialization;
 
 namespace Presence.Steam;
 
-public sealed record CatalogEntry(uint AppId, string Name);
+internal sealed record CatalogEntry(uint AppId, string Name);
 
-public sealed record CatalogPage(int Total, int Page, int PageSize, IReadOnlyList<CatalogEntry> Items);
+internal sealed record CatalogPage(int Total, int Page, int PageSize, IReadOnlyList<CatalogEntry> Items);
 
 /// <summary>
 /// Browsable Steam game catalog backing the game picker.
@@ -20,10 +20,11 @@ public sealed record CatalogPage(int Total, int Page, int PageSize, IReadOnlyLis
 /// store search live, so any app remains findable; numeric queries resolve as
 /// a direct app id.
 /// </summary>
-public sealed class SteamAppCatalog(
+internal sealed class SteamAppCatalog(
     IHttpClientFactory httpClientFactory,
     string cachePath,
-    ILogger logger)
+    TimeProvider clock,
+    ILogger logger) : IDisposable
 {
     private const string SteamSpyPageUrl = "https://steamspy.com/api.php?request=all&page=";
     private const string StoreSearchUrl =
@@ -43,11 +44,13 @@ public sealed class SteamAppCatalog(
     private readonly ConcurrentDictionary<uint, bool> _isGame = new();
 
     private readonly SemaphoreSlim _loadGate = new(1, 1);
-    private readonly object _stateGate = new();
+    private readonly Lock _stateGate = new();
     private List<CatalogEntry> _entries = [];
     private int _pagesFetched;
     private bool _loaded;
     private Task? _topUpTask;
+
+    public void Dispose() => _loadGate.Dispose();
 
     public async Task<CatalogPage> SearchAsync(
         string? query,
@@ -59,9 +62,9 @@ public sealed class SteamAppCatalog(
 
         if (trimmed.Length == 0)
         {
-            await EnsureLoadedAsync(cancellationToken);
+            await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
-            IReadOnlyList<CatalogEntry> snapshot;
+            List<CatalogEntry> snapshot;
             lock (_stateGate)
             {
                 snapshot = _entries.ToList();
@@ -85,7 +88,7 @@ public sealed class SteamAppCatalog(
             return new CatalogPage(1, 0, pageSize, [known ?? new CatalogEntry(appId, trimmed)]);
         }
 
-        IReadOnlyList<CatalogEntry> found = await StoreSearchAsync(trimmed, cancellationToken);
+        IReadOnlyList<CatalogEntry> found = await StoreSearchAsync(trimmed, cancellationToken).ConfigureAwait(false);
         return new CatalogPage(found.Count, 0, pageSize, found);
     }
 
@@ -93,20 +96,20 @@ public sealed class SteamAppCatalog(
         string term,
         CancellationToken cancellationToken)
     {
-        HttpClient client = httpClientFactory.CreateClient();
+        using HttpClient client = httpClientFactory.CreateClient();
         string url = StoreSearchUrl + Uri.EscapeDataString(term);
 
         StoreSearchResponse? response =
-            await client.GetFromJsonAsync<StoreSearchResponse>(url, JsonOptions, cancellationToken);
+            await client.GetFromJsonAsync<StoreSearchResponse>(url, JsonOptions, cancellationToken).ConfigureAwait(false);
 
-        List<CatalogEntry> candidates = (response?.Items ?? [])
+        var candidates = (response?.Items ?? [])
             .Where(item => item.Type is null or "app")
             .Select(item => new CatalogEntry(item.Id, item.Name))
             .ToList();
 
         // storesearch labels DLC as plain apps; appdetails knows the real type.
         bool[] verdicts = await Task.WhenAll(
-            candidates.Select(entry => IsGameAsync(entry.AppId, client, cancellationToken)));
+            candidates.Select(entry => IsGameAsync(entry.AppId, client, cancellationToken))).ConfigureAwait(false);
 
         return candidates.Where((_, index) => verdicts[index]).ToList();
     }
@@ -120,14 +123,14 @@ public sealed class SteamAppCatalog(
 
         try
         {
-            await using Stream stream =
-                await client.GetStreamAsync(AppDetailsUrl + appId, cancellationToken);
+            using Stream stream =
+                await client.GetStreamAsync(new Uri(AppDetailsUrl + appId), cancellationToken).ConfigureAwait(false);
             using JsonDocument document =
-                await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+                await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            if (document.RootElement.TryGetProperty(appId.ToString(), out JsonElement entry) &&
-                entry.TryGetProperty("data", out JsonElement data) &&
-                data.TryGetProperty("type", out JsonElement type))
+            if (Property(document.RootElement, appId.ToString()) is { } entry &&
+                Property(entry, "data") is { } data &&
+                Property(data, "type") is { ValueKind: JsonValueKind.String } type)
             {
                 bool isGame = type.GetString() == "game";
                 _isGame[appId] = isGame;
@@ -155,7 +158,7 @@ public sealed class SteamAppCatalog(
             }
         }
 
-        await _loadGate.WaitAsync(cancellationToken);
+        await _loadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             lock (_stateGate)
@@ -171,7 +174,7 @@ public sealed class SteamAppCatalog(
 
             if (cached is null)
             {
-                List<CatalogEntry> firstPage = await FetchSteamSpyPageAsync(0, cancellationToken);
+                List<CatalogEntry> firstPage = await FetchSteamSpyPageAsync(0, cancellationToken).ConfigureAwait(false);
                 cached = new CatalogCache(1, firstPage);
                 SaveToDisk(cached);
             }
@@ -218,14 +221,14 @@ public sealed class SteamAppCatalog(
                     nextPage = _pagesFetched;
                 }
 
-                await Task.Delay(SteamSpyPageDelay);
+                await Task.Delay(SteamSpyPageDelay, clock).ConfigureAwait(false);
 
-                List<CatalogEntry> pageEntries = await FetchSteamSpyPageAsync(nextPage, CancellationToken.None);
+                List<CatalogEntry> pageEntries = await FetchSteamSpyPageAsync(nextPage, CancellationToken.None).ConfigureAwait(false);
 
                 CatalogCache snapshot;
                 lock (_stateGate)
                 {
-                    HashSet<uint> seen = _entries.Select(entry => entry.AppId).ToHashSet();
+                    var seen = _entries.Select(entry => entry.AppId).ToHashSet();
                     _entries.AddRange(pageEntries.Where(entry => seen.Add(entry.AppId)));
                     _pagesFetched = nextPage + 1;
                     snapshot = new CatalogCache(_pagesFetched, _entries.ToList());
@@ -245,7 +248,7 @@ public sealed class SteamAppCatalog(
                 }
             }
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException)
         {
             logger.Warning(exception, "Catalog top-up stopped; browse list stays partial");
         }
@@ -255,27 +258,32 @@ public sealed class SteamAppCatalog(
     {
         logger.Information("Fetching SteamSpy catalog page {Page}…", page);
 
-        HttpClient client = httpClientFactory.CreateClient();
+        using HttpClient client = httpClientFactory.CreateClient();
         client.Timeout = TimeSpan.FromSeconds(60);
 
-        await using Stream stream =
-            await client.GetStreamAsync(SteamSpyPageUrl + page, cancellationToken);
+        using Stream stream =
+            await client.GetStreamAsync(new Uri(SteamSpyPageUrl + page), cancellationToken).ConfigureAwait(false);
         using JsonDocument document =
-            await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException($"SteamSpy page {page} is not an object");
+        }
 
         List<CatalogEntry> entries = [];
 
         // Object keyed by app id; property order is SteamSpy's popularity order.
         foreach (JsonProperty property in document.RootElement.EnumerateObject())
         {
-            if (!property.Value.TryGetProperty("appid", out JsonElement idElement) ||
+            if (Property(property.Value, "appid") is not { ValueKind: JsonValueKind.Number } idElement ||
                 !idElement.TryGetUInt32(out uint appId) ||
                 appId == 0)
             {
                 continue;
             }
 
-            string? name = property.Value.TryGetProperty("name", out JsonElement nameElement)
+            string? name = Property(property.Value, "name") is { ValueKind: JsonValueKind.String } nameElement
                 ? nameElement.GetString()
                 : null;
 
@@ -295,7 +303,7 @@ public sealed class SteamAppCatalog(
         {
             FileInfo file = new(cachePath);
 
-            if (!file.Exists || DateTime.UtcNow - file.LastWriteTimeUtc > CacheLifetime)
+            if (!file.Exists || clock.GetUtcNow().UtcDateTime - file.LastWriteTimeUtc > CacheLifetime)
             {
                 return null;
             }
@@ -332,11 +340,16 @@ public sealed class SteamAppCatalog(
             using FileStream stream = File.Create(cachePath);
             JsonSerializer.Serialize(stream, cache, JsonOptions);
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.Warning(exception, "Failed to write catalog cache");
         }
     }
+
+    private static JsonElement? Property(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out JsonElement value)
+            ? value
+            : null;
 
     private sealed record CatalogCache(int Pages, List<CatalogEntry> Entries);
 

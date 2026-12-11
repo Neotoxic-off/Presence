@@ -1,10 +1,12 @@
+using Presence.Notifications;
+
 namespace Presence.Configuration;
 
 /// <summary>
 /// Immutable runtime configuration (paths and timings), sourced from environment variables.
 /// Accounts themselves live in the account store and are managed through the web UI.
 /// </summary>
-public sealed record PresenceOptions
+internal sealed record PresenceOptions
 {
     public required string TokenDirectory { get; init; }
 
@@ -44,19 +46,38 @@ public sealed record PresenceOptions
     /// <summary>Delay between account start-ups, to avoid hammering Steam logon servers.</summary>
     public TimeSpan StartStagger { get; init; } = TimeSpan.FromSeconds(3);
 
-    public static PresenceOptions FromEnvironment() => new()
+    public static PresenceOptions FromEnvironment() => FromLookup(Environment.GetEnvironmentVariable);
+
+    /// <summary>Reads each setting through <paramref name="lookup"/> (variable name to value, null when unset).</summary>
+    public static PresenceOptions FromLookup(Func<string, string?> lookup) => new()
     {
-        TokenDirectory = Environment.GetEnvironmentVariable("TOKEN_DIR") ?? "/data/tokens",
-        AccountsPath = Environment.GetEnvironmentVariable("ACCOUNTS_PATH") ?? "/data/accounts.json",
-        ImagesDirectory = Environment.GetEnvironmentVariable("IMAGES_DIR") ?? "/data/images",
-        StatsPath = Environment.GetEnvironmentVariable("STATS_PATH") ?? "/data/stats.json",
-        CatalogPath = Environment.GetEnvironmentVariable("CATALOG_PATH") ?? "/data/app-catalog.json",
-        FreeGamesPath = Environment.GetEnvironmentVariable("FREE_GAMES_PATH") ?? "/data/free-games.json",
+        TokenDirectory = lookup("TOKEN_DIR") ?? "/data/tokens",
+        AccountsPath = lookup("ACCOUNTS_PATH") ?? "/data/accounts.json",
+        ImagesDirectory = lookup("IMAGES_DIR") ?? "/data/images",
+        StatsPath = lookup("STATS_PATH") ?? "/data/stats.json",
+        CatalogPath = lookup("CATALOG_PATH") ?? "/data/app-catalog.json",
+        FreeGamesPath = lookup("FREE_GAMES_PATH") ?? "/data/free-games.json",
         OtherStoresFreeGamesPath =
-            Environment.GetEnvironmentVariable("OTHER_STORES_FREE_GAMES_PATH") ?? "/data/free-games-other-stores.json",
-        DiscordWebhookUrl = Environment.GetEnvironmentVariable("DISCORD_WEBHOOK_URL"),
-        SecretsKey = Environment.GetEnvironmentVariable("PRESENCE_SECRETS_KEY"),
+            lookup("OTHER_STORES_FREE_GAMES_PATH") ?? "/data/free-games-other-stores.json",
+        DiscordWebhookUrl = WebhookUrl(lookup("DISCORD_WEBHOOK_URL")),
+        SecretsKey = lookup("PRESENCE_SECRETS_KEY"),
         AutoClaimFreeGames =
-            Environment.GetEnvironmentVariable("AUTO_CLAIM_FREE_GAMES") is "1" or "true" or "TRUE",
+            lookup("AUTO_CLAIM_FREE_GAMES") is "1" or "true" or "TRUE",
     };
+
+    /// <summary>Same rule as the per-account webhooks; a bad value stops the start-up instead of every notification.</summary>
+    private static string? WebhookUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        string url = value.Trim();
+
+        return DiscordWebhook.IsValid(url)
+            ? url
+            : throw new InvalidOperationException(
+                "DISCORD_WEBHOOK_URL is not a Discord webhook URL (https://discord.com/api/webhooks/...); fix it or leave it empty to turn notifications off");
+    }
 }

@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { NextRequest } from "next/server";
+
+import { config, proxy } from "../proxy.ts";
+
+const SITE = "http://localhost:1010";
+
+function visit(path: string, cookie: string | null): Response {
+  const headers: Record<string, string> = cookie === null ? {} : { cookie };
+  return proxy(new NextRequest(`${SITE}${path}`, { headers }));
+}
+
+describe("page proxy", () => {
+  const redirects: [string, string, string | null, string][] = [
+    ["sends a visitor without a session to the login page", "/manage", null, `${SITE}/login`],
+    [
+      "sends a visitor with a session away from the login page",
+      "/login",
+      "presence_session=tok-1",
+      `${SITE}/`,
+    ],
+  ];
+
+  for (const [name, path, cookie, location] of redirects) {
+    it(name, () => {
+      const response = visit(path, cookie);
+
+      assert.deepEqual([response.status, response.headers.get("location")], [307, location]);
+    });
+  }
+
+  const passes: [string, string, string | null][] = [
+    ["lets a visitor with a session reach a page", "/manage", "presence_session=tok-1"],
+    ["lets a visitor without a session reach the login page", "/login", null],
+  ];
+
+  for (const [name, path, cookie] of passes) {
+    it(name, () => {
+      const response = visit(path, cookie);
+
+      assert.deepEqual(
+        [response.headers.get("x-middleware-next"), response.headers.get("location")],
+        ["1", null],
+      );
+    });
+  }
+});
+
+describe("page proxy matcher", () => {
+  const [pattern] = config.matcher;
+  const matcher = new RegExp(`^${pattern ?? ""}$`);
+
+  const cases: [string, boolean][] = [
+    ["/", true],
+    ["/manage", true],
+    ["/accounts/alice", true],
+    ["/login", true],
+    ["/api/accounts", false],
+    ["/auth/login", false],
+    ["/_next/static/chunk.js", false],
+    ["/favicon.ico", false],
+  ];
+
+  for (const [path, matched] of cases) {
+    it(`${matched ? "runs" : "does not run"} on ${path}`, () => {
+      assert.equal(matcher.test(path), matched);
+    });
+  }
+});

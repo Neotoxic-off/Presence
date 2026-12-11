@@ -1,17 +1,34 @@
 import { demoAchievements, isDemoAccount } from "@/lib/demo";
+import {
+  arrayOf,
+  type Guard,
+  isBoolean,
+  isNumber,
+  isRecord,
+  isString,
+  nullable,
+  objectOf,
+  oneOf,
+  optional,
+  recordOf,
+} from "@/lib/json-guards";
 
 /** Mirrors CustomGameTitle.MaxLength in backend/Api/CustomGameTitle.cs. */
 export const CUSTOM_GAME_TITLE_MAX_LENGTH = 64;
 
-export type AccountStatus =
-  | "Stopped"
-  | "Connecting"
-  | "Authenticating"
-  | "InGame"
-  | "Paused"
-  | "PlayingElsewhere"
-  | "InUseElsewhere"
-  | "Error";
+/** Mirrors WorkerStatus in backend/Steam/WorkerStatus.cs. */
+const ACCOUNT_STATUSES = [
+  "Stopped",
+  "Connecting",
+  "Authenticating",
+  "InGame",
+  "Paused",
+  "PlayingElsewhere",
+  "InUseElsewhere",
+  "Error",
+] as const;
+
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
 export interface GamePlaytime {
   appId: number;
@@ -31,7 +48,9 @@ export interface ConnectionCounters {
   sessionConflicts: number;
 }
 
-export type BehaviorProfile = "Custom" | "Human" | "Nerd" | "Shared";
+const BEHAVIOR_PROFILES = ["Custom", "Human", "Nerd", "Shared"] as const;
+
+export type BehaviorProfile = (typeof BEHAVIOR_PROFILES)[number];
 
 /** Progress of a "do X n times" achievement; null when it is a one-shot flag. */
 export interface AchievementCounter {
@@ -126,25 +145,28 @@ export interface CardDropGame {
   dropsRemaining: number;
 }
 
-export type TokenState = "missing" | "ok" | "expiring" | "expired";
+const TOKEN_STATES = ["missing", "ok", "expiring", "expired"] as const;
 
+export type TokenState = (typeof TOKEN_STATES)[number];
+
+/** Request body: JSON.stringify leaves out the fields set to undefined. */
 export interface AccountInput {
-  username?: string;
-  password?: string;
-  guardCode?: string;
+  username?: string | undefined;
+  password?: string | undefined;
+  guardCode?: string | undefined;
   appId?: number;
   extraAppIds?: number[];
-  gameName?: string;
+  gameName?: string | undefined;
   autoStart?: boolean;
   humanizeHours?: number;
   profile?: BehaviorProfile;
   richPresence?: Record<string, string>;
-  sharedSecret?: string;
+  sharedSecret?: string | undefined;
   goalHours?: number;
   /** Replaces the whole per-app goal map; app id → hours, 0 removes the goal. */
   goalHoursByApp?: Record<string, number>;
   /** Per-account Discord webhook; "" clears it back to the global one. */
-  discordWebhookUrl?: string;
+  discordWebhookUrl?: string | undefined;
   /** Profile "playing" text, max 64 chars; "" turns it off. */
   customGameTitle?: string;
   farmCards?: boolean;
@@ -221,36 +243,6 @@ export interface CatalogPage {
   items: CatalogEntry[];
 }
 
-const BASE = "/api/accounts";
-
-async function ensureOk(response: Response): Promise<Response> {
-  if (response.status === 401 && typeof window !== "undefined") {
-    // Missing, expired or revoked session: clear the cookie so the login page is reachable
-    // (proxy.ts redirects cookie-holders away from /login), then go there.
-    await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
-    window.location.href = "/login";
-    throw new Error("Signed out: invalid admin key");
-  }
-  if (!response.ok) {
-    let message = `${response.status} ${response.statusText}`;
-    try {
-      const body = (await response.json()) as { error?: string };
-      if (body.error) {
-        message = body.error;
-      }
-    } catch {
-      // keep default message
-    }
-    throw new Error(message);
-  }
-  return response;
-}
-
-export async function listAccounts(): Promise<Account[]> {
-  const response = await ensureOk(await fetch(BASE, { cache: "no-store" }));
-  return (await response.json()) as Account[];
-}
-
 export interface ActivityEvent {
   timestamp: string;
   username: string;
@@ -258,11 +250,198 @@ export interface ActivityEvent {
   message: string;
 }
 
+export interface RestoreResult {
+  restored: number;
+}
+
+export const isBehaviorProfile: Guard<BehaviorProfile> = oneOf(BEHAVIOR_PROFILES);
+
+const isAchievement = objectOf<Achievement>({
+  apiName: isString,
+  name: isString,
+  description: nullable(isString),
+  icon: nullable(isString),
+  iconGray: nullable(isString),
+  hidden: isBoolean,
+  unlocked: isBoolean,
+  unlockedAt: nullable(isNumber),
+  globalPercent: nullable(isNumber),
+  counter: nullable(
+    objectOf<AchievementCounter>({ current: isNumber, min: isNumber, max: isNumber }),
+  ),
+});
+
+const isAccount = objectOf<Account>({
+  username: isString,
+  personaName: nullable(isString),
+  personaState: nullable(isString),
+  appId: isNumber,
+  extraAppIds: arrayOf(isNumber),
+  gameName: nullable(isString),
+  hasPassword: isBoolean,
+  autoStart: isBoolean,
+  humanizeHours: isNumber,
+  profile: isBehaviorProfile,
+  richPresence: nullable(recordOf(isString)),
+  hasSharedSecret: isBoolean,
+  hasDiscordWebhook: isBoolean,
+  goalHours: isNumber,
+  goalHoursByApp: recordOf(isNumber),
+  manuallyPaused: isBoolean,
+  status: oneOf(ACCOUNT_STATUSES),
+  lastError: nullable(isString),
+  emulatedMinutes: isNumber,
+  steamPlaytimeMinutes: nullable(isNumber),
+  emulatedByGame: arrayOf(
+    objectOf<GamePlaytime>({ appId: isNumber, minutes: isNumber, name: nullable(isString) }),
+  ),
+  daily: arrayOf(objectOf<DailyPlaytime>({ date: isString, minutes: isNumber })),
+  counters: objectOf<ConnectionCounters>({
+    connects: isNumber,
+    auths: isNumber,
+    disconnects: isNumber,
+    sessionConflicts: isNumber,
+  }),
+  pinnedAchievement: nullable(isString),
+  achievements: nullable(
+    objectOf<AchievementProgress>({
+      unlocked: isNumber,
+      total: isNumber,
+      pinned: nullable(isAchievement),
+    }),
+  ),
+  tokenState: oneOf(TOKEN_STATES),
+  tokenExpiresAt: nullable(isNumber),
+  customGameTitle: nullable(isString),
+  health: nullable(
+    objectOf<AccountHealth>({
+      walletCents: nullable(isNumber),
+      walletCurrency: nullable(isString),
+      vacBannedApps: nullable(arrayOf(isNumber)),
+      isLimited: nullable(isBoolean),
+    }),
+  ),
+  farmCards: isBoolean,
+  cardDrops: nullable(
+    arrayOf(objectOf<CardDropGame>({ appId: isNumber, dropsRemaining: isNumber })),
+  ),
+});
+
+/** Validates a pushed or fetched account list. */
+export const isAccountList: Guard<Account[]> = arrayOf(isAccount);
+
+const isActivityEvents = arrayOf(
+  objectOf<ActivityEvent>({
+    timestamp: isString,
+    username: isString,
+    level: isString,
+    message: isString,
+  }),
+);
+
+const isAppSearchResults = arrayOf(objectOf<AppSearchResult>({ appId: isNumber, name: isString }));
+
+const isCatalogPage = objectOf<CatalogPage>({
+  total: isNumber,
+  page: isNumber,
+  pageSize: isNumber,
+  items: arrayOf(objectOf<CatalogEntry>({ appId: isNumber, name: isString })),
+});
+
+const isAchievementList = objectOf<AchievementList>({
+  ready: isBoolean,
+  connected: isBoolean,
+  pinnedAchievement: nullable(isString),
+  achievements: arrayOf(isAchievement),
+});
+
+const isFreeLicenseResult = objectOf<FreeLicenseResult>({
+  ok: isBoolean,
+  granted: arrayOf(isNumber),
+  message: isString,
+  storeOnly: optional(nullable(arrayOf(isNumber))),
+});
+
+const isFreeGamesResponse = objectOf<FreeGamesResponse>({
+  games: arrayOf(
+    objectOf<FreeGame>({
+      appId: isNumber,
+      name: isString,
+      permanentlyFree: isBoolean,
+      firstSeen: isString,
+      packageId: optional(nullable(isNumber)),
+    }),
+  ),
+  lastRefresh: nullable(isString),
+  autoClaim: isBoolean,
+});
+
+const isStoreGiveaways = arrayOf(
+  objectOf<StoreGiveaway>({
+    key: isString,
+    store: isString,
+    title: isString,
+    url: isString,
+    imageUrl: nullable(isString),
+    startDate: isString,
+    endDate: isString,
+    upcoming: isBoolean,
+  }),
+);
+
+const isImportResponse = objectOf<ImportResponse>({
+  created: isNumber,
+  skipped: isNumber,
+  results: arrayOf(
+    objectOf<ImportOutcome>({
+      username: isString,
+      status: oneOf(["created", "skipped"]),
+      detail: nullable(isString),
+    }),
+  ),
+});
+
+const isRestoreResult = objectOf<RestoreResult>({ restored: isNumber });
+
+const BASE = "/api/accounts";
+
+function errorMessageOf(body: unknown): string | null {
+  return isRecord(body) && isString(body["error"]) && body["error"] !== "" ? body["error"] : null;
+}
+
+async function ensureOk(response: Response): Promise<Response> {
+  if (response.status === 401 && typeof window !== "undefined") {
+    // Missing, expired or revoked session: clear the cookie so the login page is reachable
+    // (proxy.ts redirects cookie-holders away from /login), then go there.
+    await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    // Full page load on purpose: every piece of client state goes once the session is gone.
+    window.location.replace(new URL("/login", window.location.origin));
+    throw new Error("Signed out: invalid admin key");
+  }
+  if (!response.ok) {
+    // A non-JSON error page keeps the status line as the message.
+    const body: unknown = await response.json().catch(() => null);
+    throw new Error(errorMessageOf(body) ?? `${response.status} ${response.statusText}`);
+  }
+  return response;
+}
+
+async function readJson<T>(response: Response, guard: Guard<T>): Promise<T> {
+  const body: unknown = await response.json();
+  if (!guard(body)) {
+    throw new Error(`Unexpected response shape from ${response.url}`);
+  }
+  return body;
+}
+
+export async function listAccounts(): Promise<Account[]> {
+  const response = await ensureOk(await fetch(BASE, { cache: "no-store" }));
+  return readJson(response, isAccountList);
+}
+
 export async function listEvents(limit = 50): Promise<ActivityEvent[]> {
-  const response = await ensureOk(
-    await fetch(`/api/events?limit=${limit}`, { cache: "no-store" }),
-  );
-  return (await response.json()) as ActivityEvent[];
+  const response = await ensureOk(await fetch(`/api/events?limit=${limit}`, { cache: "no-store" }));
+  return readJson(response, isActivityEvents);
 }
 
 export async function searchApps(query: string): Promise<AppSearchResult[]> {
@@ -271,23 +450,19 @@ export async function searchApps(query: string): Promise<AppSearchResult[]> {
       cache: "no-store",
     }),
   );
-  return (await response.json()) as AppSearchResult[];
+  return readJson(response, isAppSearchResults);
 }
 
-export async function browseCatalog(
-  query: string,
-  page = 0,
-  pageSize = 60,
-): Promise<CatalogPage> {
+export async function browseCatalog(query: string, page = 0, pageSize = 60): Promise<CatalogPage> {
   const params = new URLSearchParams({
     query,
     page: String(page),
     pageSize: String(pageSize),
   });
   const response = await ensureOk(
-    await fetch(`/api/apps/catalog?${params}`, { cache: "no-store" }),
+    await fetch(`/api/apps/catalog?${params.toString()}`, { cache: "no-store" }),
   );
-  return (await response.json()) as CatalogPage;
+  return readJson(response, isCatalogPage);
 }
 
 export async function createAccount(input: AccountInput): Promise<void> {
@@ -300,10 +475,7 @@ export async function createAccount(input: AccountInput): Promise<void> {
   );
 }
 
-export async function updateAccount(
-  username: string,
-  input: AccountInput,
-): Promise<void> {
+export async function updateAccount(username: string, input: AccountInput): Promise<void> {
   if (isDemoAccount(username)) {
     return; // demo account: nothing to call
   }
@@ -365,9 +537,7 @@ export async function pauseAccount(username: string): Promise<void> {
   );
 }
 
-export async function listAchievements(
-  username: string,
-): Promise<AchievementList> {
+export async function listAchievements(username: string): Promise<AchievementList> {
   if (isDemoAccount(username)) {
     return demoAchievements();
   }
@@ -377,14 +547,11 @@ export async function listAchievements(
       cache: "no-store",
     }),
   );
-  return (await response.json()) as AchievementList;
+  return readJson(response, isAchievementList);
 }
 
 /** Pass null to unpin. */
-export async function pinAchievement(
-  username: string,
-  apiName: string | null,
-): Promise<void> {
+export async function pinAchievement(username: string, apiName: string | null): Promise<void> {
   if (isDemoAccount(username)) {
     return; // demo account: nothing to call
   }
@@ -430,38 +597,30 @@ export async function claimFreeLicenses(
       body: JSON.stringify({ appIds: appIds ?? null }),
     }),
   );
-  return (await response.json()) as FreeLicenseResult;
+  return readJson(response, isFreeLicenseResult);
 }
 
 export async function listFreeGames(): Promise<FreeGamesResponse> {
-  const response = await ensureOk(
-    await fetch("/api/free-games", { cache: "no-store" }),
-  );
-  return (await response.json()) as FreeGamesResponse;
+  const response = await ensureOk(await fetch("/api/free-games", { cache: "no-store" }));
+  return readJson(response, isFreeGamesResponse);
 }
 
 export async function listOtherStoreGiveaways(): Promise<StoreGiveaway[]> {
-  const response = await ensureOk(
-    await fetch("/api/free-games/other", { cache: "no-store" }),
-  );
-  return (await response.json()) as StoreGiveaway[];
+  const response = await ensureOk(await fetch("/api/free-games/other", { cache: "no-store" }));
+  return readJson(response, isStoreGiveaways);
 }
 
 /** Runs a sweep now instead of waiting for the next cycle (takes ~1 min). */
 export async function refreshFreeGames(): Promise<FreeGamesResponse> {
-  const response = await ensureOk(
-    await fetch("/api/free-games/refresh", { method: "POST" }),
-  );
-  return (await response.json()) as FreeGamesResponse;
+  const response = await ensureOk(await fetch("/api/free-games/refresh", { method: "POST" }));
+  return readJson(response, isFreeGamesResponse);
 }
 
 /**
  * Turns unattended claiming on or off. Once on, every sweep that finds a new
  * free game claims it on all running accounts without anyone clicking.
  */
-export async function setFreeGamesAutoClaim(
-  enabled: boolean,
-): Promise<FreeGamesResponse> {
+export async function setFreeGamesAutoClaim(enabled: boolean): Promise<FreeGamesResponse> {
   const response = await ensureOk(
     await fetch("/api/free-games/auto-claim", {
       method: "POST",
@@ -469,7 +628,7 @@ export async function setFreeGamesAutoClaim(
       body: JSON.stringify({ enabled }),
     }),
   );
-  return (await response.json()) as FreeGamesResponse;
+  return readJson(response, isFreeGamesResponse);
 }
 
 /** Claims every currently-free game on one running account. */
@@ -485,14 +644,11 @@ export async function claimFreeGames(username: string): Promise<FreeLicenseResul
       body: JSON.stringify({ username }),
     }),
   );
-  return (await response.json()) as FreeLicenseResult;
+  return readJson(response, isFreeLicenseResult);
 }
 
 /** Bulk creation from pasted CSV lines and/or maFiles. */
-export async function importAccounts(
-  text: string,
-  autoStart: boolean,
-): Promise<ImportResponse> {
+export async function importAccounts(text: string, autoStart: boolean): Promise<ImportResponse> {
   const response = await ensureOk(
     await fetch(`${BASE}/import`, {
       method: "POST",
@@ -500,11 +656,11 @@ export async function importAccounts(
       body: JSON.stringify({ text, autoStart }),
     }),
   );
-  return (await response.json()) as ImportResponse;
+  return readJson(response, isImportResponse);
 }
 
 /** Uploads a backup zip; the backend stops the workers, restores and restarts. */
-export async function restoreBackup(file: File): Promise<{ restored: number }> {
+export async function restoreBackup(file: File): Promise<RestoreResult> {
   const response = await ensureOk(
     await fetch("/api/restore", {
       method: "POST",
@@ -512,5 +668,5 @@ export async function restoreBackup(file: File): Promise<{ restored: number }> {
       body: file,
     }),
   );
-  return (await response.json()) as { restored: number };
+  return readJson(response, isRestoreResult);
 }

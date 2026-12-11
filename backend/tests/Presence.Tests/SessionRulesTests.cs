@@ -1,0 +1,76 @@
+using Presence.Steam;
+using SteamKit2;
+using Xunit;
+
+namespace Presence.Tests;
+
+/// <summary>What a live session decides on Steam's answers: retry, back off, notify or stay quiet.</summary>
+public sealed class SessionRulesTests
+{
+    private static readonly DateTimeOffset Now = ManualClock.Start;
+
+    [Theory]
+    [InlineData(EResult.InvalidPassword, true)]
+    [InlineData(EResult.AccessDenied, true)]
+    [InlineData(EResult.Expired, true)]
+    [InlineData(EResult.ServiceUnavailable, false)]
+    [InlineData(EResult.OK, false)]
+    public void IsTokenRejected_OnlyForResultsThatKillTheToken(EResult result, bool expected) =>
+        Assert.Equal(expected, SessionRules.IsTokenRejected(result));
+
+    [Theory]
+    [InlineData(EResult.LoggedInElsewhere, true)]
+    [InlineData(EResult.LogonSessionReplaced, true)]
+    [InlineData(EResult.ServiceUnavailable, false)]
+    public void IsSessionConflict_OnlyWhenTheAccountIsUsedElsewhere(EResult result, bool expected) =>
+        Assert.Equal(expected, SessionRules.IsSessionConflict(result));
+
+    [Theory]
+    [InlineData(15 * 60, false)]
+    [InlineData((15 * 60) + 1, true)]
+    public void StartsNewConflictEpisode_AfterMoreThanFifteenStableMinutes(int secondsSinceLogon, bool expected) =>
+        Assert.Equal(
+            expected,
+            SessionRules.StartsNewConflictEpisode(Now - TimeSpan.FromSeconds(secondsSinceLogon), Now));
+
+    [Theory]
+    [InlineData(10 * 60, false)]
+    [InlineData((10 * 60) + 1, true)]
+    public void IsConnectNoticeDue_AfterMoreThanTenMinutes(int secondsSinceNotice, bool expected) =>
+        Assert.Equal(expected, SessionRules.IsConnectNoticeDue(Now - TimeSpan.FromSeconds(secondsSinceNotice), Now));
+
+    [Theory]
+    [InlineData(89, false)]
+    [InlineData(90, true)]
+    public void IsRecoveryStable_AfterNinetySecondsInGame(int secondsInGame, bool expected) =>
+        Assert.Equal(expected, SessionRules.IsRecoveryStable(Now - TimeSpan.FromSeconds(secondsInGame), Now));
+
+    [Theory]
+    [InlineData(15, 1, 15)]
+    [InlineData(15, 2, 30)]
+    [InlineData(15, 3, 60)]
+    [InlineData(15, 6, 300)]
+    [InlineData(15, 20, 300)]
+    public void ReconnectDelay_TransientFailure_DoublesUpToFiveMinutes(int baseSeconds, int attempt, int expectedSeconds) =>
+        Assert.Equal(
+            TimeSpan.FromSeconds(expectedSeconds),
+            SessionRules.ReconnectDelay(TimeSpan.FromSeconds(baseSeconds), sessionConflict: false, attempt));
+
+    [Theory]
+    [InlineData(15, 300)]
+    [InlineData(600, 600)]
+    public void ReconnectDelay_SessionConflict_WaitsAtLeastFiveMinutes(int baseSeconds, int expectedSeconds) =>
+        Assert.Equal(
+            TimeSpan.FromSeconds(expectedSeconds),
+            SessionRules.ReconnectDelay(TimeSpan.FromSeconds(baseSeconds), sessionConflict: true, attempt: 1));
+
+    [Theory]
+    [InlineData(0, EPersonaState.Online)]
+    [InlineData(67, EPersonaState.Online)]
+    [InlineData(68, EPersonaState.Away)]
+    [InlineData(89, EPersonaState.Away)]
+    [InlineData(90, EPersonaState.Snooze)]
+    [InlineData(99, EPersonaState.Snooze)]
+    public void PersonaForRoll_IsMostlyOnlineSometimesAwayRarelySnooze(int roll, EPersonaState expected) =>
+        Assert.Equal(expected, SessionRules.PersonaForRoll(roll));
+}

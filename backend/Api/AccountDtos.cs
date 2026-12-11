@@ -3,7 +3,7 @@ using Presence.Steam;
 
 namespace Presence.Api;
 
-public sealed record AccountDto(
+internal sealed record AccountDto(
     string Username,
     string? PersonaName,
     string? PersonaState,
@@ -71,23 +71,23 @@ public sealed record AccountDto(
 }
 
 /// <summary>Pins the achievement to chase, or clears it when the name is empty.</summary>
-public sealed record PinAchievementRequest(string? ApiName);
+internal sealed record PinAchievementRequest(string? ApiName);
 
 /// <summary>Apps whose free license should be claimed; empty = the announced games.</summary>
-public sealed record FreeLicenseRequest(uint[]? AppIds);
+internal sealed record FreeLicenseRequest(uint[]? AppIds);
 
 /// <summary>
 /// Achievement list for one account. <paramref name="Ready"/> is false while
 /// the worker is stopped or still fetching, which is a normal state rather
 /// than an error.
 /// </summary>
-public sealed record AchievementListResponse(
+internal sealed record AchievementListResponse(
     bool Ready,
     bool Connected,
     string? PinnedAchievement,
     IReadOnlyList<AchievementInfo> Achievements);
 
-public sealed record CreateAccountRequest(
+internal sealed record CreateAccountRequest(
     string? Username,
     string? Password,
     string? GuardCode,
@@ -107,7 +107,7 @@ public sealed record CreateAccountRequest(
     // Shown on the profile as the game played; empty string turns it off.
     string? CustomGameTitle = null);
 
-public sealed record UpdateAccountRequest(
+internal sealed record UpdateAccountRequest(
     string? Password,
     string? GuardCode,
     uint? AppId,

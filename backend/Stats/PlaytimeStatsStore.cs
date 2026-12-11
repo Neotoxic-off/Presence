@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Serilog;
 
 namespace Presence.Stats;
@@ -9,13 +10,15 @@ namespace Presence.Stats;
 /// Shape: { "playtime": { user: { appId: { "yyyy-MM-dd": seconds } } },
 ///          "counters": { user: { name: count } } }.
 /// </summary>
-public sealed class PlaytimeStatsStore
+internal sealed class PlaytimeStatsStore : IDisposable
 {
     public const string CounterConnects = "connects";
     public const string CounterAuths = "auths";
     public const string CounterDisconnects = "disconnects";
     public const string CounterSessionConflicts = "sessionConflicts";
 
+    // Populate keeps the case-insensitive dictionaries the properties start with.
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     private sealed class StoreShape
     {
         public Dictionary<string, Dictionary<string, Dictionary<string, long>>> Playtime { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -29,16 +32,23 @@ public sealed class PlaytimeStatsStore
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(30);
 
     private readonly string _path;
+    private readonly TimeProvider _clock;
     private readonly ILogger _logger;
-    private readonly object _gate = new();
-    private readonly StoreShape _data;
+    private readonly Lock _gate = new();
+    private StoreShape _data;
     private readonly Timer _saveTimer;
     private bool _dirty;
     private DateTime _lastCompaction = DateTime.MinValue;
 
     public PlaytimeStatsStore(string path, ILogger logger)
+        : this(path, TimeProvider.System, logger)
+    {
+    }
+
+    public PlaytimeStatsStore(string path, TimeProvider clock, ILogger logger)
     {
         _path = path;
+        _clock = clock;
         _logger = logger;
         _data = Load();
         _saveTimer = new Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
@@ -71,12 +81,24 @@ public sealed class PlaytimeStatsStore
         }
     }
 
+    /// <summary>Re-reads the file after a restore replaced it; pending changes are dropped.</summary>
+    public void Reload()
+    {
+        lock (_gate)
+        {
+            _data = Load();
+            _dirty = false;
+        }
+    }
+
+    public void Dispose() => _saveTimer.Dispose();
+
     public long GetSeconds(string username, uint appId)
     {
         lock (_gate)
         {
-            return _data.Playtime.TryGetValue(username, out var apps)
-                && apps.TryGetValue(appId.ToString(), out var days)
+            return _data.Playtime.TryGetValue(username, out Dictionary<string, Dictionary<string, long>>? apps)
+                && apps.TryGetValue(appId.ToString(), out Dictionary<string, long>? days)
                     ? days.Values.Sum()
                     : 0;
         }
@@ -88,9 +110,9 @@ public sealed class PlaytimeStatsStore
         {
             Dictionary<uint, long> breakdown = new();
 
-            if (_data.Playtime.TryGetValue(username, out var apps))
+            if (_data.Playtime.TryGetValue(username, out Dictionary<string, Dictionary<string, long>>? apps))
             {
-                foreach ((string appId, var days) in apps)
+                foreach ((string appId, Dictionary<string, long>? days) in apps)
                 {
                     if (uint.TryParse(appId, out uint parsed))
                     {
@@ -110,9 +132,9 @@ public sealed class PlaytimeStatsStore
         {
             Dictionary<string, long> byDate = new();
 
-            if (_data.Playtime.TryGetValue(username, out var apps))
+            if (_data.Playtime.TryGetValue(username, out Dictionary<string, Dictionary<string, long>>? apps))
             {
-                foreach (var appDays in apps.Values)
+                foreach (Dictionary<string, long> appDays in apps.Values)
                 {
                     foreach ((string date, long seconds) in appDays)
                     {
@@ -121,7 +143,7 @@ public sealed class PlaytimeStatsStore
                 }
             }
 
-            DateTime today = DateTime.UtcNow.Date;
+            DateTime today = _clock.GetUtcNow().UtcDateTime.Date;
 
             return Enumerable.Range(0, days)
                 .Select(offset => today.AddDays(offset - (days - 1)).ToString("yyyy-MM-dd"))
@@ -139,7 +161,7 @@ public sealed class PlaytimeStatsStore
 
         lock (_gate)
         {
-            if (!_data.Playtime.TryGetValue(username, out var apps))
+            if (!_data.Playtime.TryGetValue(username, out Dictionary<string, Dictionary<string, long>>? apps))
             {
                 apps = new Dictionary<string, Dictionary<string, long>>();
                 _data.Playtime[username] = apps;
@@ -147,13 +169,13 @@ public sealed class PlaytimeStatsStore
 
             string appKey = appId.ToString();
 
-            if (!apps.TryGetValue(appKey, out var days))
+            if (!apps.TryGetValue(appKey, out Dictionary<string, long>? days))
             {
                 days = new Dictionary<string, long>();
                 apps[appKey] = days;
             }
 
-            string date = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            string date = _clock.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd");
             days[date] = days.GetValueOrDefault(date) + seconds;
             Save();
         }
@@ -163,7 +185,7 @@ public sealed class PlaytimeStatsStore
     {
         lock (_gate)
         {
-            if (!_data.Counters.TryGetValue(username, out var counters))
+            if (!_data.Counters.TryGetValue(username, out Dictionary<string, long>? counters))
             {
                 counters = new Dictionary<string, long>();
                 _data.Counters[username] = counters;
@@ -178,7 +200,7 @@ public sealed class PlaytimeStatsStore
     {
         lock (_gate)
         {
-            return _data.Counters.TryGetValue(username, out var counters)
+            return _data.Counters.TryGetValue(username, out Dictionary<string, long>? counters)
                 ? new Dictionary<string, long>(counters)
                 : new Dictionary<string, long>();
         }
@@ -207,7 +229,7 @@ public sealed class PlaytimeStatsStore
                 return JsonSerializer.Deserialize<StoreShape>(File.ReadAllText(_path)) ?? new StoreShape();
             }
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
             _logger.Warning(exception, "Could not read stats file {Path}", _path);
         }
@@ -240,7 +262,7 @@ public sealed class PlaytimeStatsStore
     /// </summary>
     private bool Compact()
     {
-        DateTime today = DateTime.UtcNow.Date;
+        DateTime today = _clock.GetUtcNow().UtcDateTime.Date;
 
         if (_lastCompaction == today)
         {
@@ -251,11 +273,11 @@ public sealed class PlaytimeStatsStore
         string cutoff = today.Subtract(DailyDetail).ToString("yyyy-MM-dd");
         bool changed = false;
 
-        foreach (var apps in _data.Playtime.Values)
+        foreach (Dictionary<string, Dictionary<string, long>> apps in _data.Playtime.Values)
         {
-            foreach ((string appId, var days) in apps)
+            foreach ((string appId, Dictionary<string, long>? days) in apps)
             {
-                List<string> old = days.Keys
+                var old = days.Keys
                     .Where(date => string.CompareOrdinal(date, cutoff) < 0 && !date.EndsWith("-01"))
                     .ToList();
 
@@ -283,10 +305,15 @@ public sealed class PlaytimeStatsStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            string? directory = Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
             File.WriteAllText(_path, JsonSerializer.Serialize(_data));
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.Warning(exception, "Could not write stats file {Path}", _path);
         }

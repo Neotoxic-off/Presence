@@ -2,10 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import { subscribeToAccounts } from "@/lib/accounts-stream";
 import { type Account } from "@/lib/api";
-import { demoAccount, demoEnabled } from "@/lib/demo";
-
-const RETRY_DELAY_MS = 5000;
 
 export interface AccountsStream {
   accounts: Account[] | null;
@@ -24,38 +22,18 @@ export function useAccountsStream(): AccountsStream {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
-  useEffect(() => {
-    let source: EventSource | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let closed = false;
-
-    function connect() {
-      source = new EventSource("/api/accounts/stream");
-      source.onmessage = (event) => {
-        const pushed = JSON.parse(event.data) as Account[];
-        // The demo account is client-side only; the backend knows nothing of it.
-        setAccounts(demoEnabled() ? [...pushed, demoAccount()] : pushed);
-        setError(null);
-        setTick((value) => value + 1);
-      };
-      source.onerror = () => {
-        source?.close();
-        if (!closed) {
-          setError("Connection lost — reconnecting…");
-          retryTimer = setTimeout(connect, RETRY_DELAY_MS);
-        }
-      };
-    }
-
-    connect();
-    return () => {
-      closed = true;
-      source?.close();
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-      }
-    };
-  }, []);
+  useEffect(
+    () =>
+      subscribeToAccounts({
+        onAccounts: (pushed: Account[]): void => {
+          setAccounts(pushed);
+          setError(null);
+          setTick((value) => value + 1);
+        },
+        onError: setError,
+      }),
+    [],
+  );
 
   return { accounts, error, setError, tick };
 }

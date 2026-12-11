@@ -1,10 +1,11 @@
 using System.Text.Json;
 using Presence.Accounts;
+using Presence.Notifications;
 using Presence.Steam;
 
 namespace Presence.Api;
 
-public static class AccountEndpoints
+internal static class AccountEndpoints
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -29,7 +30,7 @@ public static class AccountEndpoints
             {
                 while (!context.RequestAborted.IsCancellationRequested)
                 {
-                    List<AccountDto> accounts = repository.GetAll()
+                    var accounts = repository.GetAll()
                         .Select(account => AccountDto.From(account, manager.GetSnapshot(account)))
                         .ToList();
 
@@ -39,15 +40,15 @@ public static class AccountEndpoints
                     {
                         previous = json;
                         ticksSinceWrite = 0;
-                        await context.Response.WriteAsync($"data: {json}\n\n", context.RequestAborted);
-                        await context.Response.Body.FlushAsync(context.RequestAborted);
+                        await context.Response.WriteAsync($"data: {json}\n\n", context.RequestAborted).ConfigureAwait(false);
+                        await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
                     }
                     else
                     {
                         ticksSinceWrite++;
                     }
 
-                    await Task.Delay(TimeSpan.FromSeconds(1), context.RequestAborted);
+                    await Task.Delay(TimeSpan.FromSeconds(1), context.RequestAborted).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -73,12 +74,17 @@ public static class AccountEndpoints
 
             string username = request.Username.Trim();
 
+            if (!AccountRecord.IsValidUsername(username))
+            {
+                return Results.BadRequest(new { error = AccountRecord.UsernameError });
+            }
+
             if (!CustomGameTitle.TryNormalize(request.CustomGameTitle, out string? customTitle))
             {
                 return Results.BadRequest(new { error = CustomGameTitle.Error });
             }
 
-            if (repository.Get(username) is not null)
+            if (repository.Find(username) is not null)
             {
                 return Results.Conflict(new { error = $"account '{username}' already exists" });
             }
@@ -123,7 +129,7 @@ public static class AccountEndpoints
             IAccountRepository repository,
             PresenceManager manager) =>
         {
-            AccountRecord? existing = repository.Get(username);
+            AccountRecord? existing = repository.Find(username);
 
             if (existing is null)
             {
@@ -199,7 +205,7 @@ public static class AccountEndpoints
 
             // Push the change into the live session: swapping the announced game
             // in place avoids a stop/start, which would cost a full Steam relogon.
-            await manager.ApplyUpdateAsync(updated);
+            await manager.ApplyUpdateAsync(updated).ConfigureAwait(false);
 
             return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(updated)));
         });
@@ -209,12 +215,12 @@ public static class AccountEndpoints
             IAccountRepository repository,
             PresenceManager manager) =>
         {
-            if (repository.Get(username) is null)
+            if (repository.Find(username) is null)
             {
                 return Results.NotFound();
             }
 
-            await manager.DeleteAsync(username);
+            await manager.DeleteAsync(username).ConfigureAwait(false);
             repository.Delete(username);
             return Results.NoContent();
         });
@@ -224,7 +230,7 @@ public static class AccountEndpoints
             IAccountRepository repository,
             PresenceManager manager) =>
         {
-            AccountRecord? account = repository.Get(username);
+            AccountRecord? account = repository.Find(username);
 
             if (account is null)
             {
@@ -240,7 +246,7 @@ public static class AccountEndpoints
         });
 
         group.MapPost("/{username}/stop", async (string username, PresenceManager manager) =>
-            await manager.StopAsync(username) ? Results.Ok() : Results.NotFound());
+            await manager.StopAsync(username).ConfigureAwait(false) ? Results.Ok() : Results.NotFound());
 
         group.MapPost("/{username}/pause", (string username, PresenceManager manager) =>
             manager.SetManualPause(username, true) ? Results.Ok() : Results.NotFound());
@@ -255,7 +261,7 @@ public static class AccountEndpoints
             IAccountRepository repository,
             PresenceManager manager) =>
         {
-            AccountRecord? account = repository.Get(username);
+            AccountRecord? account = repository.Find(username);
 
             if (account is null)
             {
@@ -277,7 +283,7 @@ public static class AccountEndpoints
             IAccountRepository repository,
             PresenceManager manager) =>
         {
-            AccountRecord? account = repository.Get(username);
+            AccountRecord? account = repository.Find(username);
 
             if (account is null)
             {
@@ -299,7 +305,7 @@ public static class AccountEndpoints
             PresenceManager manager,
             FreeGamesWatcher freeGames) =>
         {
-            AccountRecord? account = repository.Get(username);
+            AccountRecord? account = repository.Find(username);
 
             if (account is null)
             {
@@ -316,7 +322,7 @@ public static class AccountEndpoints
             // A giveaway spotted by the sweep carries its free package, which
             // lets the worker claim it on the store when the session refuses it.
             FreeLicenseResult result = await manager.RequestFreeLicensesAsync(
-                username, appIds, FreeGamesEndpoints.FreePackages(freeGames.Current));
+                username, appIds, FreeGamesEndpoints.FreePackages(freeGames.Current)).ConfigureAwait(false);
 
             return result.Ok
                 ? Results.Ok(result)
@@ -330,26 +336,9 @@ public static class AccountEndpoints
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    /// <summary>
-    /// Keeps only real Discord webhook URLs — the value is posted to blindly by
-    /// the notifier, so anything else would turn the app into a request proxy.
-    /// </summary>
-    private static string? ValidWebhook(string? url)
-    {
-        string? trimmed = NullIfEmpty(url);
-
-        if (trimmed is null)
-        {
-            return null;
-        }
-
-        return Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? parsed)
-            && parsed.Scheme == Uri.UriSchemeHttps
-            && parsed.Host is "discord.com" or "discordapp.com" or "ptb.discord.com"
-            && parsed.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.Ordinal)
-                ? trimmed
-                : null;
-    }
+    /// <summary>Keeps only real Discord webhook URLs.</summary>
+    private static string? ValidWebhook(string? url) =>
+        NullIfEmpty(url) is { } trimmed && DiscordWebhook.IsValid(trimmed) ? trimmed : null;
 
     private static uint[] SanitizeExtraAppIds(uint[]? appIds, uint primaryAppId) =>
         (appIds ?? [])
@@ -358,12 +347,16 @@ public static class AccountEndpoints
             .Take(30)
             .ToArray();
 
+    /// <summary>By name only: Enum.TryParse would also take "7" or "Human,Nerd" and store a value no schedule knows.</summary>
     private static BehaviorProfile? ParseProfile(string? profile) =>
-        Enum.TryParse(profile, ignoreCase: true, out BehaviorProfile parsed) ? parsed : null;
+        Enum.GetValues<BehaviorProfile>()
+            .Where(value => string.Equals(value.ToString(), profile?.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Select(value => (BehaviorProfile?)value)
+            .FirstOrDefault();
 
     private static Dictionary<string, string>? SanitizeRichPresence(Dictionary<string, string>? pairs)
     {
-        Dictionary<string, string>? cleaned = pairs?
+        var cleaned = pairs?
             .Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
             .ToDictionary(pair => pair.Key.Trim(), pair => pair.Value.Trim());
 

@@ -8,7 +8,7 @@ export interface TabItem<T extends string> {
   value: T;
   label: string;
   /** Short counter shown next to the label, e.g. "12 / 45". */
-  hint?: string;
+  hint?: string | undefined;
 }
 
 interface TabsProps<T extends string> {
@@ -27,10 +27,12 @@ export function Tabs<T extends string>({
   value,
   onChange,
   className,
-}: TabsProps<T>) {
-  function move(index: number, step: number) {
-    const next = (index + step + items.length) % items.length;
-    onChange(items[next].value);
+}: TabsProps<T>): React.JSX.Element {
+  function move(index: number, step: number): void {
+    const target = items[(index + step + items.length) % items.length];
+    if (target) {
+      onChange(target.value);
+    }
   }
 
   return (
@@ -52,7 +54,9 @@ export function Tabs<T extends string>({
             type="button"
             aria-selected={active}
             tabIndex={active ? 0 : -1}
-            onClick={() => onChange(item.value)}
+            onClick={() => {
+              onChange(item.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "ArrowRight") {
                 event.preventDefault();

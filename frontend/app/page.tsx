@@ -23,11 +23,11 @@ interface Tile {
   value: string;
   /** Smaller second half of the number, e.g. the "/ 12" of "8 / 12". */
   suffix?: string;
-  hint?: string;
-  className?: string;
+  hint?: string | undefined;
+  className?: string | undefined;
 }
 
-function StatTile(tile: Tile) {
+function StatTile(tile: Tile): React.JSX.Element {
   const { label, icon, value, suffix, hint, className } = tile;
 
   return (
@@ -35,9 +35,7 @@ function StatTile(tile: Tile) {
       <CardContent className="space-y-1 p-4 sm:p-5">
         <div className="flex items-center gap-2 text-muted-foreground">
           <span className="shrink-0 text-primary/80 [&_svg]:size-3.5">{icon}</span>
-          <p className="min-w-0 text-[11px] font-medium uppercase tracking-[0.2em]">
-            {label}
-          </p>
+          <p className="min-w-0 text-[11px] font-medium uppercase tracking-[0.2em]">{label}</p>
         </div>
         <p className="truncate text-2xl font-bold tabular-nums" title={value}>
           {value}
@@ -49,17 +47,42 @@ function StatTile(tile: Tile) {
   );
 }
 
+interface GameTotal {
+  appId: number;
+  minutes: number;
+  name: string;
+}
+
+interface GameTotals {
+  games: GameTotal[];
+  top: GameTotal | null;
+}
+
+interface DailyTotal {
+  date: string;
+  minutes: number;
+}
+
+interface Stats extends GameTotals {
+  inGame: number;
+  totalEmulated: number;
+  todayEmulated: number;
+  unlocked: number;
+  achievements: number;
+  daily: DailyTotal[];
+}
+
 /** Emulated minutes per game, all accounts merged, biggest first. */
-function collectGames(accounts: Account[]) {
+function collectGames(accounts: Account[]): GameTotals {
   const totals = new Map<number, number>();
   const names = new Map<number, string>();
 
-  accounts.forEach((a) =>
+  accounts.forEach((a) => {
     a.emulatedByGame.forEach((game) => {
       totals.set(game.appId, (totals.get(game.appId) ?? 0) + game.minutes);
       if (game.name) names.set(game.appId, game.name);
-    }),
-  );
+    });
+  });
 
   const games = [...totals.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -73,21 +96,19 @@ function collectGames(accounts: Account[]) {
 }
 
 /** Emulated minutes per day, all accounts merged, oldest first. */
-function collectDaily(accounts: Account[]) {
+function collectDaily(accounts: Account[]): DailyTotal[] {
   const byDate = new Map<string, number>();
 
-  accounts.forEach((a) =>
-    a.daily.forEach((day) =>
-      byDate.set(day.date, (byDate.get(day.date) ?? 0) + day.minutes),
-    ),
-  );
+  accounts.forEach((a) => {
+    a.daily.forEach((day) => byDate.set(day.date, (byDate.get(day.date) ?? 0) + day.minutes));
+  });
 
   return [...byDate.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, minutes]) => ({ date, minutes }));
 }
 
-function derive(accounts: Account[]) {
+function derive(accounts: Account[]): Stats {
   const { games, top } = collectGames(accounts);
 
   return {
@@ -104,8 +125,6 @@ function derive(accounts: Account[]) {
     top,
   };
 }
-
-type Stats = ReturnType<typeof derive>;
 
 /** Headline numbers across every account, above the per-account table. */
 function summaryTiles(stats: Stats, accountCount: number): Tile[] {
@@ -149,7 +168,7 @@ function summaryTiles(stats: Stats, accountCount: number): Tile[] {
 }
 
 /** Tiles and cards above the account list; nothing to show without accounts. */
-function Overview({ accounts }: { accounts: Account[] | null }) {
+function Overview({ accounts }: { accounts: Account[] | null }): React.JSX.Element | null {
   if (!accounts || accounts.length === 0) {
     return null;
   }
@@ -185,7 +204,7 @@ function Overview({ accounts }: { accounts: Account[] | null }) {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard(): React.JSX.Element {
   const { accounts, error, setError } = useAccountsStream();
 
   return (

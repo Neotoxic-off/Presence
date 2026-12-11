@@ -109,4 +109,20 @@ public sealed class StoreLicenseClaimerTests
 
         Assert.Equal("the store could not be reached, retry later", failure);
     }
+
+    [Fact]
+    public async Task ClaimAsync_LicenseArrivingWhileTheStoreErrors_CountsAsClaimed()
+    {
+        StoreLicenseClaimer? claimer = null;
+        claimer = NewClaimer(() =>
+        {
+            claimer?.SetOwnedPackages([Package]);
+            return Answer(HttpStatusCode.InternalServerError, "");
+        });
+
+        string? failure = await claimer.ClaimAsync(Package);
+
+        Assert.Null(failure);
+        Assert.Empty(_waits);
+    }
 }

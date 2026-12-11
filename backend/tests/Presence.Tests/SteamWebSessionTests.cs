@@ -62,7 +62,7 @@ public sealed class SteamWebSessionTests
         (string? cookie, string? body) = Assert.Single(steam.Requests);
         Assert.NotNull(cookie);
         Assert.NotNull(body);
-        Assert.StartsWith("steamLoginSecure=7656||token1; sessionid=", cookie);
+        Assert.StartsWith("steamLoginSecure=7656||token1; sessionid=", cookie, StringComparison.Ordinal);
         string sessionId = cookie[(cookie.IndexOf("sessionid=", StringComparison.Ordinal) + "sessionid=".Length)..];
         Assert.Matches("^[0-9a-f]{24}$", sessionId);
         Assert.Equal($"ajax=true&sessionid={sessionId}", body);
@@ -79,7 +79,7 @@ public sealed class SteamWebSessionTests
 
         Assert.Equal("page", response?.Body);
         Assert.Equal(2, mints());
-        Assert.Contains("token2", steam.Requests[1].Cookie);
+        Assert.Contains("token2", steam.Requests[1].Cookie, StringComparison.Ordinal);
     }
 
     [Fact]

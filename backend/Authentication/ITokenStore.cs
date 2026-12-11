@@ -3,7 +3,7 @@ namespace Presence.Authentication;
 /// <summary>
 /// Persists the Steam refresh token between runs.
 /// </summary>
-public interface ITokenStore
+internal interface ITokenStore
 {
     string? Load();
 

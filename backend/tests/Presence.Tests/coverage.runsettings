@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <!-- Source generators (the [GeneratedRegex] bodies) are not our code. -->
+          <ExcludeByAttribute>GeneratedCodeAttribute</ExcludeByAttribute>
+          <!--
+            Thin adapters over a live Steam CM connection (SteamKit2 ClientMsgHandler
+            and the credentials login): they only forward to SteamKit2 and cannot run
+            without Steam's servers. SteamPresenceWorker stays measured; only its
+            SteamKit2 callbacks and timers carry [ExcludeFromCodeCoverage], which
+            coverlet honours by default.
+          -->
+          <ExcludeByFile>**/Steam/UserStatsHandler.cs,**/Steam/LimitedAccountHandler.cs,**/Authentication/RefreshTokenProvider.cs</ExcludeByFile>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

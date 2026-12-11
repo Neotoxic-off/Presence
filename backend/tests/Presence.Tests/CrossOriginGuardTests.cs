@@ -69,7 +69,8 @@ public sealed class CrossOriginGuardTests : IAsyncLifetime
     [Fact]
     public async Task Proxied_write_without_browser_headers_passes()
     {
-        using HttpResponseMessage response = await Host.Client.SendAsync(Put("/api/accounts/alice", "{}"));
+        using HttpRequestMessage request = Put("/api/accounts/alice", "{}");
+        using HttpResponseMessage response = await Host.Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -94,7 +95,7 @@ public sealed class CrossOriginGuardTests : IAsyncLifetime
         using StringContent body = new("not a zip", Encoding.UTF8);
         body.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType);
 
-        using HttpResponseMessage response = await Host.Client.PostAsync("/api/restore", body);
+        using HttpResponseMessage response = await Host.Client.PostAsync(new Uri("/api/restore", UriKind.RelativeOrAbsolute), body);
 
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
     }
@@ -105,10 +106,10 @@ public sealed class CrossOriginGuardTests : IAsyncLifetime
         using ByteArrayContent body = new([]);
         body.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
 
-        using HttpResponseMessage response = await Host.Client.PostAsync("/api/restore", body);
+        using HttpResponseMessage response = await Host.Client.PostAsync(new Uri("/api/restore", UriKind.RelativeOrAbsolute), body);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("expected a zip body", await response.Content.ReadAsStringAsync());
+        Assert.Contains("expected a zip body", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     private static HttpRequestMessage Put(string path, string json) =>

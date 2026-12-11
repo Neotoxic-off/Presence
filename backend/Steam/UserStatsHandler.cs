@@ -10,7 +10,7 @@ namespace Presence.Steam;
 /// SteamKit ships no handler for it, so the raw message is sent here and
 /// responses are matched back on their game id (Steam echoes no job id).
 /// </summary>
-public sealed class UserStatsHandler : ClientMsgHandler
+internal sealed class UserStatsHandler : ClientMsgHandler
 {
     private readonly ConcurrentDictionary<ulong, TaskCompletionSource<CMsgClientGetUserStatsResponse>>
         _pending = new();
@@ -49,9 +49,9 @@ public sealed class UserStatsHandler : ClientMsgHandler
 
             Task finished = await Task.WhenAny(
                 completion.Task,
-                Task.Delay(timeout, cancellationToken));
+                Task.Delay(timeout, cancellationToken)).ConfigureAwait(false);
 
-            return finished == completion.Task ? await completion.Task : null;
+            return finished == completion.Task ? await completion.Task.ConfigureAwait(false) : null;
         }
         finally
         {

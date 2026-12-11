@@ -1,5 +1,5 @@
 /** Page-level error strip; renders nothing when there is no message. */
-export function ErrorBanner({ message }: { message: string | null }) {
+export function ErrorBanner({ message }: { message: string | null }): React.JSX.Element | null {
   if (!message) {
     return null;
   }

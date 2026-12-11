@@ -104,4 +104,81 @@ public class ImportParserTests
     {
         Assert.Empty(ImportParser.Parse("hello world!\n\n???\n"));
     }
+
+    [Theory]
+    [InlineData("username,password,shared_secret\nbob,pw", "bob")]
+    [InlineData("USERNAME;PASSWORD\nbob;pw", "bob")]
+    [InlineData("username_bob,pw", "username_bob")]
+    [InlineData("usernames,pw", "usernames")]
+    public void Skips_only_a_header_row_not_a_login_starting_with_username(string text, string expected)
+    {
+        IReadOnlyList<ImportEntry> entries = ImportParser.Parse(text);
+
+        Assert.Equal([expected], entries.Select(entry => entry.Username));
+    }
+
+    [Theory]
+    [InlineData("""{"account_name":"../evil","shared_secret":"c2VjcmV0"}""")]
+    [InlineData("""{"account_name":"ab","shared_secret":"c2VjcmV0"}""")]
+    [InlineData("""{"account_name":" ","shared_secret":"c2VjcmV0"}""")]
+    [InlineData("""{"shared_secret":"c2VjcmV0"}""")]
+    public void Drops_a_maFile_whose_account_name_is_not_a_steam_login(string text)
+    {
+        Assert.Empty(ImportParser.Parse(text));
+    }
+
+    [Theory]
+    [InlineData("""{"account_name": "farmer_one", "shared_secret": }""")]
+    [InlineData("""{"account_name": 42}""")]
+    [InlineData("""[1, 2]""")]
+    public void A_broken_json_block_yields_no_account(string text)
+    {
+        Assert.Empty(ImportParser.Parse(text));
+    }
+
+    [Fact]
+    public void Braces_and_escaped_quotes_inside_strings_do_not_split_a_maFile()
+    {
+        IReadOnlyList<ImportEntry> entries = ImportParser.Parse(
+            """{"note":"a } \" { b","account_name":"farmer_one","shared_secret":" c2VjcmV0 "}""");
+
+        ImportEntry entry = Assert.Single(entries);
+        Assert.Equal(("farmer_one", "c2VjcmV0"), (entry.Username, entry.SharedSecret));
+    }
+
+    [Fact]
+    public void A_maFile_without_shared_secret_imports_with_manual_guard()
+    {
+        ImportEntry entry = Assert.Single(ImportParser.Parse("""{"account_name":"farmer_one","shared_secret":" "}"""));
+
+        Assert.Null(entry.SharedSecret);
+    }
+
+    [Fact]
+    public void A_stray_closing_brace_does_not_hide_the_next_maFile()
+    {
+        IReadOnlyList<ImportEntry> entries = ImportParser.Parse(
+            """} {"account_name":"farmer_one","shared_secret":"c2VjcmV0"}""");
+
+        Assert.Equal(["farmer_one"], entries.Select(entry => entry.Username));
+    }
+
+    [Theory]
+    [InlineData("bob, ,  ,,")]
+    [InlineData("bob")]
+    [InlineData("bob,")]
+    public void Missing_or_blank_fields_read_as_null(string text)
+    {
+        ImportEntry entry = Assert.Single(ImportParser.Parse(text));
+
+        Assert.Equal(("bob", (string?)null, (string?)null), (entry.Username, entry.Password, entry.SharedSecret));
+    }
+
+    [Fact]
+    public void A_second_line_for_the_same_login_only_fills_the_gaps()
+    {
+        ImportEntry entry = Assert.Single(ImportParser.Parse("bob,first\nBOB,second,c2VjcmV0"));
+
+        Assert.Equal(("bob", "first", "c2VjcmV0"), (entry.Username, entry.Password, entry.SharedSecret));
+    }
 }

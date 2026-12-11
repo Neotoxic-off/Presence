@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Presence.Steam;
 
 /// <summary>A game of the badges page, the trading cards it can still drop and its playtime.</summary>
-public sealed record CardDropGame(uint AppId, int DropsRemaining, double HoursPlayed);
+internal sealed record CardDropGame(uint AppId, int DropsRemaining, double HoursPlayed);
 
 /// <summary>
 /// Reads the account's own badges page
@@ -14,7 +14,7 @@ public sealed record CardDropGame(uint AppId, int DropsRemaining, double HoursPl
 /// the count in <c>progress_info_bold</c> ("3 card drops remaining") and the
 /// playtime in <c>badge_title_stats_playtime</c> ("12.3 hrs on record").
 /// </summary>
-public static partial class BadgePage
+internal static partial class BadgePage
 {
     /// <summary>Steam announces at most this many games at once.</summary>
     public const int MaxFarmedApps = 32;
@@ -106,7 +106,7 @@ public static partial class BadgePage
     /// </summary>
     public static IReadOnlyList<uint> SelectFarmApps(IEnumerable<CardDropGame> games, int maxApps)
     {
-        List<CardDropGame> withDrops = games
+        var withDrops = games
             .Where(game => game.DropsRemaining > 0)
             .DistinctBy(game => game.AppId)
             .ToList();

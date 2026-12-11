@@ -9,7 +9,11 @@ import { Pill } from "@/components/ui/pill";
  * What the Steam session reports about the account's standing. Only the wallet
  * shows when all is well; a VAC ban or a limited account is a warning.
  */
-export function HealthPills({ health }: { health: AccountHealth | null }) {
+export function HealthPills({
+  health,
+}: {
+  health: AccountHealth | null;
+}): React.JSX.Element | null {
   if (!health) {
     return null;
   }

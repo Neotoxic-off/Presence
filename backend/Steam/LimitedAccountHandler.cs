@@ -7,9 +7,9 @@ namespace Presence.Steam;
 /// Turns the ClientIsLimitedAccount message Steam pushes after logon into a
 /// callback. SteamKit parses the message type but ships no handler for it.
 /// </summary>
-public sealed class LimitedAccountHandler : ClientMsgHandler
+internal sealed class LimitedAccountHandler : ClientMsgHandler
 {
-    public sealed class LimitedAccountCallback(bool isLimited) : CallbackMsg
+    internal sealed class LimitedAccountCallback(bool isLimited) : CallbackMsg
     {
         /// <summary>True for an account that never spent the $5 that lifts Steam's limits.</summary>
         public bool IsLimited { get; } = isLimited;

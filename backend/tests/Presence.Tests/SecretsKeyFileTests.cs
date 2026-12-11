@@ -54,6 +54,6 @@ public sealed class SecretsKeyFileTests : IDisposable
         string stored = File.ReadAllText(accountsPath);
         Assert.DoesNotContain("hunter2-plain", stored, StringComparison.Ordinal);
         Assert.DoesNotContain("shared-plain", stored, StringComparison.Ordinal);
-        Assert.Equal("hunter2-plain", migrated.Get("alice")?.Password);
+        Assert.Equal("hunter2-plain", migrated.Find("alice")?.Password);
     }
 }

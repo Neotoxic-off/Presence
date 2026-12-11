@@ -51,7 +51,7 @@ public sealed class AccountUpdateTests : IAsyncLifetime
     {
         using HttpResponseMessage response = await PutAsync(json);
 
-        AccountRecord? stored = Host.Accounts.Get("alice");
+        AccountRecord? stored = Host.Accounts.Find("alice");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(expectedTitle, stored?.CustomGameTitle);
         Assert.Equal(expectedFarmCards, stored?.FarmCards);
@@ -72,13 +72,16 @@ public sealed class AccountUpdateTests : IAsyncLifetime
 
         using HttpResponseMessage response = await PutAsync(json);
 
-        AccountRecord? stored = Host.Accounts.Get("alice");
+        AccountRecord? stored = Host.Accounts.Find("alice");
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("customGameTitle", await response.Content.ReadAsStringAsync());
+        Assert.Contains("customGameTitle", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal("Idling", stored?.CustomGameTitle);
         Assert.True(stored?.FarmCards);
     }
 
-    private Task<HttpResponseMessage> PutAsync(string json) =>
-        Host.Client.PutAsync("/api/accounts/alice", new StringContent(json, Encoding.UTF8, "application/json"));
+    private async Task<HttpResponseMessage> PutAsync(string json)
+    {
+        using StringContent body = new(json, Encoding.UTF8, "application/json");
+        return await Host.Client.PutAsync(new Uri("/api/accounts/alice", UriKind.RelativeOrAbsolute), body);
+    }
 }

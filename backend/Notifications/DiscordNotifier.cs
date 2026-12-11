@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json.Serialization;
 using Serilog;
 
 namespace Presence.Notifications;
@@ -7,7 +8,7 @@ namespace Presence.Notifications;
 /// Fire-and-forget Discord webhook notifications as embeds.
 /// Disabled when no URL is set.
 /// </summary>
-public sealed class DiscordNotifier
+internal sealed class DiscordNotifier
 {
     public const uint Red = 0xED4245;
     public const uint Orange = 0xE67E22;
@@ -17,17 +18,26 @@ public sealed class DiscordNotifier
 
     private static readonly HttpClient Http = new();
 
-    private readonly string? _webhookUrl;
+    private readonly Uri? _webhook;
+    private readonly HttpClient _http;
+    private readonly TimeProvider _clock;
     private readonly ILogger _logger;
 
     public DiscordNotifier(string? webhookUrl, ILogger logger)
+        : this(webhookUrl, Http, TimeProvider.System, logger)
     {
-        _webhookUrl = webhookUrl;
+    }
+
+    public DiscordNotifier(string? webhookUrl, HttpClient http, TimeProvider clock, ILogger logger)
+    {
+        _http = http;
+        _clock = clock;
         _logger = logger;
+        _webhook = ParseWebhook(webhookUrl);
     }
 
     /// <summary>One embed of a webhook message.</summary>
-    public sealed record Embed(
+    internal sealed record Embed(
         string Title,
         string Description,
         uint Color,
@@ -44,86 +54,105 @@ public sealed class DiscordNotifier
     /// Sends several embeds in one webhook message (chunked by Discord's limit
     /// of 10 embeds per message).
     /// </summary>
-    public void NotifyBatch(IReadOnlyList<Embed> embeds)
+    public void NotifyBatch(IReadOnlyList<Embed> embeds) =>
+        Task.Run(() => SendAsync(embeds)).LogFailure(_logger, "Discord notification failed");
+
+    /// <summary>
+    /// Posts <paramref name="embeds"/>, one message per chunk of 10. A failed
+    /// post is logged, never thrown: a notification must not break its caller.
+    /// </summary>
+    public async Task SendAsync(IReadOnlyList<Embed> embeds)
     {
-        if (string.IsNullOrWhiteSpace(_webhookUrl) || embeds.Count == 0)
+        if (_webhook is null || embeds.Count == 0)
         {
             return;
         }
 
         foreach (Embed[] chunk in embeds.Chunk(10))
         {
-            Dictionary<string, object> payload = new()
-            {
-                ["embeds"] = chunk.Select(BuildEmbed).ToArray(),
-            };
+            WebhookMessage message = new([.. chunk.Select(BuildEmbed)]);
 
-            _ = Task.Run(async () =>
+            try
             {
-                try
+                using HttpResponseMessage response = await _http.PostAsJsonAsync(_webhook, message).ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
                 {
-                    await Http.PostAsJsonAsync(_webhookUrl, payload);
+                    _logger.Debug("Discord webhook answered {Status}", (int)response.StatusCode);
                 }
-                catch (Exception exception)
-                {
-                    _logger.Debug(exception, "Discord webhook failed");
-                }
-            });
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+            {
+                _logger.Debug(exception, "Discord webhook failed");
+            }
         }
     }
 
-    private static Dictionary<string, object> BuildEmbed(Embed spec)
+    /// <summary>Null when notifications are off: no URL, or one that is not an absolute http(s) URL.</summary>
+    private Uri? ParseWebhook(string? webhookUrl)
     {
-        Dictionary<string, object> embed = new()
+        if (string.IsNullOrWhiteSpace(webhookUrl))
         {
-            ["title"] = spec.Title,
-            ["description"] = spec.Description,
-            ["color"] = spec.Color,
-            ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
-            ["footer"] = new { text = spec.FooterText ?? "Presence · Steam" },
-        };
-
-        if (spec.Url is not null)
-        {
-            embed["url"] = spec.Url;
+            return null;
         }
 
-        if (spec.ImageUrl is not null)
+        if (Uri.TryCreate(webhookUrl.Trim(), UriKind.Absolute, out Uri? webhook)
+            && (webhook.Scheme == Uri.UriSchemeHttps || webhook.Scheme == Uri.UriSchemeHttp))
         {
-            embed["image"] = new { url = spec.ImageUrl };
+            return webhook;
         }
 
-        if (spec.ThumbnailUrl is not null)
-        {
-            embed["thumbnail"] = new { url = spec.ThumbnailUrl };
-        }
-
-        if (spec.Fields is { Count: > 0 })
-        {
-            embed["fields"] = spec.Fields
-                .Select(field => new { name = field.Name, value = field.Value, inline = true })
-                .ToArray();
-        }
-
-        // Player identity lives inside the embed (author line + avatar icon),
-        // so the webhook keeps its own bot name/avatar as the message sender.
-        if (!string.IsNullOrWhiteSpace(spec.AuthorName))
-        {
-            Dictionary<string, object> author = new() { ["name"] = spec.AuthorName };
-
-            if (!string.IsNullOrWhiteSpace(spec.AuthorAvatarUrl))
-            {
-                author["icon_url"] = spec.AuthorAvatarUrl;
-            }
-
-            if (!string.IsNullOrWhiteSpace(spec.AuthorUrl))
-            {
-                author["url"] = spec.AuthorUrl;
-            }
-
-            embed["author"] = author;
-        }
-
-        return embed;
+        _logger.Warning("Discord webhook URL is not an absolute http(s) URL; notifications are off");
+        return null;
     }
+
+    private EmbedPayload BuildEmbed(Embed spec) => new(
+        spec.Title,
+        spec.Description,
+        spec.Color,
+        _clock.GetUtcNow().ToString("O"),
+        new FooterPayload(spec.FooterText ?? "Presence · Steam"),
+        spec.Url,
+        spec.ImageUrl is null ? null : new ImagePayload(spec.ImageUrl),
+        spec.ThumbnailUrl is null ? null : new ImagePayload(spec.ThumbnailUrl),
+        spec.Fields is { Count: > 0 }
+            ? [.. spec.Fields.Select(field => new FieldPayload(field.Name, field.Value, Inline: true))]
+            : null,
+        BuildAuthor(spec));
+
+    // Player identity lives inside the embed (author line + avatar icon),
+    // so the webhook keeps its own bot name/avatar as the message sender.
+    private static AuthorPayload? BuildAuthor(Embed spec) =>
+        string.IsNullOrWhiteSpace(spec.AuthorName)
+            ? null
+            : new AuthorPayload(spec.AuthorName, NullIfBlank(spec.AuthorAvatarUrl), NullIfBlank(spec.AuthorUrl));
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    // Discord's webhook body. Property order is the wire order; unset optional
+    // members are left out rather than sent as null.
+    private sealed record WebhookMessage(EmbedPayload[] Embeds);
+
+    private sealed record EmbedPayload(
+        string Title,
+        string Description,
+        uint Color,
+        string Timestamp,
+        FooterPayload Footer,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImagePayload? Image,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImagePayload? Thumbnail,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldPayload[]? Fields,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuthorPayload? Author);
+
+    private sealed record FooterPayload(string Text);
+
+    private sealed record ImagePayload(string Url);
+
+    private sealed record FieldPayload(string Name, string Value, bool Inline);
+
+    private sealed record AuthorPayload(
+        string Name,
+        [property: JsonPropertyName("icon_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? IconUrl,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url);
 }

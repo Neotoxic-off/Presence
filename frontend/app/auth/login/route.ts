@@ -1,19 +1,17 @@
-import { cookies } from "next/headers";
-import { type NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 
 import { guardHeadersOf, isRequestAllowed } from "@/lib/request-guard";
-import {
-  clientAddressOf,
-  SESSION_COOKIE,
-  sessionCookieOptions,
-} from "@/lib/session";
+import { clientAddressOf, SESSION_COOKIE, sessionCookieOptions } from "@/lib/session";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:1011";
+const BACKEND_URL = process.env["BACKEND_URL"] ?? "http://localhost:1011";
 // Printable ASCII only: the key travels as an HTTP header.
 const KEY_FORMAT = /^[\x20-\x7e]{1,1024}$/;
 
 function tokenOf(body: unknown): string | null {
-  return typeof body === "object" && body !== null && "token" in body && typeof body.token === "string"
+  return typeof body === "object" &&
+    body !== null &&
+    "token" in body &&
+    typeof body.token === "string"
     ? body.token
     : null;
 }
@@ -24,8 +22,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const body: unknown = await request.json().catch(() => null);
-  const key: unknown =
-    typeof body === "object" && body !== null && "key" in body ? body.key : null;
+  const key: unknown = typeof body === "object" && body !== null && "key" in body ? body.key : null;
 
   if (typeof key !== "string" || !KEY_FORMAT.test(key)) {
     return Response.json({ error: "Admin key is missing or malformed" }, { status: 400 });
@@ -57,10 +54,11 @@ export async function POST(request: NextRequest): Promise<Response> {
     return Response.json({ error: "Invalid admin key" }, { status: 401 });
   }
 
-  (await cookies()).set(
+  const reply = NextResponse.json({ ok: true });
+  reply.cookies.set(
     SESSION_COOKIE,
     token,
     sessionCookieOptions(request.headers.get("x-forwarded-proto")),
   );
-  return Response.json({ ok: true });
+  return reply;
 }

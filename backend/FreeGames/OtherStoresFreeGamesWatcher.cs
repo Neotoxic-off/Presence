@@ -12,7 +12,7 @@ namespace Presence.FreeGames;
 /// its fragility. The list is cached on disk, so a restart does not announce
 /// the running giveaways again.
 /// </summary>
-public sealed class OtherStoresFreeGamesWatcher(
+internal sealed class OtherStoresFreeGamesWatcher(
     IHttpClientFactory httpClientFactory,
     string cachePath,
     DiscordNotifier notifier,
@@ -30,7 +30,7 @@ public sealed class OtherStoresFreeGamesWatcher(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private List<StoreGiveaway> _giveaways = [];
 
     public IReadOnlyList<StoreGiveaway> Current
@@ -53,8 +53,8 @@ public sealed class OtherStoresFreeGamesWatcher(
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await RefreshAsync(cancellationToken);
-                await Task.Delay(RefreshInterval, clock, cancellationToken);
+                await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                await Task.Delay(RefreshInterval, clock, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -68,10 +68,10 @@ public sealed class OtherStoresFreeGamesWatcher(
     {
         try
         {
-            HttpClient client = httpClientFactory.CreateClient();
+            using HttpClient client = httpClientFactory.CreateClient();
             client.MaxResponseContentBufferSize = MaxResponseBytes;
 
-            string body = await client.GetStringAsync(EpicFeedUrl, cancellationToken);
+            string body = await client.GetStringAsync(new Uri(EpicFeedUrl), cancellationToken).ConfigureAwait(false);
 
             return Publish(EpicFreeGamesParser.Parse(body, clock.GetUtcNow()));
         }
@@ -91,7 +91,7 @@ public sealed class OtherStoresFreeGamesWatcher(
         IReadOnlyList<StoreGiveaway> previous,
         IReadOnlyList<StoreGiveaway> found)
     {
-        HashSet<string> seen = previous.Where(giveaway => !giveaway.Upcoming).Select(giveaway => giveaway.Key).ToHashSet();
+        var seen = previous.Where(giveaway => !giveaway.Upcoming).Select(giveaway => giveaway.Key).ToHashSet();
 
         return found.Where(giveaway => !giveaway.Upcoming && !seen.Contains(giveaway.Key)).ToList();
     }
@@ -166,7 +166,7 @@ public sealed class OtherStoresFreeGamesWatcher(
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(cachePath)) ?? ".");
             File.WriteAllText(cachePath, JsonSerializer.Serialize(giveaways, JsonOptions));
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.Warning(exception, "Could not write the other-stores free-games cache {Path}", cachePath);
         }

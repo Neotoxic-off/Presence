@@ -34,20 +34,16 @@ function collect(accounts: Account[]): GoalRow[] {
             personaName: account.personaName,
             appId: id,
             gameName:
-              (id === account.appId ? account.gameName : null) ??
-              game?.name ??
-              `App ${appId}`,
+              (id === account.appId ? account.gameName : null) ?? game?.name ?? `App ${appId}`,
             minutes: game?.minutes ?? 0,
             goalHours: hours,
           };
         }),
     )
-    .sort(
-      (a, b) => b.minutes / (b.goalHours * 60) - a.minutes / (a.goalHours * 60),
-    );
+    .sort((a, b) => b.minutes / (b.goalHours * 60) - a.minutes / (a.goalHours * 60));
 }
 
-function GoalLine({ row }: { row: GoalRow }) {
+function GoalLine({ row }: { row: GoalRow }): React.JSX.Element {
   const percent = Math.min(100, (row.minutes / (row.goalHours * 60)) * 100);
 
   return (
@@ -86,7 +82,7 @@ function GoalLine({ row }: { row: GoalRow }) {
  * Every hour goal across accounts, so the ones about to finish (and free the
  * account for another game) are visible without opening each profile.
  */
-export function GoalsCard({ accounts }: { accounts: Account[] }) {
+export function GoalsCard({ accounts }: { accounts: Account[] }): React.JSX.Element | null {
   const rows = collect(accounts);
 
   if (rows.length === 0) {

@@ -48,6 +48,20 @@ public class SteamTokensTests
         Assert.Null(SteamTokens.GetExpiry($"header.{payload}.signature"));
     }
 
+    [Theory]
+    [InlineData("[1]")]
+    [InlineData("{\"exp\":\"soon\"}")]
+    [InlineData("{\"exp\":1.5}")]
+    [InlineData("{\"exp\":99999999999999}")]
+    [InlineData("{\"exp\":-99999999999999}")]
+    [InlineData("{not json")]
+    public void A_payload_with_no_usable_exp_yields_null(string payload) =>
+        Assert.Null(SteamTokens.GetExpiry($"header.{Encode(Encoding.UTF8.GetBytes(payload))}.signature"));
+
+    [Fact]
+    public void A_payload_that_is_not_base64_yields_null() =>
+        Assert.Null(SteamTokens.GetExpiry("header.!!!.signature"));
+
     private static string Jwt(long expiry, string subject = "76561198000000000")
     {
         string payload = Encode(

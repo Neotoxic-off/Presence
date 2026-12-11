@@ -6,7 +6,7 @@ namespace Presence.Security;
 /// with <c>Origin</c> and <c>Sec-Fetch-Site</c>; the frontend proxy calls the
 /// backend from the server and sends neither, so its writes still pass.
 /// </summary>
-public static class CrossOriginGuard
+internal static class CrossOriginGuard
 {
     public static bool IsBrowserWrite(string method, string? origin, string? fetchSite)
     {
@@ -29,10 +29,10 @@ public static class CrossOriginGuard
             if (IsBrowserWrite(context.Request.Method, headers.Origin.FirstOrDefault(), headers["Sec-Fetch-Site"].FirstOrDefault()))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await context.Response.WriteAsJsonAsync(new { error = "cross-origin writes are refused, go through the frontend" });
+                await context.Response.WriteAsJsonAsync(new { error = "cross-origin writes are refused, go through the frontend" }).ConfigureAwait(false);
                 return;
             }
 
-            await next(context);
+            await next(context).ConfigureAwait(false);
         });
 }

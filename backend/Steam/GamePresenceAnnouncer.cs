@@ -5,7 +5,7 @@ using SteamKit2.Internal;
 namespace Presence.Steam;
 
 /// <summary>The calls an announce makes on the CM connection; tests replace it.</summary>
-public interface IPresenceChannel
+internal interface IPresenceChannel
 {
     bool IsConnected { get; }
 
@@ -14,7 +14,7 @@ public interface IPresenceChannel
     void Send(IClientMsg message);
 }
 
-public sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
+internal sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
 {
     /// <summary>Entries Steam accepts in one ClientGamesPlayed, the custom title included.</summary>
     public const int MaxGamesPlayed = 32;
@@ -113,7 +113,7 @@ public sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
 
     private async Task SendAfterClearAsync(IPresenceChannel channel, int generation)
     {
-        await _delay(TitleResendDelay);
+        await _delay(TitleResendDelay).ConfigureAwait(false);
 
         // A clear or a newer announce came in meanwhile: this one is stale.
         if (Volatile.Read(ref _generation) == generation && channel.IsConnected)

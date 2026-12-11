@@ -4,9 +4,19 @@ namespace Presence.Accounts;
 /// One managed Steam account: credentials, the single app it announces,
 /// and whether it starts automatically with the application.
 /// </summary>
-public sealed record AccountRecord
+internal sealed record AccountRecord
 {
+    public const string UsernameError = "username must be 3-64 letters, digits, '_' or '-'";
+
     public required string Username { get; init; }
+
+    /// <summary>
+    /// Steam logins are 3-64 chars of letters, digits, '_' or '-'. The name also
+    /// becomes a file name (the refresh token), so nothing else may get in.
+    /// </summary>
+    public static bool IsValidUsername(string value) =>
+        value.Length is >= 3 and <= 64
+        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
     public string? Password { get; init; }
 

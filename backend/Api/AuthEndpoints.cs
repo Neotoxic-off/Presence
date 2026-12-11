@@ -7,7 +7,7 @@ using Presence.Security;
 
 namespace Presence.Api;
 
-public static class AuthEndpoints
+internal static class AuthEndpoints
 {
     public const string AdminKeyHeader = "X-Admin-Key";
     public const string SessionHeader = "X-Session-Token";
@@ -52,12 +52,12 @@ public static class AuthEndpoints
 
             if (open || HasLiveSession(context.Request, sessions))
             {
-                await next(context);
+                await next(context).ConfigureAwait(false);
                 return;
             }
 
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await context.Response.WriteAsJsonAsync(new { error = "sign in first" });
+            await context.Response.WriteAsJsonAsync(new { error = "sign in first" }).ConfigureAwait(false);
         });
 
     public static void MapAuthEndpoints(

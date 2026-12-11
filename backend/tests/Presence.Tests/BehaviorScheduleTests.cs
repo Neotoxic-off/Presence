@@ -51,8 +51,8 @@ public class BehaviorScheduleTests
     {
         DateTime day = new(2026, 3, 12);
 
-        var one = BehaviorSchedule.WindowsFor(Account(BehaviorProfile.Human, username: "alpha"), day);
-        var two = BehaviorSchedule.WindowsFor(Account(BehaviorProfile.Human, username: "bravo"), day);
+        IEnumerable<(double Start, double Duration)> one = BehaviorSchedule.WindowsFor(Account(BehaviorProfile.Human, username: "alpha"), day);
+        IEnumerable<(double Start, double Duration)> two = BehaviorSchedule.WindowsFor(Account(BehaviorProfile.Human, username: "bravo"), day);
 
         Assert.NotEqual(one.ToList(), two.ToList());
     }

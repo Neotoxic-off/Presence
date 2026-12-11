@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, Gamepad2, Moon, Pause, Pencil, Play, Square } from "lucide-react";
 
 import {
+  isBehaviorProfile,
   pauseAccount,
   resumeAccount,
   startAccount,
@@ -15,7 +16,8 @@ import {
   type AccountStatus,
   type BehaviorProfile,
 } from "@/lib/api";
-import { demoAccount, demoEnabled, isDemoAccount } from "@/lib/demo";
+import { subscribeToAccounts } from "@/lib/accounts-stream";
+import { isDemoAccount } from "@/lib/demo";
 import { formatHours } from "@/lib/format";
 import { AccountForm } from "@/components/account-form";
 import { Achievements } from "@/components/achievements";
@@ -34,8 +36,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Pill } from "@/components/ui/pill";
 import { Tabs } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
-
-const RETRY_DELAY_MS = 5000;
 
 type Tab = "overview" | "achievements" | "games" | "session";
 
@@ -79,12 +79,12 @@ function ProfileControl({
   username: string;
   initial: BehaviorProfile;
   onError: (message: string) => void;
-}) {
+}): React.JSX.Element {
   const [value, setValue] = useState<BehaviorProfile>(initial);
   const [saving, setSaving] = useState(false);
   const dirty = value !== initial;
 
-  async function save() {
+  async function save(): Promise<void> {
     setSaving(true);
     try {
       await updateAccount(username, { profile: value });
@@ -107,7 +107,10 @@ function ProfileControl({
         <div className="flex w-full items-center gap-2 text-sm text-muted-foreground sm:w-auto">
           <select
             value={value}
-            onChange={(event) => setValue(event.target.value as BehaviorProfile)}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (isBehaviorProfile(next)) setValue(next);
+            }}
             aria-label="Behavior profile"
             className="flex h-8 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring sm:w-44 sm:flex-none"
           >
@@ -131,7 +134,7 @@ interface StatTileProps {
   hint?: string;
 }
 
-function StatTile({ label, value, hint }: StatTileProps) {
+function StatTile({ label, value, hint }: StatTileProps): React.JSX.Element {
   return (
     <Card className="rise-in">
       <CardContent className="space-y-1 p-4 sm:p-5">
@@ -145,7 +148,7 @@ function StatTile({ label, value, hint }: StatTileProps) {
   );
 }
 
-export default function AccountDashboard() {
+export default function AccountDashboard(): React.JSX.Element {
   const params = useParams<{ username: string }>();
   const username = decodeURIComponent(params.username);
 
@@ -156,46 +159,24 @@ export default function AccountDashboard() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
 
-  useEffect(() => {
-    let source: EventSource | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let closed = false;
+  useEffect(
+    () =>
+      // The pushed list already carries the client-side demo account when it is on.
+      subscribeToAccounts({
+        onAccounts: (accounts: Account[]): void => {
+          setAccount(
+            accounts.find(
+              (candidate) => candidate.username.toLowerCase() === username.toLowerCase(),
+            ) ?? null,
+          );
+          setError(null);
+        },
+        onError: setError,
+      }),
+    [username],
+  );
 
-    function connect() {
-      source = new EventSource("/api/accounts/stream");
-      source.onmessage = (event) => {
-        const accounts = JSON.parse(event.data) as Account[];
-        setAccount(
-          // The demo account never reaches the stream: it is built here.
-          isDemoAccount(username) && demoEnabled()
-            ? demoAccount()
-            : (accounts.find(
-                (candidate) =>
-                  candidate.username.toLowerCase() === username.toLowerCase(),
-              ) ?? null),
-        );
-        setError(null);
-      };
-      source.onerror = () => {
-        source?.close();
-        if (!closed) {
-          setError("Connection lost — reconnecting…");
-          retryTimer = setTimeout(connect, RETRY_DELAY_MS);
-        }
-      };
-    }
-
-    connect();
-    return () => {
-      closed = true;
-      source?.close();
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-      }
-    };
-  }, [username]);
-
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>): Promise<void> {
     try {
       await action();
     } catch (err) {
@@ -203,10 +184,7 @@ export default function AccountDashboard() {
     }
   }
 
-  const running =
-    account !== null &&
-    account.status !== "Stopped" &&
-    account.status !== "Error";
+  const running = account !== null && account.status !== "Stopped" && account.status !== "Error";
 
   const steamMinutes = account?.steamPlaytimeMinutes ?? null;
   const emulatedShare =
@@ -243,9 +221,7 @@ export default function AccountDashboard() {
         )}
 
         {account === null ? (
-          <p className="text-sm text-muted-foreground">
-            {error ? "" : `Loading '${username}'…`}
-          </p>
+          <p className="text-sm text-muted-foreground">{error ? "" : `Loading '${username}'…`}</p>
         ) : (
           <>
             {/* Phone: avatar + capsule on one line, identity under it, actions
@@ -266,10 +242,7 @@ export default function AccountDashboard() {
                   <h1 className="min-w-0 truncate text-xl font-bold tracking-tight">
                     {account.personaName ?? account.username}
                   </h1>
-                  <Badge
-                    variant={STATUS_VARIANTS[account.status]}
-                    className="shrink-0"
-                  >
+                  <Badge variant={STATUS_VARIANTS[account.status]} className="shrink-0">
                     {STATUS_LABELS[account.status]}
                   </Badge>
                 </div>
@@ -279,9 +252,7 @@ export default function AccountDashboard() {
                   <Pill icon={<Gamepad2 />} title={`App ${account.appId}`}>
                     {account.gameName ?? `App ${account.appId}`}
                     {account.extraAppIds.length > 0 && (
-                      <span className="text-muted-foreground">
-                        +{account.extraAppIds.length}
-                      </span>
+                      <span className="text-muted-foreground">+{account.extraAppIds.length}</span>
                     )}
                   </Pill>
                   <PersonaPill state={account.personaState} />
@@ -311,7 +282,9 @@ export default function AccountDashboard() {
                   variant="ghost"
                   aria-label="Pick games"
                   title="Pick games from the catalog"
-                  onClick={() => setCatalogOpen(true)}
+                  onClick={() => {
+                    setCatalogOpen(true);
+                  }}
                 >
                   <Gamepad2 />
                 </Button>
@@ -320,9 +293,9 @@ export default function AccountDashboard() {
                   variant="ghost"
                   aria-label="Edit account"
                   title="Edit account"
-                  onClick={() =>
-                    setEditTarget((current) => (current ? null : account))
-                  }
+                  onClick={() => {
+                    setEditTarget((current) => (current ? null : account));
+                  }}
                 >
                   <Pencil />
                 </Button>
@@ -366,8 +339,12 @@ export default function AccountDashboard() {
             {editTarget && (
               <AccountForm
                 editing={editTarget}
-                onSaved={() => setEditTarget(null)}
-                onCancelEdit={() => setEditTarget(null)}
+                onSaved={() => {
+                  setEditTarget(null);
+                }}
+                onCancelEdit={() => {
+                  setEditTarget(null);
+                }}
               />
             )}
 
@@ -377,8 +354,12 @@ export default function AccountDashboard() {
                 appId={account.appId}
                 gameName={account.gameName}
                 extraAppIds={account.extraAppIds}
-                onClose={() => setCatalogOpen(false)}
-                onSaved={() => setCatalogOpen(false)}
+                onClose={() => {
+                  setCatalogOpen(false);
+                }}
+                onSaved={() => {
+                  setCatalogOpen(false);
+                }}
               />
             )}
 
@@ -449,19 +430,12 @@ export default function AccountDashboard() {
                   />
                   <StatTile
                     label="Emulated share"
-                    value={
-                      emulatedShare === null
-                        ? "—"
-                        : `${emulatedShare.toFixed(0)} %`
-                    }
+                    value={emulatedShare === null ? "—" : `${emulatedShare.toFixed(0)} %`}
                     hint="Part of the Steam total added by Presence"
                   />
                 </div>
 
-                <TrendChart
-                  data={account.daily}
-                  title="This account — last 14 days"
-                />
+                <TrendChart data={account.daily} title="This account — last 14 days" />
               </div>
             )}
 
@@ -486,17 +460,12 @@ export default function AccountDashboard() {
 
                 <FreeLicenses account={account} onError={setError} />
 
-                <CardFarming
-                  key={String(account.farmCards)}
-                  account={account}
-                  onError={setError}
-                />
+                <CardFarming key={String(account.farmCards)} account={account} onError={setError} />
 
                 {account.emulatedByGame.length === 0 ? (
                   <Card className="rise-in">
                     <CardContent className="p-5 text-xs text-muted-foreground">
-                      Nothing emulated yet — time shows up here once the account
-                      has run.
+                      Nothing emulated yet — time shows up here once the account has run.
                     </CardContent>
                   </Card>
                 ) : (
@@ -506,13 +475,10 @@ export default function AccountDashboard() {
                         Emulated per game
                       </p>
                       {account.emulatedByGame.map((game) => {
-                        const maxMinutes = account.emulatedByGame[0].minutes || 1;
+                        const maxMinutes = Math.max(account.emulatedByGame[0]?.minutes ?? 0, 1);
                         return (
                           <div key={game.appId} className="flex items-center gap-3">
-                            <GameCapsule
-                              appId={game.appId}
-                              className="h-8 w-[84px]"
-                            />
+                            <GameCapsule appId={game.appId} className="h-8 w-[84px]" />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-baseline justify-between gap-3">
                                 <p className="truncate text-sm">
@@ -538,7 +504,12 @@ export default function AccountDashboard() {
                   </Card>
                 )}
 
-                <Button variant="secondary" onClick={() => setCatalogOpen(true)}>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setCatalogOpen(true);
+                  }}
+                >
                   <Gamepad2 /> Pick games
                 </Button>
               </div>
@@ -554,18 +525,9 @@ export default function AccountDashboard() {
                 />
 
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <StatTile
-                    label="Connections"
-                    value={String(account.counters.connects)}
-                  />
-                  <StatTile
-                    label="Logins"
-                    value={String(account.counters.auths)}
-                  />
-                  <StatTile
-                    label="Disconnects"
-                    value={String(account.counters.disconnects)}
-                  />
+                  <StatTile label="Connections" value={String(account.counters.connects)} />
+                  <StatTile label="Logins" value={String(account.counters.auths)} />
+                  <StatTile label="Disconnects" value={String(account.counters.disconnects)} />
                   <StatTile
                     label="Session conflicts"
                     value={String(account.counters.sessionConflicts)}

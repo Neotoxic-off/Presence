@@ -7,7 +7,7 @@ using SteamKit2;
 namespace Presence.Steam;
 
 /// <summary>Status and body of one store or community call.</summary>
-public sealed record SteamWebResponse(HttpStatusCode Status, string Body);
+internal sealed record SteamWebResponse(HttpStatusCode Status, string Body);
 
 /// <summary>
 /// The store/community web session of one logged-on account, opened the way
@@ -16,9 +16,10 @@ public sealed record SteamWebResponse(HttpStatusCode Status, string Body);
 /// random <c>sessionid</c> that every form post repeats. Memory only: the
 /// cookies are never logged, persisted, backed up or returned by the API.
 /// </summary>
-public sealed class SteamWebSession(
+internal sealed class SteamWebSession(
     Func<CancellationToken, Task<string?>> mintLoginCookie,
-    HttpClient? httpClient = null)
+    HttpClient? httpClient = null,
+    TimeProvider? clock = null)
 {
     // Cookies are set by hand per request, so nothing is kept in a shared jar;
     // redirects are not followed, so a bounce to the login page is visible.
@@ -42,6 +43,7 @@ public sealed class SteamWebSession(
     private const string TokenSeparator = "||";
 
     private readonly HttpClient _http = httpClient ?? SharedClient;
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly string _sessionId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(SessionIdBytes));
     private volatile string? _loginCookie;
     private DateTimeOffset _renewAt;
@@ -83,20 +85,20 @@ public sealed class SteamWebSession(
                     $"Steam web session refused a call to {request.RequestUri?.Host}", nameof(build));
             }
 
-            if (await LoginCookieAsync(cancellationToken) is not { } login)
+            if (await LoginCookieAsync(cancellationToken).ConfigureAwait(false) is not { } login)
             {
                 return null;
             }
 
             request.Headers.Add("Cookie", $"steamLoginSecure={login}; sessionid={_sessionId}");
 
-            using HttpResponseMessage response = await _http.SendAsync(request, cancellationToken);
+            using HttpResponseMessage response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
             if (!IsSignedOut(response))
             {
                 return new SteamWebResponse(
                     response.StatusCode,
-                    await response.Content.ReadAsStringAsync(cancellationToken));
+                    await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
             }
 
             Invalidate();
@@ -113,12 +115,12 @@ public sealed class SteamWebSession(
 
     private async Task<string?> LoginCookieAsync(CancellationToken cancellationToken)
     {
-        if (_loginCookie is { } cookie && DateTimeOffset.UtcNow < _renewAt)
+        if (_loginCookie is { } cookie && _clock.GetUtcNow() < _renewAt)
         {
             return cookie;
         }
 
-        string? minted = await mintLoginCookie(cancellationToken);
+        string? minted = await mintLoginCookie(cancellationToken).ConfigureAwait(false);
 
         if (minted is null)
         {
@@ -128,7 +130,7 @@ public sealed class SteamWebSession(
         int separator = minted.IndexOf(TokenSeparator, StringComparison.Ordinal);
         string accessToken = separator < 0 ? minted : minted[(separator + TokenSeparator.Length)..];
 
-        _renewAt = (SteamTokens.GetExpiry(accessToken) ?? DateTimeOffset.UtcNow + UnknownLifetime) - RenewBefore;
+        _renewAt = (SteamTokens.GetExpiry(accessToken) ?? _clock.GetUtcNow() + UnknownLifetime) - RenewBefore;
         _loginCookie = minted;
         return minted;
     }
@@ -138,7 +140,7 @@ public sealed class SteamWebSession(
 /// The store's "Add to account" call for a free package — the only way Steam
 /// hands out a free-to-keep promotion; the client session refuses those.
 /// </summary>
-public static class StoreFreeLicense
+internal static class StoreFreeLicense
 {
     public static readonly IReadOnlyDictionary<string, string> Form =
         new Dictionary<string, string> { ["ajax"] = "true" };
@@ -170,7 +172,7 @@ public static class StoreFreeLicense
     {
         try
         {
-            using JsonDocument document = JsonDocument.Parse(body);
+            using var document = JsonDocument.Parse(body);
             JsonElement root = document.RootElement;
 
             if (root.ValueKind != JsonValueKind.Object)

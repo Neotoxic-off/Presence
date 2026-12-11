@@ -5,7 +5,7 @@ namespace Presence.Authentication;
 /// <summary>
 /// Yields a valid Steam refresh token, from storage or by authenticating.
 /// </summary>
-public interface IRefreshTokenProvider
+internal interface IRefreshTokenProvider
 {
     Task<string?> GetTokenAsync(SteamClient client);
 }

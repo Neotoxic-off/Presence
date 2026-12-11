@@ -5,13 +5,7 @@ import { Upload } from "lucide-react";
 
 import { importAccounts, type ImportOutcome } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const PLACEHOLDER = `farmer_one,hunter2,c2hhcmVkX3NlY3JldA==
 farmer_two,another-password
@@ -19,16 +13,12 @@ farmer_two,another-password
 …or paste one or several maFiles:
 {"account_name": "farmer_three", "shared_secret": "…"}`;
 
-function Results({ results }: { results: ImportOutcome[] }) {
+function Results({ results }: { results: ImportOutcome[] }): React.JSX.Element {
   return (
     <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
       {results.map((outcome) => (
         <li key={outcome.username} className="flex items-baseline gap-2">
-          <span
-            className={
-              outcome.status === "created" ? "text-success" : "text-muted-foreground"
-            }
-          >
+          <span className={outcome.status === "created" ? "text-success" : "text-muted-foreground"}>
             {outcome.status === "created" ? "✓" : "•"}
           </span>
           <span className="font-medium">{outcome.username}</span>
@@ -47,19 +37,19 @@ function Results({ results }: { results: ImportOutcome[] }) {
  * still picked afterwards, like the one-by-one flow — this only covers the
  * credentials, which is the tedious part.
  */
-export function BulkImport({ onError }: { onError: (message: string) => void }) {
+export function BulkImport({ onError }: { onError: (message: string) => void }): React.JSX.Element {
   const [text, setText] = useState("");
   const [autoStart, setAutoStart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<ImportOutcome[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  async function readFiles(files: FileList) {
+  async function readFiles(files: FileList): Promise<void> {
     const contents = await Promise.all([...files].map((file) => file.text()));
     setText((current) => [current, ...contents].filter(Boolean).join("\n"));
   }
 
-  async function run() {
+  async function run(): Promise<void> {
     setBusy(true);
     setResults(null);
     try {
@@ -82,15 +72,16 @@ export function BulkImport({ onError }: { onError: (message: string) => void }) 
           Bulk import
         </CardTitle>
         <CardDescription>
-          One account per line as <code>username,password,shared_secret</code>, or
-          maFiles pasted as-is. A maFile and a CSV line for the same account are
-          merged.
+          One account per line as <code>username,password,shared_secret</code>, or maFiles pasted
+          as-is. A maFile and a CSV line for the same account are merged.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <textarea
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+          }}
           placeholder={PLACEHOLDER}
           rows={6}
           spellCheck={false}
@@ -121,7 +112,9 @@ export function BulkImport({ onError }: { onError: (message: string) => void }) 
             <input
               type="checkbox"
               checked={autoStart}
-              onChange={(event) => setAutoStart(event.target.checked)}
+              onChange={(event) => {
+                setAutoStart(event.target.checked);
+              }}
             />
             Auto-start once a game is set
           </label>
@@ -135,9 +128,12 @@ export function BulkImport({ onError }: { onError: (message: string) => void }) 
           </Button>
         </div>
 
-        {results && (results.length > 0 ? <Results results={results} /> : (
-          <p className="text-xs text-muted-foreground">Nothing to import.</p>
-        ))}
+        {results &&
+          (results.length > 0 ? (
+            <Results results={results} />
+          ) : (
+            <p className="text-xs text-muted-foreground">Nothing to import.</p>
+          ))}
       </CardContent>
     </Card>
   );

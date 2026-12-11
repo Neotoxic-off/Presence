@@ -1,9 +1,6 @@
-using Microsoft.AspNetCore.HostFiltering;
-using Presence.Accounts;
 using Presence.Api;
 using Presence.Configuration;
 using Presence.FreeGames;
-using Presence.Notifications;
 using Presence.Security;
 using Presence.Steam;
 using System.Threading.RateLimiting;
@@ -41,7 +38,7 @@ internal static class Program
                 return 1;
             }
 
-            PresenceOptions options = PresenceOptions.FromEnvironment();
+            var options = PresenceOptions.FromEnvironment();
 
             string secretsKey = string.IsNullOrWhiteSpace(options.SecretsKey)
                 ? SecretsKeyFile.LoadOrCreate(options.SecretsKeyPath, Log.ForContext<SecretCipher>())
@@ -49,57 +46,14 @@ internal static class Program
             SecretCipher cipher = new(secretsKey, Log.ForContext<SecretCipher>());
             SessionStore sessions = new(options.SessionsPath, adminKey, TimeProvider.System, Log.ForContext<SessionStore>());
 
-            // The backend listens on loopback behind the frontend proxy: rejecting
-            // other Host values blocks DNS rebinding on top of the admin key.
-            builder.Services.Configure<HostFilteringOptions>(
-                hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
-            builder.Services.AddHttpClient();
-            builder.Services.AddSingleton(options);
-            builder.Services.AddSingleton(cipher);
-            builder.Services.AddSingleton<IAccountRepository>(
-                new JsonFileAccountRepository(
-                    options.AccountsPath, cipher, Log.ForContext<JsonFileAccountRepository>()));
-            builder.Services.AddSingleton(serviceProvider => new SteamAppCatalog(
-                serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                options.CatalogPath,
-                Log.ForContext<SteamAppCatalog>()));
-            builder.Services.AddSingleton(serviceProvider => new FreeGamesWatcher(
-                serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                options.FreeGamesPath,
-                new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<FreeGamesWatcher>()),
-                Log.ForContext<FreeGamesWatcher>(),
-                options.AutoClaimFreeGames));
-            builder.Services.AddSingleton(serviceProvider => new OtherStoresFreeGamesWatcher(
-                serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                options.OtherStoresFreeGamesPath,
-                new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<OtherStoresFreeGamesWatcher>()),
-                TimeProvider.System,
-                Log.ForContext<OtherStoresFreeGamesWatcher>()));
-            builder.Services.AddSingleton(serviceProvider => new PresenceManager(
-                options,
-                serviceProvider.GetRequiredService<IAccountRepository>(),
-                cipher,
-                serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                Log.ForContext<PresenceManager>()));
+            builder.Services.AddPresenceServices(options, cipher);
 
             WebApplication app = builder.Build();
 
-            // A page in the local browser must not reach 127.0.0.1:1011 with a
-            // simple cross-origin post (e.g. while running `npm run dev`).
-            app.UseCrossOriginGuard();
-            app.UseSessionAuth(sessions);
             using PartitionedRateLimiter<string> failedLogins = AuthEndpoints.CreateFailedLoginLimiter(
                 AuthEndpoints.MaxFailedLoginsPerClient, AuthEndpoints.MaxFailedLoginsOverall, TimeSpan.FromMinutes(1));
 
-            app.MapAuthEndpoints(adminKey, failedLogins, sessions);
-            app.MapAccountEndpoints();
-            app.MapAppSearchEndpoints();
-            app.MapAppCatalogEndpoints();
-            app.MapAppImageEndpoints();
-            app.MapImportEndpoints();
-            app.MapBackupEndpoints();
-            app.MapFreeGamesEndpoints();
-            app.MapOtherStoresFreeGamesEndpoints();
+            app.MapPresenceApi(adminKey, failedLogins, sessions);
 
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
             FreeGamesWatcher freeGames = app.Services.GetRequiredService<FreeGamesWatcher>();
@@ -116,7 +70,7 @@ internal static class Program
                     cancellationToken.ThrowIfCancellationRequested();
 
                     FreeLicenseResult result =
-                        await FreeGamesEndpoints.ClaimAsync(manager, username, fresh);
+                        await FreeGamesEndpoints.ClaimAsync(manager, username, fresh).ConfigureAwait(false);
 
                     logger.Information(
                         "Auto-claim on {Username}: {Granted} granted, {StoreOnly} store-only ({Message})",
@@ -143,17 +97,17 @@ internal static class Program
                 manager.FlushStats();
             });
 
-            await app.RunAsync();
+            await app.RunAsync().ConfigureAwait(false);
             return 0;
         }
         catch (Exception exception)
         {
             Log.Fatal(exception, "Fatal error");
-            return 1;
+            throw;
         }
         finally
         {
-            await Log.CloseAndFlushAsync();
+            await Log.CloseAndFlushAsync().ConfigureAwait(false);
         }
     }
 }

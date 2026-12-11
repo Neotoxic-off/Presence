@@ -16,7 +16,7 @@ public sealed class FreeGamesClaimTests
 
     private static FreeGame? Parse(uint appId, string json)
     {
-        using JsonDocument document = JsonDocument.Parse(json);
+        using var document = JsonDocument.Parse(json);
         return FreeGamesWatcher.ParseAppDetails(appId, document.RootElement, Now);
     }
 
@@ -63,7 +63,7 @@ public sealed class FreeGamesClaimTests
     {
         List<FreeGame>? games = JsonSerializer.Deserialize<List<FreeGame>>(
             """[{"appId":123,"name":"Old","permanentlyFree":false,"firstSeen":"2026-01-01T00:00:00Z"}]""",
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            JsonSerializerOptions.Web);
 
         Assert.Equal([new FreeGame(123, "Old", false, "2026-01-01T00:00:00Z")], games);
     }

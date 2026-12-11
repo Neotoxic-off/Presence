@@ -115,4 +115,25 @@ public sealed class BadgePageTests
         Assert.Equal(1u, selected[0]);
         Assert.Equal(32u, selected[^1]);
     }
+
+    [Theory]
+    [InlineData("1.2.3")]
+    [InlineData("")]
+    public void ParseDrops_UnreadablePlaytime_ReadsAsZeroHours(string hours)
+    {
+        string html = "<div class=\"badge_row_inner\">"
+            + $"<div class=\"badge_title_stats_playtime\">&nbsp;{hours} hrs on record</div>"
+            + "<span class=\"progress_info_bold\">2 card drops remaining</span>"
+            + "<div id=\"card_drop_info_gamebadge_440_1_0\"></div></div>";
+
+        Assert.Equal(new CardDropGame(440, 2, 0), Assert.Single(BadgePage.ParseDrops(html)));
+    }
+
+    [Theory]
+    [InlineData(null, "https://avatars.akamai.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb_full.jpg")]
+    [InlineData("abc123", "https://avatars.akamai.steamstatic.com/abc123_full.jpg")]
+    public void SteamAvatars_UrlFor_FallsBackToTheDefaultAvatar(string? hash, string expected)
+    {
+        Assert.Equal(expected, SteamAvatars.UrlFor(hash));
+    }
 }

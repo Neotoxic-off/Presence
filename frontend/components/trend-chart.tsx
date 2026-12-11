@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 
 import { formatHours } from "@/lib/format";
+import { areaPath, smoothPath } from "@/lib/trend-path";
 import { Card, CardContent } from "@/components/ui/card";
 
 interface TrendChartProps {
@@ -21,7 +22,10 @@ function dayLabel(iso: string): string {
 }
 
 /** Smooth area+line curve of emulated hours per day, with a hover crosshair. */
-export function TrendChart({ data, title = "Emulated trend — last 14 days" }: TrendChartProps) {
+export function TrendChart({
+  data,
+  title = "Emulated trend — last 14 days",
+}: TrendChartProps): React.JSX.Element {
   const gradientId = useId();
   const [hover, setHover] = useState<number | null>(null);
 
@@ -34,32 +38,10 @@ export function TrendChart({ data, title = "Emulated trend — last 14 days" }: 
     ...point,
   }));
 
-  // Catmull-Rom → cubic Bézier for a smooth curve.
-  function curve(): string {
-    if (points.length < 2) {
-      return points.length ? `M ${points[0].x} ${points[0].y}` : "";
-    }
-    let path = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 0; i < points.length - 1; i++) {
-      const p0 = points[i - 1] ?? points[i];
-      const p1 = points[i];
-      const p2 = points[i + 1];
-      const p3 = points[i + 2] ?? p2;
-      const c1x = p1.x + (p2.x - p0.x) / 6;
-      const c1y = p1.y + (p2.y - p0.y) / 6;
-      const c2x = p2.x - (p3.x - p1.x) / 6;
-      const c2y = p2.y - (p3.y - p1.y) / 6;
-      path += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${p2.x} ${p2.y}`;
-    }
-    return path;
-  }
+  const line = smoothPath(points);
+  const area = areaPath(points, HEIGHT - PAD);
 
-  const line = curve();
-  const area = line
-    ? `${line} L ${points[points.length - 1].x} ${HEIGHT - PAD} L ${points[0].x} ${HEIGHT - PAD} Z`
-    : "";
-
-  const active = hover !== null ? points[hover] : null;
+  const active = hover !== null ? (points[hover] ?? null) : null;
   const total = data.reduce((sum, point) => sum + point.minutes, 0);
   const avg = data.length ? total / data.length : 0;
 
@@ -93,72 +75,76 @@ export function TrendChart({ data, title = "Emulated trend — last 14 days" }: 
           </div>
 
           <div className="min-w-0 flex-1">
-          <svg
-            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            className="block h-32 w-full sm:h-40"
-            preserveAspectRatio="none"
-            onMouseLeave={() => setHover(null)}
-          >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.35" />
-              <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
+            <svg
+              viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+              className="block h-32 w-full sm:h-40"
+              preserveAspectRatio="none"
+              onMouseLeave={() => {
+                setHover(null);
+              }}
+            >
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.35" />
+                  <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
+                </linearGradient>
+              </defs>
 
-          {[PAD, HEIGHT / 2, HEIGHT - PAD].map((y) => (
-            <line
-              key={y}
-              x1={PAD}
-              y1={y}
-              x2={WIDTH - PAD}
-              y2={y}
-              stroke="var(--border)"
-              strokeOpacity="0.4"
-              strokeWidth="1"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
+              {[PAD, HEIGHT / 2, HEIGHT - PAD].map((y) => (
+                <line
+                  key={y}
+                  x1={PAD}
+                  y1={y}
+                  x2={WIDTH - PAD}
+                  y2={y}
+                  stroke="var(--border)"
+                  strokeOpacity="0.4"
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
 
-          {area && <path d={area} fill={`url(#${gradientId})`} />}
-          {line && (
-            <path
-              d={line}
-              fill="none"
-              stroke="var(--primary)"
-              strokeWidth="2"
-              strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-            />
-          )}
+              {area && <path d={area} fill={`url(#${gradientId})`} />}
+              {line && (
+                <path
+                  d={line}
+                  fill="none"
+                  stroke="var(--primary)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
 
-          {active && (
-            <>
-              <line
-                x1={active.x}
-                y1={PAD}
-                x2={active.x}
-                y2={HEIGHT - PAD}
-                stroke="var(--border)"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-              <circle cx={active.x} cy={active.y} r="4" fill="var(--primary)" />
-            </>
-          )}
+              {active && (
+                <>
+                  <line
+                    x1={active.x}
+                    y1={PAD}
+                    x2={active.x}
+                    y2={HEIGHT - PAD}
+                    stroke="var(--border)"
+                    strokeWidth="1"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <circle cx={active.x} cy={active.y} r="4" fill="var(--primary)" />
+                </>
+              )}
 
-            {points.map((point, index) => (
-              <rect
-                key={point.date}
-                x={point.x - stepX / 2}
-                y={0}
-                width={stepX || WIDTH}
-                height={HEIGHT}
-                fill="transparent"
-                onMouseEnter={() => setHover(index)}
-              />
-            ))}
-          </svg>
+              {points.map((point, index) => (
+                <rect
+                  key={point.date}
+                  x={point.x - stepX / 2}
+                  y={0}
+                  width={stepX || WIDTH}
+                  height={HEIGHT}
+                  fill="transparent"
+                  onMouseEnter={() => {
+                    setHover(index);
+                  }}
+                />
+              ))}
+            </svg>
           </div>
         </div>
 

@@ -24,7 +24,7 @@ function reason(account: Account): string {
   return account.lastError ?? "Worker in error";
 }
 
-function AllHealthy() {
+function AllHealthy(): React.JSX.Element {
   return (
     <Card className="rise-in">
       <CardContent className="flex items-center gap-3 p-4 sm:p-5">
@@ -40,7 +40,7 @@ function AllHealthy() {
   );
 }
 
-function FlaggedAccount({ account }: { account: Account }) {
+function FlaggedAccount({ account }: { account: Account }): React.JSX.Element {
   return (
     <li className="flex items-center gap-2.5">
       <PlayerAvatar
@@ -67,7 +67,7 @@ function FlaggedAccount({ account }: { account: Account }) {
  * Accounts that will stop working without a human: dead or dying tokens and
  * workers left in error. Reassuring green card when everything is healthy.
  */
-export function AttentionCard({ accounts }: { accounts: Account[] }) {
+export function AttentionCard({ accounts }: { accounts: Account[] }): React.JSX.Element {
   const flagged = accounts.filter(needsAttention);
 
   if (flagged.length === 0) {

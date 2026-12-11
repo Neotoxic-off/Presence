@@ -15,7 +15,13 @@ interface PillProps extends React.HTMLAttributes<HTMLSpanElement> {
   icon?: React.ReactNode;
 }
 
-export function Pill({ tone = "neutral", icon, className, children, ...props }: PillProps) {
+export function Pill({
+  tone = "neutral",
+  icon,
+  className,
+  children,
+  ...props
+}: PillProps): React.JSX.Element {
   return (
     <span
       className={cn(

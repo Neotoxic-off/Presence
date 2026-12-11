@@ -58,16 +58,8 @@
 body {
   background-color: var(--background);
   background-image:
-    radial-gradient(
-      55rem 20rem at 50% -8rem,
-      oklch(0.87 0.065 350 / 0.06),
-      transparent 70%
-    ),
-    radial-gradient(
-      40rem 30rem at 100% 0%,
-      oklch(0.7 0.12 300 / 0.04),
-      transparent 60%
-    );
+    radial-gradient(55rem 20rem at 50% -8rem, oklch(0.87 0.065 350 / 0.06), transparent 70%),
+    radial-gradient(40rem 30rem at 100% 0%, oklch(0.7 0.12 300 / 0.04), transparent 60%);
   background-attachment: fixed;
   color: var(--foreground);
 }

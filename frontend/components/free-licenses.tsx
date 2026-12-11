@@ -18,13 +18,13 @@ export function FreeLicenses({
 }: {
   account: Account;
   onError: (message: string) => void;
-}) {
+}): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
   const running = account.status !== "Stopped" && account.status !== "Error";
 
-  async function claim() {
+  async function claim(): Promise<void> {
     setBusy(true);
     setResult(null);
     try {

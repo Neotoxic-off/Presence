@@ -29,8 +29,10 @@ export function demoEnabled(): boolean {
   return window.localStorage.getItem(STORAGE_KEY) === "1";
 }
 
+const MAIN_GAME = { appId: 730, name: "Counter-Strike 2", minutes: 14_820 };
+
 const GAMES = [
-  { appId: 730, name: "Counter-Strike 2", minutes: 14_820 },
+  MAIN_GAME,
   { appId: 440, name: "Team Fortress 2", minutes: 6_310 },
   { appId: 570, name: "Dota 2", minutes: 2_045 },
 ];
@@ -52,19 +54,21 @@ function daily(): { date: string; minutes: number }[] {
   });
 }
 
+const PINNED_ACHIEVEMENT: Achievement = {
+  apiName: "DEMO_PLANT",
+  name: "Green thumb",
+  description: "Plant 10 plants",
+  icon: null,
+  iconGray: null,
+  hidden: false,
+  unlocked: false,
+  unlockedAt: null,
+  globalPercent: 41.2,
+  counter: { current: 3, min: 0, max: 10 },
+};
+
 const ACHIEVEMENTS: Achievement[] = [
-  {
-    apiName: "DEMO_PLANT",
-    name: "Green thumb",
-    description: "Plant 10 plants",
-    icon: null,
-    iconGray: null,
-    hidden: false,
-    unlocked: false,
-    unlockedAt: null,
-    globalPercent: 41.2,
-    counter: { current: 3, min: 0, max: 10 },
-  },
+  PINNED_ACHIEVEMENT,
   {
     apiName: "DEMO_FIRST_BLOOD",
     name: "First blood",
@@ -123,16 +127,16 @@ export function demoAccount(): Account {
     manuallyPaused: false,
     status: "InGame",
     lastError: null,
-    emulatedMinutes: GAMES[0].minutes,
+    emulatedMinutes: MAIN_GAME.minutes,
     steamPlaytimeMinutes: 21_500,
     emulatedByGame: GAMES,
     daily: daily(),
     counters: { connects: 142, auths: 31, disconnects: 138, sessionConflicts: 4 },
-    pinnedAchievement: "DEMO_PLANT",
+    pinnedAchievement: PINNED_ACHIEVEMENT.apiName,
     achievements: {
       unlocked: ACHIEVEMENTS.filter((achievement) => achievement.unlocked).length,
       total: ACHIEVEMENTS.length,
-      pinned: ACHIEVEMENTS[0],
+      pinned: PINNED_ACHIEVEMENT,
     },
     // Shows the "needs attention" path without touching a real account.
     tokenState: "expiring",
@@ -148,7 +152,7 @@ export function demoAchievements(): AchievementList {
   return {
     ready: true,
     connected: true,
-    pinnedAchievement: "DEMO_PLANT",
+    pinnedAchievement: PINNED_ACHIEVEMENT.apiName,
     achievements: ACHIEVEMENTS,
   };
 }

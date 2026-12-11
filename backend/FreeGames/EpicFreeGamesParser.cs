@@ -8,7 +8,7 @@ namespace Presence.FreeGames;
 /// A game another launcher gives away. <paramref name="Key"/> identifies one
 /// promotion (store, offer and start), so a game given away twice is announced twice.
 /// </summary>
-public sealed record StoreGiveaway(
+internal sealed record StoreGiveaway(
     string Key,
     string Store,
     string Title,
@@ -24,7 +24,7 @@ public sealed record StoreGiveaway(
 /// counts the share of the price left to pay); the feed also lists the next
 /// week's games under <c>upcomingPromotionalOffers</c>.
 /// </summary>
-public static partial class EpicFreeGamesParser
+internal static partial class EpicFreeGamesParser
 {
     public const string StoreName = "Epic Games Store";
 
@@ -40,7 +40,7 @@ public static partial class EpicFreeGamesParser
     /// </summary>
     public static IReadOnlyList<StoreGiveaway> Parse(string json, DateTimeOffset now)
     {
-        using JsonDocument document = JsonDocument.Parse(json);
+        using var document = JsonDocument.Parse(json);
 
         return Items(Find(document.RootElement, "data", "Catalog", "searchStore", "elements"))
             .Select(element => ToGiveaway(element, now))
@@ -119,7 +119,7 @@ public static partial class EpicFreeGamesParser
 
     private static string? ImageUrl(JsonElement element)
     {
-        List<JsonElement> images = Items(Find(element, "keyImages")).ToList();
+        List<JsonElement> images = Items(Find(element, "keyImages"));
 
         string? url = images
             .Where(image => Text(image, "type") == "OfferImageWide")
@@ -132,8 +132,8 @@ public static partial class EpicFreeGamesParser
             : null;
     }
 
-    private static IEnumerable<JsonElement> Items(JsonElement? array) =>
-        array is { ValueKind: JsonValueKind.Array } items ? items.EnumerateArray() : [];
+    private static List<JsonElement> Items(JsonElement? array) =>
+        array is { ValueKind: JsonValueKind.Array } items ? [.. items.EnumerateArray()] : [];
 
     private static string? Text(JsonElement element, string name) =>
         Find(element, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;

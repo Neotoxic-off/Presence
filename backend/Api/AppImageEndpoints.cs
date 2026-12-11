@@ -7,7 +7,7 @@ namespace Presence.Api;
 /// Serves game artwork from the data volume, downloading it from the Steam CDN
 /// once on first request so browsers never hit the CDN directly.
 /// </summary>
-public static class AppImageEndpoints
+internal static class AppImageEndpoints
 {
     private static readonly SemaphoreSlim DownloadLock = new(1, 1);
 
@@ -36,13 +36,13 @@ public static class AppImageEndpoints
 
             if (!File.Exists(path))
             {
-                await DownloadLock.WaitAsync(cancellationToken);
+                await DownloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
                     if (!File.Exists(path))
                     {
                         byte[]? image = await DownloadAsync(
-                            httpClientFactory.CreateClient(), appId, portrait, cancellationToken);
+                            httpClientFactory.CreateClient(), appId, portrait, cancellationToken).ConfigureAwait(false);
 
                         if (image is null)
                         {
@@ -52,7 +52,7 @@ public static class AppImageEndpoints
                             return Results.NotFound();
                         }
 
-                        await File.WriteAllBytesAsync(path, image, cancellationToken);
+                        await File.WriteAllBytesAsync(path, image, cancellationToken).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -90,9 +90,9 @@ public static class AppImageEndpoints
                 try
                 {
                     byte[] bytes = await httpClientFactory.CreateClient().GetByteArrayAsync(
-                        $"https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/{appId}/{icon}",
-                        cancellationToken);
-                    await File.WriteAllBytesAsync(path, bytes, cancellationToken);
+                        new Uri($"https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/{appId}/{icon}"),
+                        cancellationToken).ConfigureAwait(false);
+                    await File.WriteAllBytesAsync(path, bytes, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception exception)
                     when (exception is HttpRequestException or TaskCanceledException)
@@ -112,7 +112,7 @@ public static class AppImageEndpoints
             string username,
             HttpContext context,
             PresenceOptions options,
-            PresenceManager manager,
+            IAvatarHashSource manager,
             IHttpClientFactory httpClientFactory,
             CancellationToken cancellationToken) =>
         {
@@ -129,7 +129,7 @@ public static class AppImageEndpoints
             if (hash is not null)
             {
                 string? cachedHash = File.Exists(markerPath)
-                    ? await File.ReadAllTextAsync(markerPath, cancellationToken)
+                    ? await File.ReadAllTextAsync(markerPath, cancellationToken).ConfigureAwait(false)
                     : null;
 
                 if (cachedHash != hash || !File.Exists(avatarPath))
@@ -137,10 +137,10 @@ public static class AppImageEndpoints
                     try
                     {
                         byte[] bytes = await httpClientFactory.CreateClient().GetByteArrayAsync(
-                            $"https://avatars.akamai.steamstatic.com/{hash}_full.jpg",
-                            cancellationToken);
-                        await File.WriteAllBytesAsync(avatarPath, bytes, cancellationToken);
-                        await File.WriteAllTextAsync(markerPath, hash, cancellationToken);
+                            new Uri($"https://avatars.akamai.steamstatic.com/{hash}_full.jpg"),
+                            cancellationToken).ConfigureAwait(false);
+                        await File.WriteAllBytesAsync(avatarPath, bytes, cancellationToken).ConfigureAwait(false);
+                        await File.WriteAllTextAsync(markerPath, hash, cancellationToken).ConfigureAwait(false);
                     }
                     catch (Exception exception)
                         when (exception is HttpRequestException or TaskCanceledException)
@@ -194,11 +194,11 @@ public static class AppImageEndpoints
         {
             try
             {
-                using HttpResponseMessage response = await client.GetAsync(url, cancellationToken);
+                using HttpResponseMessage response = await client.GetAsync(new Uri(url), cancellationToken).ConfigureAwait(false);
 
                 if (response.IsSuccessStatusCode)
                 {
-                    return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+                    return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)

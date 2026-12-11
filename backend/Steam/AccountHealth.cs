@@ -6,16 +6,16 @@ namespace Presence.Steam;
 /// Account standing as the CM session reports it. Every field stays null until
 /// Steam sends it for this run.
 /// </summary>
-public sealed record AccountHealth(
+internal sealed record AccountHealth(
     long? WalletCents = null,
     string? WalletCurrency = null,
     IReadOnlyList<uint>? VacBannedApps = null,
     bool? IsLimited = null);
 
 /// <summary>Changes between two health readings that deserve a Discord alert.</summary>
-public sealed record HealthAlerts(IReadOnlyList<uint> NewVacBans, bool BecameLimited);
+internal sealed record HealthAlerts(IReadOnlyList<uint> NewVacBans, bool BecameLimited);
 
-public static class HealthChanges
+internal static class HealthChanges
 {
     /// <summary>
     /// New VAC bans and a switch to limited alert; the first reading of a run

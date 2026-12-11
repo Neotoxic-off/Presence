@@ -22,9 +22,7 @@ function label(state: TokenState, expiresAt: number | null): string {
   if (state === "missing") {
     return "No token";
   }
-  return days === null
-    ? "Token expiring"
-    : `Token: ${Math.max(0, Math.round(days))} d left`;
+  return days === null ? "Token expiring" : `Token: ${Math.max(0, Math.round(days))} d left`;
 }
 
 /**
@@ -50,7 +48,10 @@ interface TokenPillProps {
   showHealthy?: boolean;
 }
 
-export function TokenPill({ account, showHealthy = false }: TokenPillProps) {
+export function TokenPill({
+  account,
+  showHealthy = false,
+}: TokenPillProps): React.JSX.Element | null {
   const { tokenState, tokenExpiresAt } = account;
 
   if (tokenState === "ok" && !showHealthy) {
@@ -62,8 +63,7 @@ export function TokenPill({ account, showHealthy = false }: TokenPillProps) {
     return null;
   }
 
-  const tone =
-    tokenState === "expired" || tokenState === "missing" ? "warning" : "muted";
+  const tone = tokenState === "expired" || tokenState === "missing" ? "warning" : "muted";
   const icon =
     tokenState === "expired" ? (
       <ShieldX />

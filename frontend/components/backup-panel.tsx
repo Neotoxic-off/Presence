@@ -5,25 +5,23 @@ import { Download, TriangleAlert, Upload } from "lucide-react";
 
 import { restoreBackup } from "@/lib/api";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 /**
  * Zip export/import of everything that can't be rebuilt: accounts, goals,
  * stats, activity log and the refresh tokens. Artwork and the Steam catalog
  * are left out — they re-download on their own.
  */
-export function BackupPanel({ onError }: { onError: (message: string) => void }) {
+export function BackupPanel({
+  onError,
+}: {
+  onError: (message: string) => void;
+}): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  async function restore(file: File) {
+  async function restore(file: File): Promise<void> {
     if (
       !window.confirm(
         `Restore from '${file.name}'? Every account, token and stat is replaced ` +
@@ -52,8 +50,8 @@ export function BackupPanel({ onError }: { onError: (message: string) => void })
           Backup
         </CardTitle>
         <CardDescription>
-          Accounts, goals, stats, activity log and refresh tokens. Artwork and
-          the app catalog are not included — they re-download on their own.
+          Accounts, goals, stats, activity log and refresh tokens. Artwork and the app catalog are
+          not included — they re-download on their own.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -89,8 +87,8 @@ export function BackupPanel({ onError }: { onError: (message: string) => void })
 
         <p className="flex items-start gap-2 text-xs text-warning">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-          The archive holds credentials. If PRESENCE_SECRETS_KEY is set they stay
-          encrypted — and the same key is needed to restore them elsewhere.
+          The archive holds credentials. If PRESENCE_SECRETS_KEY is set they stay encrypted — and
+          the same key is needed to restore them elsewhere.
         </p>
       </CardContent>
     </Card>

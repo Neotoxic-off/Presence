@@ -1,9 +1,10 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Presence.Api;
 
-public static class AppSearchEndpoints
+internal static class AppSearchEndpoints
 {
     public static void MapAppSearchEndpoints(this WebApplication app)
     {
@@ -25,7 +26,7 @@ public static class AppSearchEndpoints
             try
             {
                 StoreSearchResponse? response =
-                    await client.GetFromJsonAsync<StoreSearchResponse>(url, cancellationToken);
+                    await client.GetFromJsonAsync<StoreSearchResponse>(url, cancellationToken).ConfigureAwait(false);
 
                 IEnumerable<AppSearchResult> results = (response?.Items ?? [])
                     .Where(item => item.Type is null or "app")
@@ -33,7 +34,7 @@ public static class AppSearchEndpoints
 
                 return Results.Ok(results);
             }
-            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException)
             {
                 return Results.Json(new { error = "Steam store search unreachable" }, statusCode: 502);
             }
@@ -48,5 +49,5 @@ public static class AppSearchEndpoints
     private sealed record StoreSearchResponse(
         [property: JsonPropertyName("items")] List<StoreSearchItem>? Items);
 
-    public sealed record AppSearchResult(uint AppId, string Name);
+    internal sealed record AppSearchResult(uint AppId, string Name);
 }

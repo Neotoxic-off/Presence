@@ -36,7 +36,7 @@ export function GameCatalog({
   extraAppIds,
   onClose,
   onSaved,
-}: GameCatalogProps) {
+}: GameCatalogProps): React.JSX.Element {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<CatalogEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -53,6 +53,12 @@ export function GameCatalog({
   );
 
   const requestId = useRef(0);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // A modal dialog takes the focus when it opens (WAI-ARIA dialog pattern).
+  useEffect(() => {
+    searchRef.current?.focus();
+  }, []);
 
   const load = useCallback(async (search: string, pageIndex: number) => {
     const id = ++requestId.current;
@@ -62,9 +68,7 @@ export function GameCatalog({
       const result = await browseCatalog(search, pageIndex, PAGE_SIZE);
       if (id !== requestId.current) return;
       setTotal(result.total);
-      setItems((previous) =>
-        pageIndex === 0 ? result.items : [...previous, ...result.items],
-      );
+      setItems((previous) => (pageIndex === 0 ? result.items : [...previous, ...result.items]));
       setPage(pageIndex);
     } catch (err) {
       if (id !== requestId.current) return;
@@ -77,24 +81,28 @@ export function GameCatalog({
   // First page loads immediately; typing re-queries with a debounce.
   useEffect(() => {
     const timer = setTimeout(() => void load(query.trim(), 0), query ? SEARCH_DEBOUNCE_MS : 0);
-    return () => clearTimeout(timer);
+    return (): void => {
+      clearTimeout(timer);
+    };
   }, [query, load]);
 
   // The page behind the overlay should not scroll.
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => {
+    return (): void => {
       document.body.style.overflow = previous;
     };
   }, []);
 
   useEffect(() => {
-    function handleKey(event: KeyboardEvent) {
+    function handleKey(event: KeyboardEvent): void {
       if (event.key === "Escape") onClose();
     }
     document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
+    return (): void => {
+      document.removeEventListener("keydown", handleKey);
+    };
   }, [onClose]);
 
   function selectionOf(entry: CatalogEntry): "main" | "extra" | null {
@@ -103,7 +111,7 @@ export function GameCatalog({
     return null;
   }
 
-  function toggle(entry: CatalogEntry) {
+  function toggle(entry: CatalogEntry): void {
     setError(null);
     const current = selectionOf(entry);
 
@@ -128,7 +136,7 @@ export function GameCatalog({
     setExtras((previous) => [...previous, entry]);
   }
 
-  function makeMain(entry: CatalogEntry) {
+  function makeMain(entry: CatalogEntry): void {
     setExtras((previous) => {
       const rest = previous.filter((extra) => extra.appId !== entry.appId);
       return primary ? [primary, ...rest] : rest;
@@ -136,7 +144,7 @@ export function GameCatalog({
     setPrimary(entry);
   }
 
-  async function handleSave() {
+  async function handleSave(): Promise<void> {
     setSaving(true);
     setError(null);
     try {
@@ -144,8 +152,7 @@ export function GameCatalog({
       // A swap keeps the session logged on, so no game change costs a relogon.
       await updateAccount(username, {
         appId: primary?.appId ?? 0,
-        gameName:
-          primary && !/^\d+$/.test(primary.name) ? primary.name : undefined,
+        gameName: primary && !/^\d+$/.test(primary.name) ? primary.name : undefined,
         extraAppIds: extras.map((extra) => extra.appId),
       });
       onSaved();
@@ -164,11 +171,10 @@ export function GameCatalog({
       role="dialog"
       aria-modal="true"
       aria-label={`Game catalog for ${username}`}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
     >
-      <div className="rise-in flex h-dvh w-full max-w-5xl flex-col overflow-hidden border border-border bg-card shadow-2xl sm:h-full sm:rounded-xl">
+      {/* Pointer-only backdrop: Escape and the Close button cover the keyboard. */}
+      <div aria-hidden className="absolute inset-0" onMouseDown={onClose} />
+      <div className="rise-in relative flex h-dvh w-full max-w-5xl flex-col overflow-hidden border border-border bg-card shadow-2xl sm:h-full sm:rounded-xl">
         {/* Header */}
         <div className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-3 sm:px-5 sm:py-4">
           <div className="min-w-0 flex-1">
@@ -180,9 +186,11 @@ export function GameCatalog({
           <div className="relative order-3 w-full sm:order-none sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              autoFocus
+              ref={searchRef}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
               placeholder="Search all Steam games…"
               className="pl-9"
             />
@@ -211,13 +219,13 @@ export function GameCatalog({
                       {/* Steam-library-style portrait cover; name appears on hover */}
                       <button
                         type="button"
-                        onClick={() => toggle(entry)}
+                        onClick={() => {
+                          toggle(entry);
+                        }}
                         title={entry.name}
                         className={cn(
                           "group relative block aspect-[2/3] w-full overflow-hidden rounded-lg border text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-lg",
-                          selection
-                            ? "border-primary ring-2 ring-primary"
-                            : "border-border/70",
+                          selection ? "border-primary ring-2 ring-primary" : "border-border/70",
                         )}
                       >
                         <GameCapsule
@@ -256,7 +264,9 @@ export function GameCatalog({
                           type="button"
                           title="Make this the main game"
                           aria-label={`Make ${entry.name} the main game`}
-                          onClick={() => makeMain(entry)}
+                          onClick={() => {
+                            makeMain(entry);
+                          }}
                           className="absolute right-1.5 top-1.5 rounded-md bg-background/80 p-1.5 text-muted-foreground backdrop-blur transition-colors hover:text-warning"
                         >
                           <Star className="size-3.5" />
@@ -271,10 +281,7 @@ export function GameCatalog({
                   <Loader2 className="size-5 animate-spin text-muted-foreground" />
                 ) : (
                   hasMore && (
-                    <Button
-                      variant="outline"
-                      onClick={() => void load(query.trim(), page + 1)}
-                    >
+                    <Button variant="outline" onClick={() => void load(query.trim(), page + 1)}>
                       Load more ({(total - items.length).toLocaleString()} left)
                     </Button>
                   )
@@ -327,9 +334,7 @@ export function GameCatalog({
               </Button>
             </div>
           </div>
-          {error && items.length > 0 && (
-            <p className="mt-2 text-sm text-destructive">{error}</p>
-          )}
+          {error && items.length > 0 && <p className="mt-2 text-sm text-destructive">{error}</p>}
         </div>
       </div>
     </div>

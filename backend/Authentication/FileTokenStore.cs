@@ -3,7 +3,7 @@ using Serilog;
 
 namespace Presence.Authentication;
 
-public sealed class FileTokenStore : ITokenStore
+internal sealed class FileTokenStore : ITokenStore
 {
     private readonly string _path;
     private readonly SecretCipher _cipher;
@@ -36,7 +36,7 @@ public sealed class FileTokenStore : ITokenStore
             _logger.Debug("Refresh token loaded from {Path}", _path);
             return _cipher.Unprotect(stored);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.Warning(exception, "Could not read token file {Path}", _path);
             return null;
@@ -57,7 +57,7 @@ public sealed class FileTokenStore : ITokenStore
             File.WriteAllText(_path, _cipher.Protect(token));
             _logger.Information("Refresh token stored at {Path}", _path);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.Warning(exception, "Could not persist token, login will be required on next run");
         }
@@ -73,7 +73,7 @@ public sealed class FileTokenStore : ITokenStore
                 _logger.Information("Stored refresh token deleted");
             }
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.Warning(exception, "Could not delete token file {Path}", _path);
         }

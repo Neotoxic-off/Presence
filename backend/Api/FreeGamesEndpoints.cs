@@ -2,21 +2,21 @@ using Presence.Steam;
 
 namespace Presence.Api;
 
-public sealed record FreeGamesResponse(
+internal sealed record FreeGamesResponse(
     IReadOnlyList<FreeGame> Games,
     string? LastRefresh,
     bool AutoClaim);
 
 /// <summary>Account that should claim the listed games.</summary>
-public sealed record ClaimFreeGamesRequest(string? Username);
+internal sealed record ClaimFreeGamesRequest(string? Username);
 
 /// <summary>Turns the claim-on-sight behaviour on or off.</summary>
-public sealed record AutoClaimRequest(bool Enabled);
+internal sealed record AutoClaimRequest(bool Enabled);
 
 /// <summary>
 /// Games that cost nothing right now, and a one-click claim on one account.
 /// </summary>
-public static class FreeGamesEndpoints
+internal static class FreeGamesEndpoints
 {
     public static void MapFreeGamesEndpoints(this WebApplication app)
     {
@@ -31,7 +31,7 @@ public static class FreeGamesEndpoints
             FreeGamesWatcher watcher,
             CancellationToken cancellationToken) =>
             Results.Ok(new FreeGamesResponse(
-                await watcher.RefreshAsync(cancellationToken),
+                await watcher.RefreshAsync(cancellationToken).ConfigureAwait(false),
                 watcher.LastRefresh?.ToString("O"),
                 watcher.AutoClaim)));
 
@@ -49,7 +49,7 @@ public static class FreeGamesEndpoints
         app.MapPost("/api/free-games/claim", async (
             ClaimFreeGamesRequest request,
             FreeGamesWatcher watcher,
-            PresenceManager manager) =>
+            IFreeLicenseClaimer manager) =>
         {
             if (string.IsNullOrWhiteSpace(request.Username))
             {
@@ -63,7 +63,7 @@ public static class FreeGamesEndpoints
                 return Results.BadRequest(new { error = "nothing free to claim right now" });
             }
 
-            FreeLicenseResult result = await ClaimAsync(manager, request.Username, games);
+            FreeLicenseResult result = await ClaimAsync(manager, request.Username, games).ConfigureAwait(false);
 
             return result.Ok
                 ? Results.Ok(result)
@@ -79,7 +79,7 @@ public static class FreeGamesEndpoints
     /// promotion with no free package comes back as <c>StoreOnly</c>.
     /// </summary>
     public static async Task<FreeLicenseResult> ClaimAsync(
-        PresenceManager manager,
+        IFreeLicenseClaimer manager,
         string username,
         IReadOnlyList<FreeGame> games)
     {
@@ -95,9 +95,13 @@ public static class FreeGamesEndpoints
         }
 
         FreeLicenseResult result =
-            await manager.RequestFreeLicensesAsync(username, requested, FreePackages(games));
+            await manager.RequestFreeLicensesAsync(username, requested, FreePackages(games)).ConfigureAwait(false);
 
-        return Summarize(username, games, requested, result);
+        // A request Steam never saw (account stopped, not logged on) carries no
+        // per-game outcome, only its own reason: explaining each game would hide it.
+        return result.Ok || result.Ungranted is not null
+            ? Summarize(username, games, requested, result)
+            : result;
     }
 
     /// <summary>App id → free package id of the games that have one.</summary>
@@ -163,7 +167,7 @@ public static class FreeGamesEndpoints
         };
     }
 
-    private static string Names(IReadOnlyList<FreeGame> games) =>
+    private static string Names(FreeGame[] games) =>
         string.Join(", ", games.Take(5).Select(game => game.Name))
-        + (games.Count > 5 ? $" (+{games.Count - 5})" : string.Empty);
+        + (games.Length > 5 ? $" (+{games.Length - 5})" : string.Empty);
 }
