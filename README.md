@@ -1,25 +1,121 @@
 # Presence
 
 Shows Steam accounts as "In-Game" without launching any game. Multiple accounts,
-one game per account, managed from a web UI. Everything runs in Docker Compose.
+one game per account, managed from a web UI. The app runs in one Docker
+container (Compose service `presence`), behind a self-hosted
+[Pangolin](https://github.com/fosrl/pangolin) (1.28.3) in the same compose:
+LAN only, nothing in the cloud.
 
 - **backend/** — .NET 10 minimal API + [SteamKit2](https://github.com/SteamRE/SteamKit).
   One Steam client worker per account, Serilog logging.
 - **frontend/** — Next.js (TypeScript) + Tailwind CSS v4 + shadcn/ui.
   Add / edit / delete / start / stop accounts, live status polling.
 
-## Quick start
+## Setup (Dokploy, LAN only)
 
-```bash
-docker compose up -d --build
+The compose runs three services as one Dokploy deployment:
+
+| Service | Role | Networks | Host ports |
+|---|---|---|---|
+| `presence` | the app | `presence` | none |
+| `pangolin-server` | Pangolin dashboard, API, SSO | `pangolin` | none |
+| `pangolin-traefik` | TLS, Pangolin's SSO check (badger), routing | `pangolin`, `presence` | 8880 (redirect), 8443 (HTTPS) |
+
+Pangolin runs ["without tunneling"](https://docs.pangolin.net/self-host/advanced/without-tunneling):
+no gerbil, no newt. Its Traefik is the only way in, and two locks stand in
+front of the accounts: the Pangolin login, then Presence's own `ADMIN_KEY`
+login. Pangolin's files live in `pangolin/` (nothing secret); the server
+secret is an environment variable and the certificate a Dokploy File Mount.
+
+Do these steps in order.
+
+### 1. DNS or hosts entries
+
+Point both names at the Dokploy host's LAN IP (here `192.168.1.10`), either in
+the LAN's DNS server (router, Pi-hole, AdGuard) or in the hosts file of each
+device that opens the app (`/etc/hosts`, `C:\Windows\System32\drivers\etc\hosts`):
+
+```
+192.168.1.10  pangolin.home.arpa
+192.168.1.10  presence.home.arpa
 ```
 
-Open **http://localhost:1010**, add an account (username + password + game),
-press Start. On the first login approve the sign-in in the Steam mobile app,
-or edit the account with a fresh Steam Guard code and start again.
+Without these entries the browser shows `DNS_PROBE_FINISHED_NXDOMAIN`.
 
-After the first login a refresh token is stored in the `presence-data` volume:
-restarts need neither passwords nor Steam Guard.
+### 2. Certificate (mkcert)
+
+On one trusted machine, install [mkcert](https://github.com/FiloSottile/mkcert)
+and create the local CA:
+
+```sh
+mkcert -install
+mkcert -CAROOT    # folder holding rootCA.pem and rootCA-key.pem
+```
+
+Install `rootCA.pem` (never `rootCA-key.pem`) as a trusted root on each device
+that opens the app. Keep `rootCA-key.pem` private: whoever holds it can
+impersonate any site for those devices. Then create one certificate that lists
+both names explicitly:
+
+```sh
+mkcert -cert-file cert.pem -key-file key.pem pangolin.home.arpa presence.home.arpa
+```
+
+No wildcard: `home.arpa` is on the
+[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat), and
+browsers reject `*.home.arpa`.
+
+### 3. Dokploy
+
+1. Create a **Docker Compose** app from this repository, compose path
+   `./docker-compose.yml`.
+2. **Environment** tab: paste `.env.example`, then set `ADMIN_KEY`
+   (`openssl rand -base64 32`) and `PANGOLIN_SERVER_SECRET`
+   (`openssl rand -base64 48`). Keep `PANGOLIN_HTTP_PORT=8880` and
+   `PANGOLIN_HTTPS_PORT=8443` unless taken; a new HTTPS port also goes into
+   `app.dashboard_url` in `pangolin/config.yml`. The `presence` container
+   receives only its own variables, never the Pangolin secret.
+3. **Advanced > Volumes**: add two File Mounts, `certs/cert.pem` and
+   `certs/key.pem`, with the content of the mkcert files. Dokploy writes them to
+   `../files/certs/`, which Traefik mounts read-only.
+4. Add no domain in Dokploy: Dokploy's Traefik would route to Presence around
+   Pangolin. Keep **Isolated Deployments** off, so Dokploy adds no network that
+   joins the three services.
+5. Deploy. Traefik starts once `pangolin-server` is healthy.
+
+### 4. First Pangolin admin
+
+Read the `SETUP TOKEN` in the `pangolin-server` logs (Dokploy's **Logs** tab,
+or `docker logs <container> 2>&1 | grep -A1 "SETUP TOKEN"`), open
+`https://pangolin.home.arpa:8443/auth/initial-setup`, enter the token, and
+create the admin account and the first organization. Sign-up without an
+invite is off: invite other users from the dashboard.
+
+### 5. Local site and the Presence resource
+
+1. **Sites**: add a site of type **Local** if none exists (the only type
+   without gerbil).
+2. **Resources > Add**: type HTTP, domain `home.arpa`, subdomain `presence`,
+   site **Local**, target `http://presence:1010`.
+3. Keep **Authentication (SSO) on**, allowed to your own user or role only.
+   Never make it public: the app stores Steam credentials.
+
+### 6. Open Presence
+
+Open **https://presence.home.arpa:8443**, sign in to Pangolin, then to
+Presence with the `ADMIN_KEY`. Every URL carries `:8443`; plain
+`http://<name>:8880` redirects to it.
+
+Add an account (username + password + game) and press Start. On the first
+login approve the sign-in in the Steam mobile app, or edit the account with a
+fresh Steam Guard code and start again. After the first login a refresh token
+is stored in the `presence-data` volume: restarts need neither passwords nor
+Steam Guard.
+
+### Without Pangolin (development only)
+
+Run `dotnet run` in `backend/` with `ADMIN_KEY` set and `npm run dev` in
+`frontend/`, then open `http://localhost:1010`.
 
 ## Tests
 
@@ -32,59 +128,53 @@ KeyValues, unlock bits, progress counters), the behavior schedules (stability,
 midnight spillover), the goal sanitizer, the bulk-import parser, the stats
 store (deferred writes, monthly compaction) and the token expiry reader.
 
-## Authentication
+## Presence login (second lock)
 
-The app has no login of its own. Access is controlled by a self-hosted
-[Pangolin](https://github.com/fosrl/pangolin) on the LAN, in its "without
-tunneling" mode: no gerbil, no newt, nothing in the cloud. Pangolin runs as its
-own deployment (e.g. on Dokploy) and its Traefik reaches the frontend over the
-shared external Docker network `dokploy-network`. Ports 1010 and 1011 are
-bound to `127.0.0.1`, so nothing on the LAN reaches the app directly.
+Pangolin checks every request first; this login stays behind it.
+`ADMIN_KEY` is required: at least 16 characters, e.g. the output of
+`openssl rand -base64 32`. Without it, with a shorter one or with the
+`.env.example` placeholder, the backend logs why and refuses to start, so the
+container exits.
 
-1. Deploy this compose on the same Docker host as Pangolin. On Dokploy, keep
-   **Isolated Deployments off** for it: otherwise Dokploy puts it on its own
-   network that Pangolin's Traefik cannot see. Outside Dokploy, create the
-   network once: `docker network create dokploy-network`, and attach
-   Pangolin's Traefik to it.
-2. In Pangolin, create an HTTP resource on its **Local** site, target
-   `http://presence-frontend:1010`, hostname e.g. `presence.home.arpa`
-   (resolved by your local DNS or hosts file).
-3. Keep the resource's authentication (Pangolin SSO) **on**, and allow only
-   your own users or roles. Set `flags.disable_signup_without_invite: true` in
-   Pangolin's `config.yml`.
-4. Set `ALLOWED_HOSTS` (`.env`, or Dokploy's Environment tab) to that hostname,
-   keeping the local names (`localhost,127.0.0.1,presence.home.arpa`), then
-   redeploy. The frontend's `/api` proxy answers 403 to any
-   other `Host`, and to a POST / PUT / PATCH / DELETE whose `Origin` (or
-   `Referer`) is not in that list. Ports are ignored. The backend accepts only
-   `localhost`, `127.0.0.1` and `backend` as `Host`, and answers 403 to any
-   POST / PUT / PATCH / DELETE carrying an `Origin` header or a
-   `Sec-Fetch-Site` other than `same-origin` / `none` (the frontend proxy
-   forwards neither), and `/api/restore` takes only `application/zip`. Together
-   this blocks DNS rebinding and CSRF on both ports (1010 and 1011), which the
-   app no longer stops with a login.
-
-> **Warning:** a resource made public in Pangolin (authentication off) exposes
-> every stored Steam credential to anyone with the URL. Never turn it off.
-
-Never route the backend (1011) through Pangolin: it has no authentication at
-all. Only the frontend joins `dokploy-network`; the backend sits on the
-`internal` network, so a resource targeting `backend:1011` cannot reach it.
-
-On the host itself, `http://localhost:1010` stays reachable without Pangolin,
-for local use and `npm run dev`.
+- **Login**: every page redirects to `/login` until the key is entered. The
+  backend then issues a random 32-byte session token; the browser keeps only
+  that token, in an `httpOnly`, `SameSite=Strict` cookie for 30 days (`Secure`
+  when the request arrived over HTTPS, per `X-Forwarded-Proto`). The admin key
+  itself is never stored in the browser.
+- **Sessions**: `/data/sessions.json` holds only SHA-256 hashes of the tokens,
+  each with a 30-day expiry, next to a hash of `ADMIN_KEY`. Every `/api` call
+  carries the token and the backend checks it in constant time. Sign-out
+  deletes the session; changing `ADMIN_KEY` signs every session out. Any `401`
+  from the API sends the browser back to `/login`.
+- **Failed logins**: 5 per minute per client address, and 50 per minute
+  overall; past either, the login answers `429` until the minute is over.
+  Existing sessions keep working. The client address is the last
+  `X-Forwarded-For` entry, the one Pangolin's Traefik appends; with no
+  `forwardedHeaders.trustedIPs` set, Traefik drops any `X-Forwarded-*` the
+  client sent. `presence` publishes no port, so no client gets around it.
+- **CSRF**: a POST / PUT / PATCH / DELETE through the frontend (`/api/*`,
+  `/auth/login`, `/auth/logout`) needs an `Origin` (or `Referer` when `Origin`
+  is missing) whose `host:port` equals the request's `Host`; otherwise `403`.
+  No configuration. DNS rebinding is covered by the login: the attacker's origin
+  never holds the cookie.
+- **Backend**: listens on `127.0.0.1:1011` inside the container only, accepts
+  only `localhost` and `127.0.0.1` as `Host`, answers `403` to any write carrying
+  a browser `Origin` or a cross-site `Sec-Fetch-Site`, and `/api/restore` takes
+  only `application/zip`.
 
 ## How it works
 
 ```
-browser ──> Pangolin (SSO, LAN) ──dokploy-network──> presence-frontend (Next.js :1010) ──/api proxy route──> backend (.NET :1011)
-                                                                                                             └─> Steam network (one client per account)
+browser ──https :8443──> pangolin-traefik (TLS, Pangolin SSO) ──http://presence:1010──>
+        Next.js (login, /api proxy route) ──127.0.0.1:1011──> .NET backend ──> Steam network (one client per account)
+        └──────────────────── container presence ──────────────────────┘
 ```
 
 The frontend proxies `/api/*` to the backend at request time (route handler,
-not build-time rewrites), so `BACKEND_URL` works in the standalone Docker
-image and no CORS is involved. The backend is also published on
-`127.0.0.1:1011` so a locally running `npm run dev` can reach it.
+not build-time rewrites), adding the session token from the cookie, so no CORS is
+involved. `docker-entrypoint.sh` starts both processes; the container stops
+when either one exits, and `docker stop` reaches both so the backend flushes
+its stats.
 
 ## REST API (backend)
 
@@ -108,11 +198,19 @@ image and no CORS is involved. The backend is also published on
 ## Environment variables
 
 Accounts are managed entirely from the web UI; a `.env` at the repo root
-(loaded by the backend container) only configures the app itself:
+(Dokploy's Environment tab, see `.env.example`) only configures the app and
+Pangolin. `docker-compose.yml` passes `presence` its variables by name, so a
+new one must be added to its `environment:` list.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Hostnames the frontend `/api` proxy accepts in `Host` and `Origin` (add the Pangolin domain) |
+| `ADMIN_KEY` | none, **required** | Login key, at least 16 characters (`openssl rand -base64 32`) |
+| `PANGOLIN_SERVER_SECRET` | none, **required** | Signs Pangolin sessions (`openssl rand -base64 48`); never reaches `presence` |
+| `PANGOLIN_HTTP_PORT` | `8880` | Host port of Traefik's HTTP-to-HTTPS redirect |
+| `PANGOLIN_HTTPS_PORT` | `8443` | Host port of Traefik's HTTPS; keep `app.dashboard_url` in `pangolin/config.yml` in sync |
+| `DISCORD_WEBHOOK_URL` | unset | Notification webhook (an account can override it) |
+| `PRESENCE_SECRETS_KEY` | key generated once in `/data/secrets.key` | Encrypts stored secrets at rest |
+| `AUTO_CLAIM_FREE_GAMES` | `false` | Initial value of the *Auto-add* checkbox |
 | `TOKEN_DIR` | `/data/tokens` | Token storage directory |
 | `ACCOUNTS_PATH` | `/data/accounts.json` | Account store location |
 
@@ -178,11 +276,15 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
   giveaway feed, only a homepage banner.
 - **Card drops** (toggle per account, Games tab): the worker reads the
   account's badges page (`/profiles/{steamid64}/badges/?l=english`, up to 10
-  pages) through the same web session and announces the games with card drops
-  remaining, up to Steam's 32-game limit, swapped live. It re-checks every
-  20-30 min, drops a game at 0 remaining, and at 0 overall says so (event +
-  Discord) and hands the announced set back to the configured games and their
-  goals. While it farms, it decides the announced set; hour goals wait.
+  pages) through the same web session and farms the games with card drops
+  remaining the way ArchiSteamFarm does by default: one game at a time, in
+  badge-page order, since idling several at once drops almost nothing. Games
+  under 3 h played (ASF's `HoursUntilCardDrops` for restricted accounts) first
+  idle together, most played first, until one reaches 3 h. A custom title stays
+  next to the farmed game. It re-checks every 20-30 min, moves to the next game
+  when the current one reaches 0, and at 0 overall says so (event + Discord) and
+  hands the announced set back to the configured games and their goals. While
+  it farms, it decides the announced set; hour goals wait.
 - **Changing the emulated game is live**: saving the catalog swaps the announced
   games on the running session (`ClientGamesPlayed` is re-sent), so no logoff /
   relogon and no fresh Steam authentication. Time banked so far is credited to
@@ -209,9 +311,12 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
 - Manage → Bulk import creates accounts from `username,password,shared_secret`
   lines and/or maFiles; a maFile and a CSV line for the same account are merged.
 - Manage → Backup downloads/restores a zip of the data volume (accounts, goals,
-  stats, events, tokens — not artwork). It holds credentials: with
-  `PRESENCE_SECRETS_KEY` set they stay encrypted, and restoring them elsewhere
-  needs the same key.
+  stats, events, tokens — not artwork, sessions or the secrets key). Secrets
+  are always stored encrypted (AES-256-GCM): with `PRESENCE_SECRETS_KEY`, or
+  else with a key generated once into `/data/secrets.key` (mode 600), and
+  plaintext records from older versions are encrypted on load. Restoring a
+  backup elsewhere needs that key: copy `secrets.key` to the new volume, or
+  set the same `PRESENCE_SECRETS_KEY`.
 - Playtime is written to disk in a 30 s window instead of on every commit, and
   day buckets older than 90 days are folded into one bucket per month.
 - No game process runs: no VAC risk (VAC only scans the real game process).

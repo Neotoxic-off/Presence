@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { Layers } from "lucide-react";
 
-import { MAX_FARMED_APPS, updateAccount, type Account } from "@/lib/api";
+import { updateAccount, type Account } from "@/lib/api";
 import { GameCapsule } from "@/components/game-capsule";
 import { Card, CardContent } from "@/components/ui/card";
 
 function farmStatus(enabled: boolean, account: Account): string {
   const drops = account.cardDrops;
   if (!enabled) {
-    return `Idles the games that still drop trading cards, up to ${MAX_FARMED_APPS} at once, instead of the configured games and their goals.`;
+    return "Idles the games that still drop trading cards one at a time, like ArchiSteamFarm (games under 3 h played first build hours together), instead of the configured games and their goals.";
   }
   if (drops === null) {
     return "Reading the badges page — the first check runs about 30 s after the account is online.";
@@ -19,13 +19,12 @@ function farmStatus(enabled: boolean, account: Account): string {
     return "No card drops remaining — farming stopped, back to the configured games.";
   }
   const total = drops.reduce((sum, game) => sum + game.dropsRemaining, 0);
-  const maxFarmed = account.customGameTitle ? MAX_FARMED_APPS - 1 : MAX_FARMED_APPS;
-  return `Farming ${Math.min(drops.length, maxFarmed)} game(s) · ${total} drop(s) left · re-checked every 20-30 min`;
+  return `${drops.length} game(s) with drops · ${total} drop(s) left · one game at a time · re-checked every 20-30 min`;
 }
 
 /**
  * Card-drop farming toggle. While on, the backend reads the account's badges
- * page and announces the games that still drop trading cards.
+ * page and idles the games that still drop trading cards, one at a time.
  */
 export function CardFarming({
   account,

@@ -7,7 +7,7 @@ using Xunit;
 namespace Presence.Tests;
 
 /// <summary>
-/// 127.0.0.1:1011 has no authentication: a page open in the local browser must
+/// Defense in depth behind the admin key: a page open in the local browser must
 /// not be able to send it a simple cross-origin write, while the frontend
 /// proxy (a server-side fetch, no Origin) keeps working.
 /// </summary>

@@ -25,8 +25,13 @@ public sealed record PresenceOptions
 
     public string? DiscordWebhookUrl { get; init; }
 
-    /// <summary>Key material for encrypting secrets at rest. Null = plaintext.</summary>
+    /// <summary>Key material for encrypting secrets at rest. Null = the generated key in <see cref="SecretsKeyPath"/>.</summary>
     public string? SecretsKey { get; init; }
+
+    public string SecretsKeyPath { get; init; } = "/data/secrets.key";
+
+    /// <summary>Hashes of the login session tokens.</summary>
+    public string SessionsPath { get; init; } = "/data/sessions.json";
 
     /// <summary>
     /// Initial state of the free-games auto-claim. Only used the first time —

@@ -1,0 +1,34 @@
+# Pangolin config. Nothing secret here: server.secret comes from the
+# SERVER_SECRET environment variable (PANGOLIN_SERVER_SECRET in .env).
+# Reference: https://docs.pangolin.net/self-host/advanced/config-file
+
+app:
+  # Keep the port in sync with PANGOLIN_HTTPS_PORT: badger redirects here to log in.
+  dashboard_url: https://pangolin.home.arpa:8443
+  # LAN only: send no usage data outside the network.
+  telemetry:
+    anonymous_usage: false
+
+domains:
+  home:
+    base_domain: home.arpa
+
+server:
+  # Must match the compose service name: Traefik's badger calls it.
+  internal_hostname: pangolin-server
+
+gerbil:
+  # Required by the config schema even without gerbil; unused here.
+  base_endpoint: pangolin.home.arpa
+
+traefik:
+  # No ACME: an empty resolver keeps certResolver off every router, and
+  # Traefik serves the mkcert certificate as its default certificate.
+  cert_resolver: ""
+
+flags:
+  require_email_verification: false
+  disable_signup_without_invite: true
+  disable_user_create_org: true
+  # No ACME here: stop polling for a letsencrypt/acme.json that never exists.
+  enable_acme_cert_sync: false

@@ -3,9 +3,6 @@ import { demoAchievements, isDemoAccount } from "@/lib/demo";
 /** Mirrors CustomGameTitle.MaxLength in backend/Api/CustomGameTitle.cs. */
 export const CUSTOM_GAME_TITLE_MAX_LENGTH = 64;
 
-/** Mirrors BadgePage.MaxFarmedApps in backend/Steam/BadgePage.cs; a custom title takes one of them. */
-export const MAX_FARMED_APPS = 32;
-
 export type AccountStatus =
   | "Stopped"
   | "Connecting"
@@ -227,6 +224,13 @@ export interface CatalogPage {
 const BASE = "/api/accounts";
 
 async function ensureOk(response: Response): Promise<Response> {
+  if (response.status === 401 && typeof window !== "undefined") {
+    // Missing, expired or revoked session: clear the cookie so the login page is reachable
+    // (proxy.ts redirects cookie-holders away from /login), then go there.
+    await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    window.location.href = "/login";
+    throw new Error("Signed out: invalid admin key");
+  }
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {

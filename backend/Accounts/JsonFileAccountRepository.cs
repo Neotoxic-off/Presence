@@ -103,7 +103,8 @@ public sealed class JsonFileAccountRepository : IAccountRepository
 
             hadPlaintextSecrets = accounts.Any(account =>
                 (account.Password is not null && !SecretCipher.IsProtected(account.Password))
-                || (account.SharedSecret is not null && !SecretCipher.IsProtected(account.SharedSecret)));
+                || (account.SharedSecret is not null && !SecretCipher.IsProtected(account.SharedSecret))
+                || (account.DiscordWebhookUrl is not null && !SecretCipher.IsProtected(account.DiscordWebhookUrl)));
 
             _logger.Information("Loaded {Count} account(s) from store", accounts.Count);
 

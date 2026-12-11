@@ -29,7 +29,8 @@ public interface ICardFarmSession
 
 /// <summary>
 /// Re-reads the badges every 20-30 min while the toggle is on and announces
-/// the games that still drop cards, until no drop is left. One loop at a time.
+/// the games that still drop cards the way ArchiSteamFarm farms them (see
+/// <see cref="BadgePage.SelectFarmApps"/>), until no drop is left. One loop at a time.
 /// </summary>
 public sealed class CardFarmer
 {

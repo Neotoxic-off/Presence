@@ -1,0 +1,34 @@
+# One image: the .NET backend on 127.0.0.1:1011 (never published) and the
+# Next.js frontend on 0.0.0.0:1010, started by docker-entrypoint.sh.
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS backend-build
+WORKDIR /src
+COPY backend/Presence.csproj .
+RUN dotnet restore
+COPY backend/ .
+RUN dotnet publish -c Release -o /out --no-restore
+
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS frontend-build
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ .
+RUN npm run build
+
+# Alpine like the node stage, so the copied musl node binary runs as is.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine@sha256:9dd98219c969bce690111b002347724bbcb903c4604ec3bd09b452ed640b816a
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+
+COPY --from=frontend-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=backend-build /out ./backend
+COPY --from=frontend-build /app/.next/standalone ./frontend
+COPY --from=frontend-build /app/.next/static ./frontend/.next/static
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+EXPOSE 1010
+VOLUME /data
+
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

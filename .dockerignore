@@ -1,0 +1,9 @@
+.git
+.claude
+**/.env*
+**/*.md
+backend/bin/
+backend/obj/
+backend/tests/
+frontend/node_modules
+frontend/.next

@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { LogOut } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 const NAV = [
   { href: "/", label: "Dashboard" },
@@ -51,6 +53,20 @@ export function SiteHeader() {
           </Link>
           <NavLinks />
         </div>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="shrink-0"
+          aria-label="Sign out"
+          title="Sign out"
+          onClick={() => {
+            void fetch("/auth/logout", { method: "POST" }).then(() => {
+              window.location.href = "/login";
+            });
+          }}
+        >
+          <LogOut />
+        </Button>
       </div>
     </header>
   );

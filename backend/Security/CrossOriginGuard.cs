@@ -1,8 +1,8 @@
 namespace Presence.Security;
 
 /// <summary>
-/// The API has no authentication, so any web page could send it simple,
-/// preflight-free writes (a form post, a no-cors fetch). Browsers mark those
+/// Defense in depth behind the admin key: any web page could send the API
+/// simple, preflight-free writes (a form post, a no-cors fetch). Browsers mark those
 /// with <c>Origin</c> and <c>Sec-Fetch-Site</c>; the frontend proxy calls the
 /// backend from the server and sends neither, so its writes still pass.
 /// </summary>

@@ -1,23 +1,18 @@
 import { type NextRequest } from "next/server";
 
-import { isRequestAllowed, parseAllowedHosts } from "@/lib/request-guard";
+import { guardHeadersOf, isRequestAllowed } from "@/lib/request-guard";
+import { SESSION_COOKIE } from "@/lib/session";
 
 // Resolved at request time so the container's BACKEND_URL is honored
 // (rewrites in next.config are baked at build time in standalone output).
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:1011";
-const ALLOWED_HOSTS = parseAllowedHosts(process.env.ALLOWED_HOSTS);
 
 async function proxy(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
-  const guardHeaders = {
-    host: request.headers.get("host"),
-    origin: request.headers.get("origin"),
-    referer: request.headers.get("referer"),
-  };
-  if (!isRequestAllowed(request.method, guardHeaders, ALLOWED_HOSTS)) {
-    return Response.json({ error: "Forbidden host or origin" }, { status: 403 });
+  if (!isRequestAllowed(request.method, guardHeadersOf(request.headers))) {
+    return Response.json({ error: "Forbidden origin" }, { status: 403 });
   }
 
   const { path } = await params;
@@ -26,11 +21,16 @@ async function proxy(
   const contentType = request.headers.get("content-type");
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
 
-  // Only Content-Type goes through: the backend refuses writes carrying the
-  // browser's Origin / Sec-Fetch-Site, so those must never be forwarded.
+  // Only Content-Type and the session token go through: the backend refuses writes
+  // carrying the browser's Origin / Sec-Fetch-Site, and trusts X-Presence-Client-Ip,
+  // so no incoming header is ever forwarded as is.
   const headers: Record<string, string> = {};
   if (contentType) {
     headers["Content-Type"] = contentType;
+  }
+  const sessionToken = request.cookies.get(SESSION_COOKIE)?.value;
+  if (sessionToken) {
+    headers["X-Session-Token"] = sessionToken;
   }
 
   try {

@@ -1,5 +1,7 @@
+using System.Globalization;
 using Presence.Steam;
 using Serilog.Core;
+using SteamKit2.Internal;
 using Xunit;
 
 namespace Presence.Tests;
@@ -33,34 +35,79 @@ public sealed class CardFarmerTests
         return token.IsCancellationRequested ? Task.FromCanceled(token) : Task.CompletedTask;
     }
 
-    private static string Page(params (uint AppId, int Drops)[] games) =>
+    private static string Page(params (uint AppId, int Drops, double Hours)[] games) =>
         "<script>g_steamID = \"1\";</script>" + string.Concat(games.Select(game =>
-            $"<div class=\"badge_row_inner\"><span class=\"progress_info_bold\">{game.Drops} card drops remaining</span>"
+            $"<div class=\"badge_row_inner\"><div class=\"badge_title_stats_playtime\">&nbsp;{game.Hours.ToString(CultureInfo.InvariantCulture)} hrs on record</div>"
+            + $"<span class=\"progress_info_bold\">{game.Drops} card drops remaining</span>"
             + $"<div id=\"card_drop_info_gamebadge_{game.AppId}_1_0\"></div></div>"));
 
-    private static (uint AppId, int Drops)[] ManyGames(int count) =>
-        Enumerable.Range(1, count).Select(id => ((uint)id, 1)).ToArray();
+    /// <summary>Games under the hours threshold: the phase that still idles several at once.</summary>
+    private static (uint AppId, int Drops, double Hours)[] ManyGames(int count) =>
+        Enumerable.Range(1, count).Select(id => ((uint)id, 1, 0.0)).ToArray();
 
     [Fact]
-    public async Task Farms_the_games_with_drops_and_reports_the_start()
+    public async Task Farming_selects_exactly_one_app()
     {
-        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3), (730, 0), (570, 1))));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3, 5), (570, 1, 4))));
         _stopAtWait = 2;
         CardFarmer farmer = NewFarmer();
 
         await farmer.RunAsync(_run.Token);
 
-        Assert.Equal([440u, 570u], farmer.FarmApps);
-        Assert.Equal([440u, 570u], Assert.Single(_session.Swaps));
+        Assert.Equal([440u], farmer.FarmApps);
+        Assert.Equal([440u], Assert.Single(_session.Swaps));
+    }
+
+    [Fact]
+    public async Task Farms_a_game_with_drops_and_reports_the_start()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3, 5), (730, 0, 5), (570, 1, 5))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Equal([440u], farmer.FarmApps);
+        Assert.Equal([440u], Assert.Single(_session.Swaps));
         Assert.True(Assert.Single(_session.Started));
         Assert.Equal([440u, 570u], farmer.CardDrops?.Select(game => game.AppId));
         Assert.Equal(FirstCheck, _waits[0]);
     }
 
     [Fact]
+    public async Task A_game_at_zero_drops_hands_over_to_the_next_one_at_the_re_check()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 1, 5), (570, 2, 4))));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 0, 6), (570, 2, 4))));
+        _stopAtWait = 3;
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Equal([[440u], [570u]], _session.Swaps);
+        Assert.Equal([true, false], _session.Started);
+        Assert.Equal([570u], farmer.FarmApps);
+    }
+
+    [Fact]
+    public async Task A_custom_title_stays_next_to_the_one_farmed_game()
+    {
+        _session.HasCustomTitle = true;
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3, 5), (570, 1, 4))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+        await farmer.RunAsync(_run.Token);
+
+        CMsgClientGamesPlayed body = GamePresenceAnnouncer.BuildGamesPlayed(farmer.FarmApps ?? [], "Idling");
+
+        Assert.Equal("Idling", body.games_played[0].game_extra_info);
+        Assert.Equal(440ul, Assert.Single(body.games_played.Skip(1)).game_id);
+    }
+
+    [Fact]
     public async Task Turning_off_clears_the_farmed_set_once()
     {
-        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3))));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3, 5))));
         _stopAtWait = 2;
         CardFarmer farmer = NewFarmer();
         await farmer.RunAsync(_run.Token);
@@ -76,8 +123,8 @@ public sealed class CardFarmerTests
     [Fact]
     public async Task No_drop_left_ends_the_loop_and_hands_the_games_back()
     {
-        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 2))));
-        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 0))));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 2, 5))));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 0, 5))));
         CardFarmer farmer = NewFarmer();
 
         await farmer.RunAsync(_run.Token);
@@ -108,7 +155,7 @@ public sealed class CardFarmerTests
         _session.Pages.Enqueue(() =>
         {
             _session.KeepFarming = false;
-            return Task.FromResult<string?>(Page((440, 1)));
+            return Task.FromResult<string?>(Page((440, 1, 5)));
         });
         CardFarmer farmer = NewFarmer();
 
@@ -124,7 +171,7 @@ public sealed class CardFarmerTests
     public async Task A_timed_out_read_is_retried_later_instead_of_stopping()
     {
         _session.Pages.Enqueue(() => Task.FromException<string?>(new TaskCanceledException("HttpClient.Timeout")));
-        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 1))));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 1, 5))));
         _stopAtWait = 3;
         CardFarmer farmer = NewFarmer();
 
@@ -150,7 +197,7 @@ public sealed class CardFarmerTests
     [Theory]
     [InlineData(false, BadgePage.MaxFarmedApps)]
     [InlineData(true, BadgePage.MaxFarmedApps - 1)]
-    public async Task A_custom_title_keeps_one_games_played_entry_free(bool hasTitle, int expectedApps)
+    public async Task A_custom_title_keeps_one_games_played_entry_free_while_building_hours(bool hasTitle, int expectedApps)
     {
         _session.HasCustomTitle = hasTitle;
         _session.Pages.Enqueue(() => Task.FromResult<string?>(Page(ManyGames(40))));

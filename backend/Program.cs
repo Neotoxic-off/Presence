@@ -6,6 +6,7 @@ using Presence.FreeGames;
 using Presence.Notifications;
 using Presence.Security;
 using Presence.Steam;
+using System.Threading.RateLimiting;
 using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.SystemConsole.Themes;
@@ -31,14 +32,27 @@ internal static class Program
             WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
             builder.Host.UseSerilog();
 
+            string? adminKey = Environment.GetEnvironmentVariable("ADMIN_KEY");
+            if (!AuthEndpoints.IsUsableKey(adminKey))
+            {
+                Log.Fatal(
+                    "ADMIN_KEY is unset, shorter than {MinimumLength} characters or still the .env.example placeholder; refusing to start. Generate one with: openssl rand -base64 32",
+                    AuthEndpoints.MinimumKeyLength);
+                return 1;
+            }
+
             PresenceOptions options = PresenceOptions.FromEnvironment();
 
-            SecretCipher cipher = new(options.SecretsKey, Log.ForContext<SecretCipher>());
+            string secretsKey = string.IsNullOrWhiteSpace(options.SecretsKey)
+                ? SecretsKeyFile.LoadOrCreate(options.SecretsKeyPath, Log.ForContext<SecretCipher>())
+                : options.SecretsKey;
+            SecretCipher cipher = new(secretsKey, Log.ForContext<SecretCipher>());
+            SessionStore sessions = new(options.SessionsPath, adminKey, TimeProvider.System, Log.ForContext<SessionStore>());
 
-            // No auth on the API: rejecting other Host values blocks DNS rebinding.
-            // "backend" is the compose service name the frontend proxy calls.
+            // The backend listens on loopback behind the frontend proxy: rejecting
+            // other Host values blocks DNS rebinding on top of the admin key.
             builder.Services.Configure<HostFilteringOptions>(
-                hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1", "backend"]);
+                hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
             builder.Services.AddHttpClient();
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(cipher);
@@ -70,10 +84,14 @@ internal static class Program
 
             WebApplication app = builder.Build();
 
-            // 1011 is published on 127.0.0.1 for `npm run dev`: a page in the
-            // local browser must not reach it with a simple cross-origin post.
+            // A page in the local browser must not reach 127.0.0.1:1011 with a
+            // simple cross-origin post (e.g. while running `npm run dev`).
             app.UseCrossOriginGuard();
+            app.UseSessionAuth(sessions);
+            using PartitionedRateLimiter<string> failedLogins = AuthEndpoints.CreateFailedLoginLimiter(
+                AuthEndpoints.MaxFailedLoginsPerClient, AuthEndpoints.MaxFailedLoginsOverall, TimeSpan.FromMinutes(1));
 
+            app.MapAuthEndpoints(adminKey, failedLogins, sessions);
             app.MapAccountEndpoints();
             app.MapAppSearchEndpoints();
             app.MapAppCatalogEndpoints();

@@ -11,6 +11,12 @@
 *.sln.docstates
 *.env
 
+# TLS certificates and keys (mkcert): Dokploy File Mounts, never in git
+*.pem
+*.key
+*.crt
+certs/
+
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
 

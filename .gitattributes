@@ -1,0 +1,2 @@
+# The entrypoint runs in a Linux container: CRLF would break its shebang.
+*.sh text eol=lf

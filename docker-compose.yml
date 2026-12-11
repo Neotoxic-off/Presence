@@ -1,41 +1,122 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
-  backend:
-    build: ./backend
+  presence:
+    build: .
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
-    # Loopback only: the LAN never reaches the app; access goes through Pangolin.
-    ports:
-      - "127.0.0.1:1011:1011"
+    # Named one by one instead of env_file: .env also holds PANGOLIN_SERVER_SECRET,
+    # which this container must never see. A name left unset stays unset.
+    environment:
+      - ADMIN_KEY
+      - DISCORD_WEBHOOK_URL
+      - PRESENCE_SECRETS_KEY
+      - AUTO_CLAIM_FREE_GAMES
+      - TOKEN_DIR
+      - ACCOUNTS_PATH
+      - IMAGES_DIR
+      - STATS_PATH
+      - CATALOG_PATH
+      - FREE_GAMES_PATH
+      - OTHER_STORES_FREE_GAMES_PATH
+    # No published port: Pangolin's Traefik is the only way in, as http://presence:1010.
     volumes:
       - presence-data:/data
     networks:
-      - internal
+      - presence
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1010/login"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *logging
 
-  # Unique service name: it is resolved by Pangolin's Traefik on the shared
-  # dokploy-network, where a generic "frontend" could collide with other apps.
-  presence-frontend:
-    build: ./frontend
+  # Unique service names: a generic "pangolin" or "traefik" could clash with
+  # another app if a shared network is ever added.
+  pangolin-server:
+    image: fosrl/pangolin:1.28.3@sha256:4c584321065bf8b3be177a30592f91e28e088c50ea5b2e3649438c463a13edc3
     restart: unless-stopped
+    init: true
     environment:
-      BACKEND_URL: http://backend:1011
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
-    ports:
-      - "127.0.0.1:1010:1010"
-    depends_on:
-      - backend
+      SERVER_SECRET: ${PANGOLIN_SERVER_SECRET:?set PANGOLIN_SERVER_SECRET in .env}
+    volumes:
+      # Database, keys and logs live in /app/config; config.yml is committed.
+      - pangolin-data:/app/config
+      - ./pangolin/config.yml:/app/config/config.yml:ro
     networks:
-      - dokploy-network
-      - internal
+      - pangolin
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/api/v1/"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
 
-# Only the frontend joins dokploy-network (shared with Pangolin's Traefik), so a
-# Pangolin resource cannot target backend:1011.
-# "internal" is not `internal: true`: the backend needs outbound access to Steam.
+  pangolin-traefik:
+    image: traefik:v3.7@sha256:cb7bf507198eb9f7f754c88bc90efa5367efba3b428e2452fe79f36668d8d0c9
+    restart: unless-stopped
+    depends_on:
+      pangolin-server:
+        condition: service_healthy
+    # Static config as flags so the HTTPS port has one source: PANGOLIN_HTTPS_PORT.
+    # No forwardedHeaders.trustedIPs: Traefik drops the client's X-Forwarded-*
+    # headers and sets its own, which Presence's login lockout relies on.
+    command:
+      - --entryPoints.web.address=:80
+      # Pangolin's own redirect middleware drops the port, so redirect at the
+      # entry point (higher priority) to the published HTTPS port instead.
+      - --entryPoints.web.http.redirections.entryPoint.to=:${PANGOLIN_HTTPS_PORT:-8443}
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      # Drop headers like X_Auth_User that backends would read as X-Auth-User.
+      - --entryPoints.web.http.aliasHeadersStrategy=delete
+      - --entryPoints.websecure.address=:443
+      - --entryPoints.websecure.http.tls=true
+      - --entryPoints.websecure.http.aliasHeadersStrategy=delete
+      # Pangolin needs encoded slashes and question marks (Traefik's default allows
+      # them); deny the encodings no app here needs, against path confusion.
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedBackSlash=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedNullCharacter=false
+      - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=30m
+      - --providers.http.endpoint=http://pangolin-server:3001/api/v1/traefik-config
+      - --providers.http.pollInterval=5s
+      - --providers.file.filename=/etc/traefik/dynamic_config.yml
+      - --experimental.plugins.badger.moduleName=github.com/fosrl/badger
+      - --experimental.plugins.badger.version=v1.8.0
+      - --log.level=INFO
+    ports:
+      - "${PANGOLIN_HTTP_PORT:-8880}:80"
+      - "${PANGOLIN_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./pangolin/traefik/dynamic_config.yml:/etc/traefik/dynamic_config.yml:ro
+      # Dokploy File Mount: the mkcert cert.pem and key.pem, never in git.
+      - ../files/certs:/certs:ro
+    networks:
+      - pangolin
+      - presence
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
 networks:
-  dokploy-network:
-    external: true
-  internal:
+  # pangolin-server talks only to Traefik.
+  pangolin:
+  # Presence's only neighbour is Traefik. Not internal: Presence needs Steam.
+  presence:
 
 volumes:
   presence-data:
+  pangolin-data:
