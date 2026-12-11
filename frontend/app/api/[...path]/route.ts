@@ -1,26 +1,36 @@
 import { type NextRequest } from "next/server";
 
+import { isRequestAllowed, parseAllowedHosts } from "@/lib/request-guard";
+
 // Resolved at request time so the container's BACKEND_URL is honored
 // (rewrites in next.config are baked at build time in standalone output).
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:1011";
+const ALLOWED_HOSTS = parseAllowedHosts(process.env.ALLOWED_HOSTS);
 
 async function proxy(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
+  const guardHeaders = {
+    host: request.headers.get("host"),
+    origin: request.headers.get("origin"),
+    referer: request.headers.get("referer"),
+  };
+  if (!isRequestAllowed(request.method, guardHeaders, ALLOWED_HOSTS)) {
+    return Response.json({ error: "Forbidden host or origin" }, { status: 403 });
+  }
+
   const { path } = await params;
   const target = `${BACKEND_URL}/api/${path.join("/")}${request.nextUrl.search}`;
 
   const contentType = request.headers.get("content-type");
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
 
+  // Only Content-Type goes through: the backend refuses writes carrying the
+  // browser's Origin / Sec-Fetch-Site, so those must never be forwarded.
   const headers: Record<string, string> = {};
   if (contentType) {
     headers["Content-Type"] = contentType;
-  }
-  const adminKey = request.cookies.get("presence_admin_key")?.value;
-  if (adminKey) {
-    headers["X-Admin-Key"] = adminKey;
   }
 
   try {

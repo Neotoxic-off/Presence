@@ -78,4 +78,16 @@ public sealed record AccountRecord
     /// front and center on the profile. Null = none picked.
     /// </summary>
     public string? PinnedAchievement { get; init; }
+
+    /// <summary>
+    /// Text shown on the profile as the game being played, sent alongside the
+    /// real apps so their playtime still accrues. Null = off.
+    /// </summary>
+    public string? CustomGameTitle { get; init; }
+
+    /// <summary>
+    /// Card-drop farming: while on, the games with trading cards left to drop
+    /// are announced instead of the configured ones and their goals.
+    /// </summary>
+    public bool FarmCards { get; init; }
 }

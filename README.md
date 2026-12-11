@@ -34,23 +34,57 @@ store (deferred writes, monthly compaction) and the token expiry reader.
 
 ## Authentication
 
-Set `ADMIN_KEY` in the repo-root `.env` (loaded by the backend container).
-The web UI then shows a login page; the key is checked by the backend on every
-`/api` request (constant-time compare) and kept in an httpOnly cookie for
-30 days. Without `ADMIN_KEY` the API is open — fine for local dev only,
-especially since the backend port (1011) is published on the host.
+The app has no login of its own. Access is controlled by a self-hosted
+[Pangolin](https://github.com/fosrl/pangolin) on the LAN, in its "without
+tunneling" mode: no gerbil, no newt, nothing in the cloud. Pangolin runs as its
+own deployment (e.g. on Dokploy) and its Traefik reaches the frontend over the
+shared external Docker network `dokploy-network`. Ports 1010 and 1011 are
+bound to `127.0.0.1`, so nothing on the LAN reaches the app directly.
+
+1. Deploy this compose on the same Docker host as Pangolin. On Dokploy, keep
+   **Isolated Deployments off** for it: otherwise Dokploy puts it on its own
+   network that Pangolin's Traefik cannot see. Outside Dokploy, create the
+   network once: `docker network create dokploy-network`, and attach
+   Pangolin's Traefik to it.
+2. In Pangolin, create an HTTP resource on its **Local** site, target
+   `http://presence-frontend:1010`, hostname e.g. `presence.home.arpa`
+   (resolved by your local DNS or hosts file).
+3. Keep the resource's authentication (Pangolin SSO) **on**, and allow only
+   your own users or roles. Set `flags.disable_signup_without_invite: true` in
+   Pangolin's `config.yml`.
+4. Set `ALLOWED_HOSTS` (`.env`, or Dokploy's Environment tab) to that hostname,
+   keeping the local names (`localhost,127.0.0.1,presence.home.arpa`), then
+   redeploy. The frontend's `/api` proxy answers 403 to any
+   other `Host`, and to a POST / PUT / PATCH / DELETE whose `Origin` (or
+   `Referer`) is not in that list. Ports are ignored. The backend accepts only
+   `localhost`, `127.0.0.1` and `backend` as `Host`, and answers 403 to any
+   POST / PUT / PATCH / DELETE carrying an `Origin` header or a
+   `Sec-Fetch-Site` other than `same-origin` / `none` (the frontend proxy
+   forwards neither), and `/api/restore` takes only `application/zip`. Together
+   this blocks DNS rebinding and CSRF on both ports (1010 and 1011), which the
+   app no longer stops with a login.
+
+> **Warning:** a resource made public in Pangolin (authentication off) exposes
+> every stored Steam credential to anyone with the URL. Never turn it off.
+
+Never route the backend (1011) through Pangolin: it has no authentication at
+all. Only the frontend joins `dokploy-network`; the backend sits on the
+`internal` network, so a resource targeting `backend:1011` cannot reach it.
+
+On the host itself, `http://localhost:1010` stays reachable without Pangolin,
+for local use and `npm run dev`.
 
 ## How it works
 
 ```
-browser ──> frontend (Next.js :1010) ──/api proxy route──> backend (.NET :1011)
-                                                              └─> Steam network (one client per account)
+browser ──> Pangolin (SSO, LAN) ──dokploy-network──> presence-frontend (Next.js :1010) ──/api proxy route──> backend (.NET :1011)
+                                                                                                             └─> Steam network (one client per account)
 ```
 
 The frontend proxies `/api/*` to the backend at request time (route handler,
 not build-time rewrites), so `BACKEND_URL` works in the standalone Docker
 image and no CORS is involved. The backend is also published on
-`localhost:1011` so a locally running `npm run dev` can reach it.
+`127.0.0.1:1011` so a locally running `npm run dev` can reach it.
 
 ## REST API (backend)
 
@@ -62,7 +96,7 @@ image and no CORS is involved. The backend is also published on
 | DELETE | `/api/accounts/{username}` | Stop, delete account + its token |
 | POST | `/api/accounts/{username}/start` | Start the worker |
 | POST | `/api/accounts/{username}/stop` | Stop the worker |
-| POST | `/api/accounts/{username}/licenses` | Claim the free-to-play licenses of the announced games (or of `appIds`) |
+| POST | `/api/accounts/{username}/licenses` | Claim the free licenses of the announced games (or of `appIds`); sweep giveaways fall back to the store |
 | GET | `/api/free-games` | Games that cost nothing right now, from the store sweep |
 | POST | `/api/free-games/refresh` | Run a sweep now instead of waiting for the cycle |
 | POST | `/api/free-games/claim` | Claim every currently-free game on one account |
@@ -78,7 +112,7 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ADMIN_KEY` | — | Admin key for the web UI / API. Unset = no auth (dev only) |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Hostnames the frontend `/api` proxy accepts in `Host` and `Origin` (add the Pangolin domain) |
 | `TOKEN_DIR` | `/data/tokens` | Token storage directory |
 | `ACCOUNTS_PATH` | `/data/accounts.json` | Account store location |
 
@@ -114,26 +148,58 @@ Accounts are managed entirely from the web UI; a `.env` at the repo root
 - Valve publishes no "went free" feed, so the dashboard's **Free right now**
   card comes from a sweep of the store's own search (price filter free +
   specials) every 6 h, each candidate confirmed against `appdetails`
-  (`is_free`, or a 100 % discount). Results are cached in `/data/free-games.json`
-  and new ones are announced on Discord. Every listed game is offered to
-  `RequestFreeLicense`, one app per request (a batch carries a single result
-  code, so one bad id used to bury the rest), and a grant counts whether Steam
-  answers with the app or with the package that carries it. Steam replies
-  "OK, nothing granted" both for a game already owned and for a free-to-keep
-  promotion it only hands out from the store page, so the claim endpoint — which
-  knows `is_free` from the sweep — names the reason per game: the promotions are
-  badged **store only** and reported as skipped, never counted as added.
+  (`is_free`, or a 100 % discount); a promotion also keeps its free package id
+  (the `package_groups` sub at price 0). Results are cached in
+  `/data/free-games.json` and new ones are announced on Discord. Every listed
+  game is offered to `RequestFreeLicense`, one app per request (a batch carries
+  a single result code, so one bad id used to bury the rest), and a grant counts
+  whether Steam answers with the app or with the package that carries it.
+- The client session refuses free-to-keep promotions, so a refused promotion
+  with a free package is claimed the way the store's button does it:
+  `POST store.steampowered.com/freelicense/addfreelicense/{sub}` over a web
+  session (an access token minted from the stored refresh token, sent as the
+  `steamLoginSecure` cookie with a random `sessionid`; kept in memory only, never
+  logged, stored or returned). It counts as added only once the package shows up
+  in the account's license list; otherwise the per-game reason says why
+  (already owned, refused, rate limited, not shown yet). A promotion without a
+  free package is badged **store only**. This applies to the *Free right now*
+  claim, the per-account claim and auto-add.
 - **Auto-add** (checkbox on the *Free right now* card, persisted in
   `/data/free-games-settings.json`, initial value from `AUTO_CLAIM_FREE_GAMES`):
   every sweep that turns up a game which wasn't free before claims it on all
   accounts that are logged on at that moment. Stopped accounts are not queued —
   they get nothing until you claim manually.
+- **Free on other stores** (dashboard card, `GET /api/free-games/other`): the
+  Epic Games Store's public `freeGamesPromotions` feed is read every hour,
+  running and upcoming giveaways are listed, and each one is announced on
+  Discord once, when it starts. Alerts only: nothing is claimed and no store
+  login is used. Cached in `/data/free-games-other-stores.json`
+  (`OTHER_STORES_FREE_GAMES_PATH`). GOG is not covered: it has no public
+  giveaway feed, only a homepage banner.
+- **Card drops** (toggle per account, Games tab): the worker reads the
+  account's badges page (`/profiles/{steamid64}/badges/?l=english`, up to 10
+  pages) through the same web session and announces the games with card drops
+  remaining, up to Steam's 32-game limit, swapped live. It re-checks every
+  20-30 min, drops a game at 0 remaining, and at 0 overall says so (event +
+  Discord) and hands the announced set back to the configured games and their
+  goals. While it farms, it decides the announced set; hour goals wait.
 - **Changing the emulated game is live**: saving the catalog swaps the announced
   games on the running session (`ClientGamesPlayed` is re-sent), so no logoff /
   relogon and no fresh Steam authentication. Time banked so far is credited to
   the games announced until then, and the achievements / Steam playtime of the
   old game are dropped. Deselecting everything removes the game (`appId: 0`) and
   stops that account's presence.
+- **Custom in-game title** (edit form, max 64 characters, empty = off): the
+  text is sent as a non-Steam shortcut entry next to the real apps in
+  `ClientGamesPlayed` (ASF's `CustomGamePlayedWhileIdle` technique), so the
+  profile shows it while the real games keep collecting playtime. A change is
+  applied live, like a game swap.
+- **Account health**: wallet balance, VAC bans and limited status come from
+  the logged-on session (no extra secrets) and show as pills on the account
+  page. A new VAC ban or the account turning limited is posted to Discord once;
+  the first reading after a start is only the baseline. The daily recap lists
+  the wallet (with its change since the previous recap), bans, limited status
+  and token expiry.
 - **Demo account**: open the UI with `?demo=1` to add an offline fake account
   (`?demo=0` removes it, the choice is remembered). It is built in the browser,
   never reaches the backend, and its buttons do nothing — it exists to see every

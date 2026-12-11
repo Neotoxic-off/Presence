@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Net.Http.Headers;
 using Presence.Accounts;
 using Presence.Configuration;
 using Presence.Steam;
@@ -74,6 +75,14 @@ public static class BackupEndpoints
             IAccountRepository repository,
             PresenceManager manager) =>
         {
+            // A form post or a no-cors fetch cannot send this type.
+            if (!IsZip(httpRequest.ContentType))
+            {
+                return Results.Json(
+                    new { error = "expected Content-Type: application/zip" },
+                    statusCode: StatusCodes.Status415UnsupportedMediaType);
+            }
+
             using MemoryStream buffer = new();
             await httpRequest.Body.CopyToAsync(buffer);
 
@@ -105,6 +114,10 @@ public static class BackupEndpoints
             }
         });
     }
+
+    private static bool IsZip(string? contentType) =>
+        MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? type)
+        && string.Equals(type.MediaType, "application/zip", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Extracts the known entries only. Anything else in the archive — nested

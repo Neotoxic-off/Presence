@@ -1,0 +1,204 @@
+using Presence.Steam;
+using Serilog.Core;
+using Xunit;
+
+namespace Presence.Tests;
+
+/// <summary>
+/// Card farming takes over the announced games while drops remain and must
+/// always hand them back: on the toggle, at zero drops, and never get stuck
+/// on because of a slow page or an edit racing a badges read.
+/// </summary>
+public sealed class CardFarmerTests
+{
+    private static readonly TimeSpan FirstCheck = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Retry = TimeSpan.FromMinutes(5);
+
+    private readonly FakeSession _session = new();
+    private readonly CancellationTokenSource _run = new();
+    private readonly List<TimeSpan> _waits = [];
+    private int _stopAtWait = int.MaxValue;
+
+    private CardFarmer NewFarmer() => new(_session, new object(), Delay, Logger.None);
+
+    private Task Delay(TimeSpan wait, CancellationToken token)
+    {
+        _waits.Add(wait);
+
+        if (_waits.Count == _stopAtWait)
+        {
+            _run.Cancel();
+        }
+
+        return token.IsCancellationRequested ? Task.FromCanceled(token) : Task.CompletedTask;
+    }
+
+    private static string Page(params (uint AppId, int Drops)[] games) =>
+        "<script>g_steamID = \"1\";</script>" + string.Concat(games.Select(game =>
+            $"<div class=\"badge_row_inner\"><span class=\"progress_info_bold\">{game.Drops} card drops remaining</span>"
+            + $"<div id=\"card_drop_info_gamebadge_{game.AppId}_1_0\"></div></div>"));
+
+    private static (uint AppId, int Drops)[] ManyGames(int count) =>
+        Enumerable.Range(1, count).Select(id => ((uint)id, 1)).ToArray();
+
+    [Fact]
+    public async Task Farms_the_games_with_drops_and_reports_the_start()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3), (730, 0), (570, 1))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Equal([440u, 570u], farmer.FarmApps);
+        Assert.Equal([440u, 570u], Assert.Single(_session.Swaps));
+        Assert.True(Assert.Single(_session.Started));
+        Assert.Equal([440u, 570u], farmer.CardDrops?.Select(game => game.AppId));
+        Assert.Equal(FirstCheck, _waits[0]);
+    }
+
+    [Fact]
+    public async Task Turning_off_clears_the_farmed_set_once()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+        await farmer.RunAsync(_run.Token);
+
+        bool wasFarming = farmer.TurnOff();
+
+        Assert.True(wasFarming);
+        Assert.Null(farmer.FarmApps);
+        Assert.Null(farmer.CardDrops);
+        Assert.False(farmer.TurnOff());
+    }
+
+    [Fact]
+    public async Task No_drop_left_ends_the_loop_and_hands_the_games_back()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 2))));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 0))));
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.True(Assert.Single(_session.Done));
+        Assert.True(farmer.IsDone);
+        Assert.Null(farmer.FarmApps);
+        Assert.NotNull(farmer.CardDrops);
+        Assert.Empty(farmer.CardDrops);
+        Assert.False(_run.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Nothing_to_farm_from_the_start_is_done_without_a_farming_run()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page()));
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.False(Assert.Single(_session.Done));
+        Assert.Empty(_session.Swaps);
+    }
+
+    [Fact]
+    public async Task Toggle_going_off_during_the_read_leaves_the_announced_games_alone()
+    {
+        _session.Pages.Enqueue(() =>
+        {
+            _session.KeepFarming = false;
+            return Task.FromResult<string?>(Page((440, 1)));
+        });
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Empty(_session.Swaps);
+        Assert.Empty(_session.Started);
+        Assert.Null(farmer.FarmApps);
+        Assert.Null(farmer.CardDrops);
+    }
+
+    [Fact]
+    public async Task A_timed_out_read_is_retried_later_instead_of_stopping()
+    {
+        _session.Pages.Enqueue(() => Task.FromException<string?>(new TaskCanceledException("HttpClient.Timeout")));
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 1))));
+        _stopAtWait = 3;
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Equal(Retry, _waits[1]);
+        Assert.Equal([440u], farmer.FarmApps);
+    }
+
+    [Fact]
+    public async Task An_unreachable_page_is_retried_later()
+    {
+        _session.Pages.Enqueue(() => Task.FromException<string?>(new HttpRequestException("down")));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Equal([FirstCheck, Retry], _waits);
+        Assert.Null(farmer.FarmApps);
+    }
+
+    [Theory]
+    [InlineData(false, BadgePage.MaxFarmedApps)]
+    [InlineData(true, BadgePage.MaxFarmedApps - 1)]
+    public async Task A_custom_title_keeps_one_games_played_entry_free(bool hasTitle, int expectedApps)
+    {
+        _session.HasCustomTitle = hasTitle;
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page(ManyGames(40))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Equal(expectedApps, farmer.FarmApps?.Count);
+    }
+
+    [Fact]
+    public async Task FitTitle_drops_the_last_app_when_a_title_arrives_on_a_full_list()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page(ManyGames(40))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+        await farmer.RunAsync(_run.Token);
+        _session.HasCustomTitle = true;
+
+        farmer.FitTitle();
+
+        Assert.Equal(BadgePage.MaxFarmedApps - 1, farmer.FarmApps?.Count);
+        Assert.Equal(BadgePage.MaxFarmedApps - 1, _session.Swaps[^1].Count);
+    }
+
+    private sealed class FakeSession : ICardFarmSession
+    {
+        public Queue<Func<Task<string?>>> Pages { get; } = new();
+
+        public List<IReadOnlyList<uint>> Swaps { get; } = [];
+
+        public List<bool> Started { get; } = [];
+
+        public List<bool> Done { get; } = [];
+
+        public bool KeepFarming { get; set; } = true;
+
+        public bool CanReadBadges => true;
+
+        public bool HasCustomTitle { get; set; }
+
+        public Task<string?> ReadBadgePageAsync(int page, CancellationToken cancellationToken) => Pages.Dequeue()();
+
+        public void SwapAnnouncedApps(IReadOnlyList<uint> apps) => Swaps.Add(apps);
+
+        public void OnFarming(IReadOnlyList<uint> apps, bool started) => Started.Add(started);
+
+        public void OnFarmingDone(bool wasFarming) => Done.Add(wasFarming);
+    }
+}

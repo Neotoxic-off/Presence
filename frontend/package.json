@@ -2,11 +2,13 @@
   "name": "presence-frontend",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev -p 1010",
     "build": "next build",
     "start": "next start -p 1010",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --test lib/*.test.ts"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

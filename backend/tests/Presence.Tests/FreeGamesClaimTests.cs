@@ -1,0 +1,113 @@
+using System.Text.Json;
+using Presence.Api;
+using Presence.Steam;
+using Xunit;
+
+namespace Presence.Tests;
+
+/// <summary>
+/// Free-to-keep promotions are refused by the client session; Steam only grants
+/// them through the store's free package. Without that package id the claim
+/// had nothing to fall back on and every giveaway ended as "store only".
+/// </summary>
+public sealed class FreeGamesClaimTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+
+    private static FreeGame? Parse(uint appId, string json)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        return FreeGamesWatcher.ParseAppDetails(appId, document.RootElement, Now);
+    }
+
+    [Fact]
+    public void A_full_discount_promotion_carries_its_free_package()
+    {
+        FreeGame? game = Parse(
+            123,
+            """
+            {"123":{"success":true,"data":{"type":"game","name":"Giveaway","is_free":false,
+              "price_overview":{"discount_percent":100,"final":0},
+              "package_groups":[{"name":"default","subs":[
+                {"packageid":5000,"price_in_cents_with_discount":1999},
+                {"packageid":5001,"price_in_cents_with_discount":0}]}]}}}
+            """);
+
+        Assert.Equal(new FreeGame(123, "Giveaway", false, Now.ToString("O"), 5001), game);
+    }
+
+    [Fact]
+    public void A_free_to_play_title_without_packages_has_no_package()
+    {
+        FreeGame? game = Parse(
+            440,
+            """{"440":{"success":true,"data":{"type":"game","name":"Team Fortress 2","is_free":true}}}""");
+
+        Assert.Equal(new FreeGame(440, "Team Fortress 2", true, Now.ToString("O")), game);
+    }
+
+    [Theory]
+    [InlineData("""{"9":{"success":true,"data":{"type":"game","name":"Paid","price_overview":{"discount_percent":50}}}}""")]
+    [InlineData("""{"9":{"success":true,"data":{"type":"dlc","name":"Free DLC","is_free":true}}}""")]
+    [InlineData("""{"9":{"success":false}}""")]
+    [InlineData("""{"9":{"success":true,"data":[]}}""")]
+    [InlineData("""{"9":{"success":true,"data":{"type":"game","is_free":"yes","price_overview":{"discount_percent":"100"}}}}""")]
+    [InlineData("""[]""")]
+    public void Anything_not_free_or_malformed_is_not_a_free_game(string json)
+    {
+        Assert.Null(Parse(9, json));
+    }
+
+    [Fact]
+    public void A_cache_written_before_package_ids_still_loads()
+    {
+        List<FreeGame>? games = JsonSerializer.Deserialize<List<FreeGame>>(
+            """[{"appId":123,"name":"Old","permanentlyFree":false,"firstSeen":"2026-01-01T00:00:00Z"}]""",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.Equal([new FreeGame(123, "Old", false, "2026-01-01T00:00:00Z")], games);
+    }
+
+    [Fact]
+    public void Only_games_with_a_free_package_are_handed_to_the_store_claim()
+    {
+        FreeGame[] games = [Promo(1, 501), Promo(2, null), new FreeGame(3, "F2P", true, "x")];
+
+        Assert.Equal(new Dictionary<uint, uint> { [1] = 501 }, FreeGamesEndpoints.FreePackages(games));
+    }
+
+    [Fact]
+    public void A_promotion_granted_through_the_store_counts_as_added()
+    {
+        FreeGame[] games = [Promo(1, 501)];
+
+        FreeLicenseResult summary = FreeGamesEndpoints.Summarize(
+            "alice", games, [1], new FreeLicenseResult(true, [1], "Added 1 game(s)", Ungranted: []));
+
+        Assert.Equal("added 1 game(s) to alice", summary.Message);
+        Assert.Equal([], summary.StoreOnly);
+    }
+
+    [Fact]
+    public void A_refused_store_claim_reports_the_reason_steam_gave()
+    {
+        FreeGame[] games = [Promo(1, 501), Promo(2, null), new FreeGame(3, "F2P", true, "x")];
+        FreeLicenseResult result = new(
+            false,
+            [],
+            "Nothing added",
+            Ungranted: [1, 2, 3],
+            Reasons: new Dictionary<uint, string> { [1] = "already on the account" });
+
+        FreeLicenseResult summary = FreeGamesEndpoints.Summarize("alice", games, [1, 2, 3], result);
+
+        Assert.Equal(
+            "Nothing added — Game 2 — free-to-keep promotion with no free package listed, take it from the store page; "
+            + "Game 1 — already on the account; F2P — already on alice",
+            summary.Message);
+        Assert.Equal([2u], summary.StoreOnly);
+    }
+
+    private static FreeGame Promo(uint appId, uint? packageId) =>
+        new(appId, $"Game {appId}", false, "x", packageId);
+}

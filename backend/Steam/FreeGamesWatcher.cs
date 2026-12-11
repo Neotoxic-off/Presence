@@ -8,12 +8,16 @@ namespace Presence.Steam;
 /// A game Steam is currently giving away or that turned free-to-play.
 /// <paramref name="PermanentlyFree"/> tells a plain F2P title from a limited
 /// "free to keep" promotion — the latter is worth claiming today.
+/// <paramref name="PackageId"/> is the free package (sub) the store's "Add to
+/// account" button grants; null when appdetails listed none (and in caches
+/// written before it was captured).
 /// </summary>
 public sealed record FreeGame(
     uint AppId,
     string Name,
     bool PermanentlyFree,
-    string FirstSeen);
+    string FirstSeen,
+    uint? PackageId = null);
 
 /// <summary>
 /// Watches Steam for games that cost nothing right now.
@@ -25,9 +29,9 @@ public sealed record FreeGame(
 /// so candidates are confirmed one at a time with a pause in between.
 ///
 /// Claiming is a separate step: a worker asks Steam for the free license
-/// (see <see cref="SteamPresenceWorker.RequestFreeLicensesAsync"/>). Promotions
-/// that only exist as a store-side button can be detected here but not claimed
-/// over the client session. With <see cref="AutoClaim"/> on, every game the
+/// (see <see cref="SteamPresenceWorker.RequestFreeLicensesAsync"/>). The client
+/// session refuses free-to-keep promotions, so their free package id is kept
+/// here for the store-side claim. With <see cref="AutoClaim"/> on, every game the
 /// sweep newly finds is handed to <see cref="ClaimHandler"/> right away.
 /// </summary>
 public sealed partial class FreeGamesWatcher(
@@ -46,8 +50,8 @@ public sealed partial class FreeGamesWatcher(
         + "?query&start=0&count=50&dynamic_data=&sort_by=_ASC&category1=998"
         + "&maxprice=free&specials=1&infinite=1";
 
-    private const string AppDetailsUrl =
-        "https://store.steampowered.com/api/appdetails?filters=basic,price_overview&appids=";
+    // No filter: the free package sits in package_groups, outside "basic".
+    private const string AppDetailsUrl = "https://store.steampowered.com/api/appdetails?appids=";
 
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan ConfirmDelay = TimeSpan.FromSeconds(2);
@@ -242,32 +246,7 @@ public sealed partial class FreeGamesWatcher(
             using JsonDocument document =
                 await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
 
-            if (!document.RootElement.TryGetProperty(appId.ToString(), out JsonElement entry)
-                || !entry.TryGetProperty("data", out JsonElement data))
-            {
-                return null;
-            }
-
-            if (data.TryGetProperty("type", out JsonElement type) && type.GetString() != "game")
-            {
-                return null;
-            }
-
-            string name = data.TryGetProperty("name", out JsonElement nameElement)
-                ? nameElement.GetString() ?? $"App {appId}"
-                : $"App {appId}";
-
-            bool permanentlyFree =
-                data.TryGetProperty("is_free", out JsonElement isFree) && isFree.GetBoolean();
-
-            bool fullDiscount =
-                data.TryGetProperty("price_overview", out JsonElement price)
-                && price.TryGetProperty("discount_percent", out JsonElement discount)
-                && discount.GetInt32() == 100;
-
-            return permanentlyFree || fullDiscount
-                ? new FreeGame(appId, name, permanentlyFree, DateTimeOffset.UtcNow.ToString("O"))
-                : null;
+            return ParseAppDetails(appId, document.RootElement, DateTimeOffset.UtcNow);
         }
         catch (Exception exception)
             when (exception is HttpRequestException or TaskCanceledException or JsonException)
@@ -275,6 +254,88 @@ public sealed partial class FreeGamesWatcher(
             logger.Debug(exception, "Could not confirm app {AppId} is free", appId);
             return null;
         }
+    }
+
+    /// <summary>
+    /// One appdetails answer to a free game, or null when it is not a game or
+    /// costs money: free-to-play titles say so, a giveaway shows a 100 % discount.
+    /// </summary>
+    public static FreeGame? ParseAppDetails(uint appId, JsonElement root, DateTimeOffset now)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty(appId.ToString(), out JsonElement entry)
+            || entry.ValueKind != JsonValueKind.Object
+            || !entry.TryGetProperty("data", out JsonElement data)
+            || data.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (data.TryGetProperty("type", out JsonElement type) && type.ToString() != "game")
+        {
+            return null;
+        }
+
+        string name = data.TryGetProperty("name", out JsonElement nameElement)
+            && nameElement.ValueKind == JsonValueKind.String
+                ? nameElement.GetString() ?? $"App {appId}"
+                : $"App {appId}";
+
+        bool permanentlyFree =
+            data.TryGetProperty("is_free", out JsonElement isFree) && isFree.ValueKind == JsonValueKind.True;
+
+        bool fullDiscount =
+            data.TryGetProperty("price_overview", out JsonElement price)
+            && price.ValueKind == JsonValueKind.Object
+            && price.TryGetProperty("discount_percent", out JsonElement discount)
+            && discount.ValueKind == JsonValueKind.Number
+            && discount.TryGetInt32(out int percent)
+            && percent == 100;
+
+        return permanentlyFree || fullDiscount
+            ? new FreeGame(appId, name, permanentlyFree, now.ToString("O"), FindFreePackage(data))
+            : null;
+    }
+
+    /// <summary>
+    /// The package the store sells for nothing right now — what its "Add to
+    /// account" button grants. Null when no package of the app is at 0.
+    /// </summary>
+    private static uint? FindFreePackage(JsonElement data)
+    {
+        if (!data.TryGetProperty("package_groups", out JsonElement groups)
+            || groups.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (JsonElement group in groups.EnumerateArray())
+        {
+            if (group.ValueKind != JsonValueKind.Object
+                || !group.TryGetProperty("subs", out JsonElement subs)
+                || subs.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (JsonElement sub in subs.EnumerateArray())
+            {
+                if (sub.ValueKind == JsonValueKind.Object
+                    && sub.TryGetProperty("packageid", out JsonElement id)
+                    && id.ValueKind == JsonValueKind.Number
+                    && id.TryGetUInt32(out uint packageId)
+                    && packageId > 0
+                    && sub.TryGetProperty("price_in_cents_with_discount", out JsonElement cents)
+                    && cents.ValueKind == JsonValueKind.Number
+                    && cents.TryGetInt64(out long price)
+                    && price == 0)
+                {
+                    return packageId;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

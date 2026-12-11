@@ -137,6 +137,10 @@ export function demoAccount(): Account {
     // Shows the "needs attention" path without touching a real account.
     tokenState: "expiring",
     tokenExpiresAt: Math.floor(Date.now() / 1000) + 86_400 * 4,
+    customGameTitle: null,
+    health: { walletCents: 1234, walletCurrency: "EUR", vacBannedApps: [], isLimited: false },
+    farmCards: false,
+    cardDrops: null,
   };
 }
 

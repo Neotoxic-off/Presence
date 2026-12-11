@@ -34,10 +34,16 @@ function GameRow({ game }: { game: FreeGame }) {
         title={
           game.permanentlyFree
             ? "Can be claimed from here"
-            : "Store-side giveaway — take it from the Steam client, it cannot be claimed from here"
+            : game.packageId
+              ? "Giveaway — claimed through the store with its free package"
+              : "Store-side giveaway with no free package listed — take it from the store page"
         }
       >
-        {game.permanentlyFree ? "Free-to-play" : "Free to keep · store only"}
+        {game.permanentlyFree
+          ? "Free-to-play"
+          : game.packageId
+            ? "Free to keep"
+            : "Free to keep · store only"}
       </Badge>
     </li>
   );
@@ -45,9 +51,9 @@ function GameRow({ game }: { game: FreeGame }) {
 
 /**
  * Games that cost nothing right now, found by the backend's store sweep, with
- * a one-click claim on a running account. Steam grants the ones whose licence
- * is free on demand; store-only promotions show up here but have to be taken
- * from the real client.
+ * a one-click claim on a running account. Free-to-play licences come over the
+ * client session, free-to-keep promotions through the store with their free
+ * package; a promotion without one has to be taken from the store page.
  */
 export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
   const [games, setGames] = useState<FreeGame[] | null>(null);
@@ -160,7 +166,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }) {
             checked={autoClaim}
             onChange={(event) => void toggleAutoClaim(event.target.checked)}
           />
-          Auto-add new free-to-play games to every running account
+          Auto-add newly free games (free-to-play and free-to-keep) to every running account
         </label>
 
         {games.length === 0 ? (

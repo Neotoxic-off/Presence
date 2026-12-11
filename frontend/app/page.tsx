@@ -13,6 +13,7 @@ import { AttentionCard } from "@/components/attention-card";
 import { ErrorBanner } from "@/components/error-banner";
 import { FreeGamesCard } from "@/components/free-games-card";
 import { GoalsCard } from "@/components/goals-card";
+import { OtherStoresCard } from "@/components/other-stores-card";
 import { TrendChart } from "@/components/trend-chart";
 import { GameBreakdown } from "@/components/game-breakdown";
 
@@ -176,6 +177,7 @@ function Overview({ accounts }: { accounts: Account[] | null }) {
 
       <AttentionCard accounts={accounts} />
       <FreeGamesCard accounts={accounts} />
+      <OtherStoresCard />
       <GoalsCard accounts={accounts} />
       <TrendChart data={stats.daily} />
       <GameBreakdown games={stats.games} />

@@ -1,6 +1,8 @@
+using Microsoft.AspNetCore.HostFiltering;
 using Presence.Accounts;
 using Presence.Api;
 using Presence.Configuration;
+using Presence.FreeGames;
 using Presence.Notifications;
 using Presence.Security;
 using Presence.Steam;
@@ -33,6 +35,10 @@ internal static class Program
 
             SecretCipher cipher = new(options.SecretsKey, Log.ForContext<SecretCipher>());
 
+            // No auth on the API: rejecting other Host values blocks DNS rebinding.
+            // "backend" is the compose service name the frontend proxy calls.
+            builder.Services.Configure<HostFilteringOptions>(
+                hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1", "backend"]);
             builder.Services.AddHttpClient();
             builder.Services.AddSingleton(options);
             builder.Services.AddSingleton(cipher);
@@ -49,6 +55,12 @@ internal static class Program
                 new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<FreeGamesWatcher>()),
                 Log.ForContext<FreeGamesWatcher>(),
                 options.AutoClaimFreeGames));
+            builder.Services.AddSingleton(serviceProvider => new OtherStoresFreeGamesWatcher(
+                serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                options.OtherStoresFreeGamesPath,
+                new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<OtherStoresFreeGamesWatcher>()),
+                TimeProvider.System,
+                Log.ForContext<OtherStoresFreeGamesWatcher>()));
             builder.Services.AddSingleton(serviceProvider => new PresenceManager(
                 options,
                 serviceProvider.GetRequiredService<IAccountRepository>(),
@@ -58,15 +70,18 @@ internal static class Program
 
             WebApplication app = builder.Build();
 
-            app.UseAdminKeyAuth();
+            // 1011 is published on 127.0.0.1 for `npm run dev`: a page in the
+            // local browser must not reach it with a simple cross-origin post.
+            app.UseCrossOriginGuard();
+
             app.MapAccountEndpoints();
             app.MapAppSearchEndpoints();
             app.MapAppCatalogEndpoints();
             app.MapAppImageEndpoints();
-            app.MapAuthEndpoints();
             app.MapImportEndpoints();
             app.MapBackupEndpoints();
             app.MapFreeGamesEndpoints();
+            app.MapOtherStoresFreeGamesEndpoints();
 
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
             FreeGamesWatcher freeGames = app.Services.GetRequiredService<FreeGamesWatcher>();
@@ -99,6 +114,8 @@ internal static class Program
                 _ = manager.StartAndAnnounceAsync(app.Lifetime.ApplicationStopping);
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
+                _ = app.Services.GetRequiredService<OtherStoresFreeGamesWatcher>()
+                    .RunAsync(app.Lifetime.ApplicationStopping);
             });
 
             app.Lifetime.ApplicationStopping.Register(() =>

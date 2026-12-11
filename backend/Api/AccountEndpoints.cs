@@ -73,6 +73,11 @@ public static class AccountEndpoints
 
             string username = request.Username.Trim();
 
+            if (!CustomGameTitle.TryNormalize(request.CustomGameTitle, out string? customTitle))
+            {
+                return Results.BadRequest(new { error = CustomGameTitle.Error });
+            }
+
             if (repository.Get(username) is not null)
             {
                 return Results.Conflict(new { error = $"account '{username}' already exists" });
@@ -102,6 +107,7 @@ public static class AccountEndpoints
                 DiscordWebhookUrl = ValidWebhook(request.DiscordWebhookUrl),
                 GoalHours = goals.GetValueOrDefault(appId),
                 GoalHoursByApp = goals,
+                CustomGameTitle = customTitle,
             };
 
             repository.Upsert(account);
@@ -122,6 +128,11 @@ public static class AccountEndpoints
             if (existing is null)
             {
                 return Results.NotFound();
+            }
+
+            if (!CustomGameTitle.TryNormalize(request.CustomGameTitle, out string? customTitle))
+            {
+                return Results.BadRequest(new { error = CustomGameTitle.Error });
             }
 
             // An explicit appId of 0 removes the announced game. The first extra
@@ -179,6 +190,9 @@ public static class AccountEndpoints
                     : ValidWebhook(request.DiscordWebhookUrl),
                 GoalHours = newGoals.GetValueOrDefault(newAppId),
                 GoalHoursByApp = newGoals,
+                // Absent keeps the title, sent-but-blank turns it off.
+                CustomGameTitle = request.CustomGameTitle is null ? existing.CustomGameTitle : customTitle,
+                FarmCards = request.FarmCards ?? existing.FarmCards,
             };
 
             repository.Upsert(updated);
@@ -282,7 +296,8 @@ public static class AccountEndpoints
             string username,
             FreeLicenseRequest? request,
             IAccountRepository repository,
-            PresenceManager manager) =>
+            PresenceManager manager,
+            FreeGamesWatcher freeGames) =>
         {
             AccountRecord? account = repository.Get(username);
 
@@ -298,7 +313,10 @@ public static class AccountEndpoints
                 .Distinct()
                 .ToArray();
 
-            FreeLicenseResult result = await manager.RequestFreeLicensesAsync(username, appIds);
+            // A giveaway spotted by the sweep carries its free package, which
+            // lets the worker claim it on the store when the session refuses it.
+            FreeLicenseResult result = await manager.RequestFreeLicensesAsync(
+                username, appIds, FreeGamesEndpoints.FreePackages(freeGames.Current));
 
             return result.Ok
                 ? Results.Ok(result)

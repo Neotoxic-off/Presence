@@ -12,7 +12,7 @@ namespace Presence.Steam;
 /// Owns one Steam client lifecycle for one account: connect, authenticate,
 /// announce presence, and reconnect until cancellation. One instance per run.
 /// </summary>
-public sealed class SteamPresenceWorker
+public sealed class SteamPresenceWorker : ICardFarmSession
 {
     /// <summary>
     /// Live account settings. Swapped in place by <see cref="ApplyAccountUpdate"/>
@@ -142,6 +142,19 @@ public sealed class SteamPresenceWorker
         _callbacks.Subscribe<SteamUser.AccountInfoCallback>(OnAccountInfo);
         _callbacks.Subscribe<SteamUser.PlayingSessionStateCallback>(OnPlayingSessionState);
         _callbacks.Subscribe<SteamFriends.PersonaStateCallback>(OnPersonaState);
+        _callbacks.Subscribe<SteamApps.LicenseListCallback>(OnLicenseList);
+        _web = new SteamWebSession(MintWebLoginAsync);
+        _storeClaimer = new StoreLicenseClaimer(
+            package => _web.PostFormAsync(StoreFreeLicense.UrlFor(package), StoreFreeLicense.Form, CancellationToken.None),
+            wait => Task.Delay(wait),
+            logger);
+        _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
+
+        // Account health: what the CM session pushes after logon.
+        _client.AddHandler(new LimitedAccountHandler());
+        _callbacks.Subscribe<SteamUser.WalletInfoCallback>(OnWalletInfo);
+        _callbacks.Subscribe<SteamApps.VACStatusCallback>(OnVacStatus);
+        _callbacks.Subscribe<LimitedAccountHandler.LimitedAccountCallback>(OnLimitedAccount);
 
         // Apps that already met their goal are never announced again, so a
         // restart doesn't quietly resume farming them.
@@ -158,7 +171,9 @@ public sealed class SteamPresenceWorker
             _client.Disconnect();
         });
 
-        if (_activeApps.Count == 0)
+        _runToken = cancellationToken;
+
+        if (_activeApps.Count == 0 && !_account.FarmCards)
         {
             _logger.Information("Every announced app already reached its goal — not connecting");
             _events.Add(_account.Username, "success", "All goals already reached — nothing to farm");
@@ -180,6 +195,11 @@ public sealed class SteamPresenceWorker
         _ = FlushStatsLoopAsync(cancellationToken);
         _ = PersonaVariationLoopAsync(cancellationToken);
         _ = AchievementLoopAsync(cancellationToken);
+
+        if (_account.FarmCards)
+        {
+            _ = _farmer.RunAsync(cancellationToken);
+        }
 
         while (_running)
         {
@@ -356,8 +376,26 @@ public sealed class SteamPresenceWorker
     {
         lock (_appsGate)
         {
+            bool titleChanged = updated.CustomGameTitle != _account.CustomGameTitle;
             _account = updated;
             _announcer.SetRichPresence(updated.RichPresence);
+            _announcer.SetCustomTitle(updated.CustomGameTitle);
+
+            if (ApplyFarmToggle(updated))
+            {
+                // Card farming owns the announced set; only a new title is re-sent.
+                if (titleChanged)
+                {
+                    _farmer.FitTitle();
+
+                    if (Status == WorkerStatus.InGame)
+                    {
+                        _announcer.Announce(_client, _friends);
+                    }
+                }
+
+                return true;
+            }
 
             List<uint> apps = new List<uint> { updated.AppId }
                 .Concat(updated.ExtraAppIds)
@@ -366,9 +404,20 @@ public sealed class SteamPresenceWorker
                 .Where(appId => !IsGoalReached(appId))
                 .ToList();
 
-            if (apps.SequenceEqual(_activeApps))
+            // Card farming picks its games at its next badges read.
+            bool farmingPending = updated.FarmCards && !_farmer.IsDone;
+
+            // Nothing announced before or after still falls through: unless card
+            // farming is about to fill it, that session has nothing to show and must stop.
+            if ((apps.Count > 0 || farmingPending) && apps.SequenceEqual(_activeApps))
             {
-                // Only non-presence fields moved; the session keeps running as is.
+                // Same games: only a new custom title is re-sent in place; a
+                // paused session picks it up on its next announce.
+                if (titleChanged && Status == WorkerStatus.InGame)
+                {
+                    _announcer.Announce(_client, _friends);
+                }
+
                 return true;
             }
 
@@ -385,6 +434,18 @@ public sealed class SteamPresenceWorker
             AchievementsUpdatedAt = null;
             _unlockedBaseline = null;
             SteamPlaytimeMinutes = null;
+
+            if (apps.Count == 0 && farmingPending)
+            {
+                _logger.Information("No configured game left — waiting for card farming");
+
+                if (_client.SteamID is not null && Status == WorkerStatus.InGame)
+                {
+                    _announcer.Announce(_client, _friends);
+                }
+
+                return true;
+            }
 
             if (apps.Count == 0)
             {
@@ -807,6 +868,11 @@ public sealed class SteamPresenceWorker
     /// </summary>
     private bool CheckGoals()
     {
+        if (_farmer.FarmApps is not null)
+        {
+            return false; // card farming decides the announced set while it runs
+        }
+
         List<uint> reached;
 
         lock (_appsGate)
@@ -1070,11 +1136,14 @@ public sealed class SteamPresenceWorker
     /// <summary>
     /// Asks Steam to grant the free-on-demand licenses of the given apps — the
     /// same thing the store's "Play game" button does for a free-to-play title.
-    /// Nothing is enumerated: only these ids are requested, in one batch, and
-    /// Steam answers which ones it granted. Apps that aren't free simply come
-    /// back ungranted.
+    /// Nothing is enumerated: only these ids are requested, and Steam answers
+    /// which ones it granted. A free-to-keep promotion the session refuses is
+    /// claimed on the store when <paramref name="freePackages"/> names its free
+    /// package. Apps that aren't free simply come back ungranted.
     /// </summary>
-    public async Task<FreeLicenseResult> RequestFreeLicensesAsync(IReadOnlyList<uint> appIds)
+    public async Task<FreeLicenseResult> RequestFreeLicensesAsync(
+        IReadOnlyList<uint> appIds,
+        IReadOnlyDictionary<uint, uint>? freePackages = null)
     {
         if (appIds.Count == 0)
         {
@@ -1091,6 +1160,7 @@ public sealed class SteamPresenceWorker
         List<uint> ungranted = [];
         List<uint> grantedPackages = [];
         List<string> failures = [];
+        Dictionary<uint, string> reasons = [];
         bool first = true;
 
         // One request per app: Steam answers a whole batch with a single result
@@ -1105,31 +1175,22 @@ public sealed class SteamPresenceWorker
 
             first = false;
 
-            try
-            {
-                SteamApps.FreeLicenseCallback callback =
-                    await steamApps.RequestFreeLicense([appId]);
+            uint? packageId = freePackages is not null && freePackages.TryGetValue(appId, out uint package)
+                ? package
+                : null;
 
-                // A free-on-demand app is granted as the *package* that carries
-                // it, and Steam then leaves granted_appids empty. Counting only
-                // GrantedApps reported every successful claim as "granted
-                // nothing — not free (or already owned)".
-                if (callback.GrantedApps.Count > 0 || callback.GrantedPackages.Count > 0)
-                {
-                    granted.Add(appId);
-                    grantedPackages.AddRange(callback.GrantedPackages);
-                }
-                else
-                {
-                    ungranted.Add(appId);
-                    failures.Add($"{NameOf(appId)} — {DescribeFreeLicense(callback.Result)}");
-                }
-            }
-            catch (Exception exception)
+            (IReadOnlyList<uint> packages, string? failure) = await ClaimOneAsync(steamApps, appId, packageId);
+
+            if (failure is null)
             {
-                _logger.Warning(exception, "Free license request failed for {AppId}", appId);
+                granted.Add(appId);
+                grantedPackages.AddRange(packages);
+            }
+            else
+            {
                 ungranted.Add(appId);
-                failures.Add($"{NameOf(appId)} — {exception.Message}");
+                reasons[appId] = failure;
+                failures.Add($"{NameOf(appId)} — {failure}");
             }
         }
 
@@ -1162,7 +1223,50 @@ public sealed class SteamPresenceWorker
             granted.Count > 0,
             granted,
             message,
-            Ungranted: ungranted);
+            Ungranted: ungranted,
+            Reasons: reasons);
+    }
+
+    /// <summary>
+    /// One app: the client session first — it grants free-on-demand apps — then,
+    /// for a promotion it refuses, the store with the free package. The failure
+    /// is null when Steam granted it.
+    /// </summary>
+    private async Task<(IReadOnlyList<uint> Packages, string? Failure)> ClaimOneAsync(
+        SteamApps steamApps,
+        uint appId,
+        uint? packageId)
+    {
+        string failure;
+
+        try
+        {
+            SteamApps.FreeLicenseCallback callback = await steamApps.RequestFreeLicense([appId]);
+
+            // A free-on-demand app is granted as the *package* that carries
+            // it, and Steam then leaves granted_appids empty. Counting only
+            // GrantedApps reported every successful claim as "granted
+            // nothing — not free (or already owned)".
+            if (callback.GrantedApps.Count > 0 || callback.GrantedPackages.Count > 0)
+            {
+                return (callback.GrantedPackages.ToList(), null);
+            }
+
+            failure = DescribeFreeLicense(callback.Result);
+        }
+        catch (Exception exception)
+        {
+            _logger.Warning(exception, "Free license request failed for {AppId}", appId);
+            failure = exception.Message;
+        }
+
+        if (packageId is not { } package)
+        {
+            return ([], failure);
+        }
+
+        string? storeFailure = await _storeClaimer.ClaimAsync(package);
+        return storeFailure is null ? ([package], null) : ([], storeFailure);
     }
 
     /// <summary>
@@ -1402,4 +1506,217 @@ public sealed class SteamPresenceWorker
         await Task.Delay(delay);
         _client.Connect();
     }
+
+    /// <summary>What the CM session reports about the account's standing; fields stay null until Steam sends them.</summary>
+    public AccountHealth Health { get; private set; } = new();
+
+    private void OnWalletInfo(SteamUser.WalletInfoCallback callback) =>
+        UpdateHealth(Health with
+        {
+            WalletCents = callback.LongBalance,
+            WalletCurrency = callback.HasWallet ? callback.Currency.ToString() : null,
+        });
+
+    private void OnVacStatus(SteamApps.VACStatusCallback callback) =>
+        UpdateHealth(Health with { VacBannedApps = callback.BannedApps.Order().ToList() });
+
+    private void OnLimitedAccount(LimitedAccountHandler.LimitedAccountCallback callback) =>
+        UpdateHealth(Health with { IsLimited = callback.IsLimited });
+
+    /// <summary>
+    /// Stores the new reading and alerts once on a change that matters. The
+    /// reading survives reconnects, so a ban that lands mid-run is caught;
+    /// a restart starts from a fresh baseline.
+    /// </summary>
+    private void UpdateHealth(AccountHealth current)
+    {
+        HealthAlerts alerts = HealthChanges.Detect(Health, current);
+        Health = current;
+
+        if (alerts.NewVacBans.Count > 0)
+        {
+            string games = string.Join(", ", alerts.NewVacBans.Select(appId => $"[{NameOf(appId)}]({StoreUrlOf(appId)})"));
+            _logger.Warning("New VAC ban on apps {AppIds}", alerts.NewVacBans);
+            _events.Add(_account.Username, "error", $"New VAC ban — {string.Join(", ", alerts.NewVacBans.Select(NameOf))}");
+            NotifyEvent("🚫 New VAC ban", games, DiscordNotifier.Red, fields: [("Total bans", $"**{current.VacBannedApps?.Count ?? 0}**")]);
+        }
+
+        if (alerts.BecameLimited)
+        {
+            _logger.Warning("Account became limited");
+            _events.Add(_account.Username, "warning", "Account became limited");
+            NotifyEvent("⚠️ Account limited", "Steam now reports this account as limited.", DiscordNotifier.Orange);
+        }
+    }
+
+    #region Web session and store claims
+
+    /// <summary>Store/community session of this account; its cookies stay in memory.</summary>
+    private readonly SteamWebSession _web;
+
+    private readonly StoreLicenseClaimer _storeClaimer;
+
+    private void OnLicenseList(SteamApps.LicenseListCallback callback)
+    {
+        if (callback.Result == EResult.OK)
+        {
+            _storeClaimer.SetOwnedPackages(callback.LicenseList.Select(license => license.PackageID));
+        }
+    }
+
+    /// <summary>
+    /// <c>steamLoginSecure</c> value for the web session: an access token minted
+    /// from the stored refresh token. Never logged.
+    /// </summary>
+    private async Task<string?> MintWebLoginAsync(CancellationToken cancellationToken)
+    {
+        if (_client.SteamID is not { } steamId || _tokenStore.Load() is not { } refreshToken)
+        {
+            return null;
+        }
+
+        try
+        {
+            SteamKit2.Authentication.AccessTokenGenerateResult result =
+                await _client.Authentication.GenerateAccessTokenForAppAsync(steamId, refreshToken, allowRenewal: false);
+            return $"{steamId.ConvertToUInt64()}||{result.AccessToken}";
+        }
+        catch (Exception exception) when (exception
+            is SteamKit2.Authentication.AuthenticationException or AsyncJobFailedException or TaskCanceledException)
+        {
+            _logger.Warning("Could not open a Steam web session: {Error}", exception.GetType().Name);
+            return null;
+        }
+    }
+
+    #endregion
+
+    #region Card farming
+
+    private CancellationToken _runToken;
+
+    private readonly CardFarmer _farmer;
+
+    /// <summary>Games still dropping cards at the last badges read; null until read.</summary>
+    public IReadOnlyList<CardDropGame>? CardDrops => _farmer.CardDrops;
+
+    bool ICardFarmSession.KeepFarming => _account.FarmCards && _running;
+
+    bool ICardFarmSession.CanReadBadges => _client.SteamID is not null && SteamId64 is not null && !_manualPaused;
+
+    bool ICardFarmSession.HasCustomTitle => !string.IsNullOrEmpty(_account.CustomGameTitle);
+
+    /// <summary>The page signed in as this account; a signed-out copy renews the session once.</summary>
+    async Task<string?> ICardFarmSession.ReadBadgePageAsync(int page, CancellationToken cancellationToken)
+    {
+        if (SteamId64 is not { } steamId)
+        {
+            return null;
+        }
+
+        Uri url = new(BadgePage.UrlFor(steamId, page));
+
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (await _web.GetAsync(url, cancellationToken) is not { } response)
+            {
+                return null;
+            }
+
+            if (response.Status == System.Net.HttpStatusCode.OK && BadgePage.IsSignedInAs(response.Body, steamId))
+            {
+                return response.Body;
+            }
+
+            _web.Invalidate();
+        }
+
+        _logger.Warning("Badges page {Page} did not open signed in", page);
+        return null;
+    }
+
+    void ICardFarmSession.SwapAnnouncedApps(IReadOnlyList<uint> apps)
+    {
+        lock (_appsGate)
+        {
+            // Whatever is banked so far belongs to the games announced until now.
+            CommitSession();
+            _activeApps.Clear();
+            _activeApps.AddRange(apps);
+            _announcer.SetApps(_activeApps);
+        }
+    }
+
+    void ICardFarmSession.OnFarming(IReadOnlyList<uint> apps, bool started)
+    {
+        if (_client.SteamID is not null && Status == WorkerStatus.InGame)
+        {
+            _announcer.Announce(_client, _friends);
+            InGameSince = DateTimeOffset.UtcNow;
+        }
+
+        int dropsLeft = CardDrops?.Sum(game => game.DropsRemaining) ?? 0;
+        _logger.Information("Card farming {AppIds} ({Drops} drop(s) left)", apps, dropsLeft);
+        _events.Add(_account.Username, "info", $"Card farming {apps.Count} game(s), {dropsLeft} drop(s) left");
+
+        if (started)
+        {
+            NotifyEvent(
+                "🃏 Card farming started",
+                $"Idling **{apps.Count}** game(s) for their trading cards",
+                DiscordNotifier.Pink,
+                HeaderUrlOf(apps[0]),
+                [("Drops left", $"**{dropsLeft}**"), ("Games", FarmGameLinks(apps))],
+                titleUrl: SteamId64 is { } steamId ? BadgePage.UrlFor(steamId, 1) : null);
+        }
+    }
+
+    /// <summary>No drop left: says so and hands the announced set back to the configured games.</summary>
+    void ICardFarmSession.OnFarmingDone(bool wasFarming)
+    {
+        _logger.Information("No card drops remaining — card farming done");
+        _events.Add(_account.Username, "success", "No card drops remaining — card farming done");
+
+        if (wasFarming)
+        {
+            // Only the end of a run goes to Discord: a re-check that finds nothing
+            // (after any account edit) would otherwise repeat it.
+            NotifyEvent(
+                "🃏 Card farming done",
+                "No card drops remaining — back to the configured games",
+                DiscordNotifier.Green,
+                titleUrl: SteamId64 is { } steamId ? BadgePage.UrlFor(steamId, 1) : null);
+        }
+
+        if (wasFarming || _activeApps.Count == 0)
+        {
+            ApplyAccountUpdate(_account);
+        }
+    }
+
+    /// <summary>
+    /// Follows the toggle on an account edit. True while farming owns the
+    /// announced set, so the edit leaves the games alone.
+    /// </summary>
+    private bool ApplyFarmToggle(AccountRecord updated)
+    {
+        if (!updated.FarmCards)
+        {
+            if (_farmer.TurnOff())
+            {
+                _events.Add(_account.Username, "muted", "Card farming turned off");
+            }
+
+            return false;
+        }
+
+        _ = _farmer.RunAsync(_runToken); // no-op when the loop already runs
+        return _farmer.FarmApps is not null;
+    }
+
+    private string FarmGameLinks(IReadOnlyList<uint> apps) =>
+        string.Join(", ", apps.Take(5).Select(appId => $"[{NameOf(appId)}]({StoreUrlOf(appId)})"))
+        + (apps.Count > 5 ? $" *+{apps.Count - 5} more*" : string.Empty);
+
+    #endregion
 }

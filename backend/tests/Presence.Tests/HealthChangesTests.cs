@@ -1,0 +1,119 @@
+using Presence.Steam;
+using Xunit;
+
+namespace Presence.Tests;
+
+/// <summary>
+/// Health alerts must fire once on a real change and never on a restart's
+/// first reading, or every reconnect would page the owner.
+/// </summary>
+public sealed class HealthChangesTests
+{
+    private static readonly AccountHealth Unknown = new();
+
+    [Fact]
+    public void First_reading_is_a_baseline_even_with_bans_and_limits()
+    {
+        HealthAlerts alerts = HealthChanges.Detect(Unknown, new AccountHealth(VacBannedApps: [730], IsLimited: true));
+
+        Assert.Empty(alerts.NewVacBans);
+        Assert.False(alerts.BecameLimited);
+    }
+
+    [Fact]
+    public void A_ban_on_a_new_app_alerts_with_that_app_only()
+    {
+        HealthAlerts alerts = HealthChanges.Detect(
+            new AccountHealth(VacBannedApps: [730]),
+            new AccountHealth(VacBannedApps: [440, 730]));
+
+        Assert.Equal(new uint[] { 440 }, alerts.NewVacBans);
+    }
+
+    [Fact]
+    public void A_clean_account_getting_its_first_ban_alerts()
+    {
+        HealthAlerts alerts = HealthChanges.Detect(
+            new AccountHealth(VacBannedApps: []),
+            new AccountHealth(VacBannedApps: [730]));
+
+        Assert.Equal(new uint[] { 730 }, alerts.NewVacBans);
+    }
+
+    [Fact]
+    public void The_same_bans_reported_again_do_not_alert()
+    {
+        HealthAlerts alerts = HealthChanges.Detect(
+            new AccountHealth(VacBannedApps: [730]),
+            new AccountHealth(VacBannedApps: [730]));
+
+        Assert.Empty(alerts.NewVacBans);
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(null, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    public void Only_a_known_unlimited_account_turning_limited_alerts(bool? before, bool after, bool alerts)
+    {
+        HealthAlerts result = HealthChanges.Detect(
+            new AccountHealth(IsLimited: before),
+            new AccountHealth(IsLimited: after));
+
+        Assert.Equal(alerts, result.BecameLimited);
+    }
+
+    [Fact]
+    public void A_wallet_change_never_alerts()
+    {
+        HealthAlerts alerts = HealthChanges.Detect(
+            new AccountHealth(WalletCents: 500, WalletCurrency: "EUR", VacBannedApps: [], IsLimited: false),
+            new AccountHealth(WalletCents: 0, WalletCurrency: "EUR", VacBannedApps: [], IsLimited: false));
+
+        Assert.Empty(alerts.NewVacBans);
+        Assert.False(alerts.BecameLimited);
+    }
+
+    [Theory]
+    [InlineData(1234L, "EUR", null, "12.34 EUR")]
+    [InlineData(1234L, "EUR", 1234L, "12.34 EUR")]
+    [InlineData(1734L, "EUR", 1234L, "17.34 EUR (+5.00)")]
+    [InlineData(734L, "USD", 1234L, "7.34 USD (−5.00)")]
+    [InlineData(0L, null, null, "0.00")]
+    public void Wallet_summary_shows_the_balance_and_the_change_since_the_last_recap(
+        long cents, string? currency, long? previous, string expected)
+    {
+        string? summary = HealthChanges.WalletSummary(new AccountHealth(cents, currency), previous);
+
+        Assert.Equal(expected, summary);
+    }
+
+    [Fact]
+    public void Wallet_summary_is_null_while_the_balance_is_unknown()
+    {
+        Assert.Null(HealthChanges.WalletSummary(Unknown, 1234));
+    }
+
+    public static TheoryData<AccountHealth?, TokenHealth, string> RecapHealth => new()
+    {
+        { null, new TokenHealth(TokenHealth.Ok, null), "✅ OK" },
+        { new AccountHealth(VacBannedApps: [], IsLimited: false), new TokenHealth(TokenHealth.Ok, 1_800_000_000), "✅ OK" },
+        { new AccountHealth(VacBannedApps: [730, 440]), new TokenHealth(TokenHealth.Ok, null), "🚫 VAC ×2" },
+        { new AccountHealth(IsLimited: true), new TokenHealth(TokenHealth.Missing, null), "⚠️ Limited · 🔑 Token missing" },
+        {
+            new AccountHealth(VacBannedApps: [730], IsLimited: true),
+            new TokenHealth(TokenHealth.Expiring, 1_800_000_000),
+            "🚫 VAC ×1 · ⚠️ Limited · 🔑 Token expiring <t:1800000000:R>"
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(RecapHealth))]
+    public void Recap_health_line_lists_what_needs_a_look_or_says_ok(
+        AccountHealth? health, TokenHealth token, string expected)
+    {
+        Assert.Equal(expected, HealthChanges.HealthLine(health, token));
+    }
+}

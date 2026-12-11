@@ -1,26 +1,41 @@
 services:
   backend:
     build: ./backend
-    container_name: presence-backend
     restart: unless-stopped
     env_file:
       - path: .env
         required: false
+    # Loopback only: the LAN never reaches the app; access goes through Pangolin.
     ports:
-      - "1011:1011"
+      - "127.0.0.1:1011:1011"
     volumes:
       - presence-data:/data
+    networks:
+      - internal
 
-  frontend:
+  # Unique service name: it is resolved by Pangolin's Traefik on the shared
+  # dokploy-network, where a generic "frontend" could collide with other apps.
+  presence-frontend:
     build: ./frontend
-    container_name: presence-frontend
     restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:1011
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
     ports:
-      - "1010:1010"
+      - "127.0.0.1:1010:1010"
     depends_on:
       - backend
+    networks:
+      - dokploy-network
+      - internal
+
+# Only the frontend joins dokploy-network (shared with Pangolin's Traefik), so a
+# Pangolin resource cannot target backend:1011.
+# "internal" is not `internal: true`: the backend needs outbound access to Steam.
+networks:
+  dokploy-network:
+    external: true
+  internal:
 
 volumes:
   presence-data:

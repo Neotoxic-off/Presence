@@ -26,7 +26,9 @@ public sealed record FreeLicenseResult(
     // game already on the account and for a giveaway it only hands out from the
     // store page, so the caller — which knows whether the game is permanently
     // free — is the one that can name the reason.
-    IReadOnlyList<uint>? Ungranted = null);
+    IReadOnlyList<uint>? Ungranted = null,
+    // Why each ungranted app was not added, when the worker knows (store claims).
+    IReadOnlyDictionary<uint, string>? Reasons = null);
 
 public sealed record DailyPlaytime(string Date, long Minutes);
 
@@ -63,7 +65,10 @@ public sealed record AccountSnapshot(
     IReadOnlyList<DailyPlaytime> Daily,
     ConnectionCounters Counters,
     AchievementProgress? Achievements,
-    TokenHealth Token);
+    TokenHealth Token,
+    AccountHealth? Health,
+    // Games still dropping trading cards; null until card farming read the badges.
+    IReadOnlyList<CardDropGame>? CardDrops = null);
 
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
@@ -79,6 +84,9 @@ public sealed class PresenceManager
     private readonly Dictionary<string, ManagedWorker> _workers = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly PlaytimeStatsStore _stats;
+
+    /// <summary>Wallet balance (cents) per account at the previous daily recap.</summary>
+    private Dictionary<string, long> _recapWallet = new(StringComparer.OrdinalIgnoreCase);
 
     public PresenceManager(
         PresenceOptions options,
@@ -323,7 +331,9 @@ public sealed class PresenceManager
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterDisconnects),
                 counters.GetValueOrDefault(PlaytimeStatsStore.CounterSessionConflicts)),
             BuildAchievementProgress(worker, account.PinnedAchievement),
-            GetTokenHealth(username));
+            GetTokenHealth(username),
+            worker?.Health,
+            worker?.CardDrops);
     }
 
     /// <summary>
@@ -418,10 +428,13 @@ public sealed class PresenceManager
     /// <summary>
     /// Claims the free-to-play licenses of the given apps on a running account.
     /// Only the ids passed in are requested — no catalog is walked.
+    /// <paramref name="freePackages"/> (app id → free package id) lets a
+    /// free-to-keep promotion fall back to the store-side claim.
     /// </summary>
     public async Task<FreeLicenseResult> RequestFreeLicensesAsync(
         string username,
-        IReadOnlyList<uint> appIds)
+        IReadOnlyList<uint> appIds,
+        IReadOnlyDictionary<uint, uint>? freePackages = null)
     {
         SteamPresenceWorker? worker;
 
@@ -435,7 +448,7 @@ public sealed class PresenceManager
 
         return worker is null
             ? new FreeLicenseResult(false, [], "Account is not running — start it first")
-            : await worker.RequestFreeLicensesAsync(appIds);
+            : await worker.RequestFreeLicensesAsync(appIds, freePackages);
     }
 
     public bool IsRunning(string username)
@@ -497,7 +510,11 @@ public sealed class PresenceManager
             IRefreshTokenProvider tokenProvider = new RefreshTokenProvider(
                 account, tokenStore, guardAuthenticator, accountLogger);
             IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(
-                [account.AppId, .. account.ExtraAppIds], account.RichPresence, accountLogger);
+                [account.AppId, .. account.ExtraAppIds],
+                account.RichPresence,
+                account.CustomGameTitle,
+                wait => Task.Delay(wait),
+                accountLogger);
 
             // An account can route its notifications to its own webhook; the
             // global one stays the default.
@@ -594,6 +611,7 @@ public sealed class PresenceManager
 
         long totalMinutes = 0;
         List<DiscordNotifier.Embed> embeds = new();
+        Dictionary<string, long> walletNow = new(StringComparer.OrdinalIgnoreCase);
 
         foreach (AccountRecord account in accounts)
         {
@@ -615,13 +633,27 @@ public sealed class PresenceManager
                     ("Game", $"[{game}](https://store.steampowered.com/app/{account.AppId})"),
                     ("Yesterday", $"**{FormatHours(minutes)}**"),
                     ("Status", snapshot.Status.ToString()),
+                    ("Wallet", snapshot.Health is { } health
+                        ? HealthChanges.WalletSummary(
+                            health,
+                            _recapWallet.TryGetValue(account.Username, out long previous) ? previous : null) ?? "—"
+                        : "—"),
+                    ("Health", HealthChanges.HealthLine(snapshot.Health, snapshot.Token)),
                 ],
                 AuthorName: snapshot.PersonaName ?? account.Username,
                 AuthorAvatarUrl: avatarUrl,
                 AuthorUrl: GetSteamId64(account.Username) is { } steamId
                     ? $"https://steamcommunity.com/profiles/{steamId}"
                     : null));
+
+            if (snapshot.Health?.WalletCents is { } cents)
+            {
+                walletNow[account.Username] = cents;
+            }
         }
+
+        // The next recap reports the wallet change against today's balances.
+        _recapWallet = walletNow;
 
         embeds.Add(new DiscordNotifier.Embed(
             "📊 Daily recap — total",

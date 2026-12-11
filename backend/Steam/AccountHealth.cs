@@ -1,0 +1,81 @@
+using System.Globalization;
+
+namespace Presence.Steam;
+
+/// <summary>
+/// Account standing as the CM session reports it. Every field stays null until
+/// Steam sends it for this run.
+/// </summary>
+public sealed record AccountHealth(
+    long? WalletCents = null,
+    string? WalletCurrency = null,
+    IReadOnlyList<uint>? VacBannedApps = null,
+    bool? IsLimited = null);
+
+/// <summary>Changes between two health readings that deserve a Discord alert.</summary>
+public sealed record HealthAlerts(IReadOnlyList<uint> NewVacBans, bool BecameLimited);
+
+public static class HealthChanges
+{
+    /// <summary>
+    /// New VAC bans and a switch to limited alert; the first reading of a run
+    /// is only the baseline, and wallet moves are left to the daily recap.
+    /// </summary>
+    public static HealthAlerts Detect(AccountHealth previous, AccountHealth current)
+    {
+        IReadOnlyList<uint> newBans = previous.VacBannedApps is { } before && current.VacBannedApps is { } after
+            ? after.Except(before).ToList()
+            : [];
+
+        bool becameLimited = previous.IsLimited == false && current.IsLimited == true;
+
+        return new HealthAlerts(newBans, becameLimited);
+    }
+
+    /// <summary>
+    /// Wallet line of the daily recap, with the change since the previous
+    /// recap when there is one. Null while the balance is unknown.
+    /// </summary>
+    public static string? WalletSummary(AccountHealth health, long? previousCents)
+    {
+        if (health.WalletCents is not { } cents)
+        {
+            return null;
+        }
+
+        string balance = $"{FormatCents(cents)} {health.WalletCurrency}".TrimEnd();
+        long delta = cents - (previousCents ?? cents);
+
+        return delta == 0
+            ? balance
+            : $"{balance} ({(delta > 0 ? "+" : "−")}{FormatCents(Math.Abs(delta))})";
+    }
+
+    /// <summary>One line for the recap: what needs a look, or that nothing does.</summary>
+    public static string HealthLine(AccountHealth? health, TokenHealth token)
+    {
+        List<string> issues = [];
+
+        if (health?.VacBannedApps is { Count: > 0 } bans)
+        {
+            issues.Add($"🚫 VAC ×{bans.Count}");
+        }
+
+        if (health?.IsLimited == true)
+        {
+            issues.Add("⚠️ Limited");
+        }
+
+        if (token.State != TokenHealth.Ok)
+        {
+            issues.Add(token.ExpiresAt is { } expiresAt
+                ? $"🔑 Token {token.State} <t:{expiresAt}:R>"
+                : $"🔑 Token {token.State}");
+        }
+
+        return issues.Count == 0 ? "✅ OK" : string.Join(" · ", issues);
+    }
+
+    private static string FormatCents(long cents) =>
+        (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+}

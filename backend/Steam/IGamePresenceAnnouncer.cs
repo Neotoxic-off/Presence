@@ -23,6 +23,12 @@ public interface IGamePresenceAnnouncer
     /// </summary>
     void SetRichPresence(IReadOnlyDictionary<string, string>? richPresence);
 
+    /// <summary>
+    /// Replaces the text shown as the game being played (a non-Steam shortcut
+    /// entry sent with the real apps) from the next announce. Null = none.
+    /// </summary>
+    void SetCustomTitle(string? customTitle);
+
     void Announce(SteamClient client, SteamFriends friends);
 
     /// <summary>Clears the in-game presence without disconnecting.</summary>

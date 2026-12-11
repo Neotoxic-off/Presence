@@ -20,6 +20,9 @@ public sealed record PresenceOptions
     /// <summary>Disk cache for the games Steam is currently giving away.</summary>
     public required string FreeGamesPath { get; init; }
 
+    /// <summary>Disk cache for the giveaways on other launchers (Epic Games Store).</summary>
+    public required string OtherStoresFreeGamesPath { get; init; }
+
     public string? DiscordWebhookUrl { get; init; }
 
     /// <summary>Key material for encrypting secrets at rest. Null = plaintext.</summary>
@@ -44,6 +47,8 @@ public sealed record PresenceOptions
         StatsPath = Environment.GetEnvironmentVariable("STATS_PATH") ?? "/data/stats.json",
         CatalogPath = Environment.GetEnvironmentVariable("CATALOG_PATH") ?? "/data/app-catalog.json",
         FreeGamesPath = Environment.GetEnvironmentVariable("FREE_GAMES_PATH") ?? "/data/free-games.json",
+        OtherStoresFreeGamesPath =
+            Environment.GetEnvironmentVariable("OTHER_STORES_FREE_GAMES_PATH") ?? "/data/free-games-other-stores.json",
         DiscordWebhookUrl = Environment.GetEnvironmentVariable("DISCORD_WEBHOOK_URL"),
         SecretsKey = Environment.GetEnvironmentVariable("PRESENCE_SECRETS_KEY"),
         AutoClaimFreeGames =

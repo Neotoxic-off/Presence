@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import {
+  CUSTOM_GAME_TITLE_MAX_LENGTH,
   createAccount,
   updateAccount,
   type Account,
@@ -65,6 +66,7 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
   const [profile, setProfile] = useState<BehaviorProfile>("Custom");
   const [richPresence, setRichPresence] = useState("");
   const [webhook, setWebhook] = useState("");
+  const [customTitle, setCustomTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -78,11 +80,13 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
           .map(([key, value]) => `${key}=${value}`)
           .join("\n"),
       );
+      setCustomTitle(editing.customGameTitle ?? "");
     } else {
       setUsername("");
       setHumanizeHours("0");
       setProfile("Custom");
       setRichPresence("");
+      setCustomTitle("");
     }
     setPassword("");
     setGuardCode("");
@@ -107,6 +111,8 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
           richPresence: parseRichPresence(richPresence),
           // Only sent when touched: an empty field would clear the stored one.
           discordWebhookUrl: webhook.trim() ? webhook.trim() : undefined,
+          // Always sent: the field shows the stored title, so blank means "off".
+          customGameTitle: customTitle.trim(),
         });
         onSaved();
       } else {
@@ -231,6 +237,24 @@ export function AccountForm({ editing, onSaved, onCancelEdit, onCreated }: Accou
                 />
                 <p className="text-xs text-muted-foreground">
                   Sends this account&apos;s notifications to its own channel.
+                </p>
+              </div>
+            )}
+            {editing && (
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="customTitle" className={LABEL_CLASS}>
+                  Custom in-game title
+                </Label>
+                <Input
+                  id="customTitle"
+                  value={customTitle}
+                  onChange={(event) => setCustomTitle(event.target.value)}
+                  placeholder="optional — e.g. Idling for cards"
+                  maxLength={CUSTOM_GAME_TITLE_MAX_LENGTH}
+                  autoComplete="off"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Shown on the profile as the game being played; the real games still collect playtime. Empty = off.
                 </p>
               </div>
             )}

@@ -37,7 +37,8 @@ public sealed class DiscordNotifier
         string? AuthorName = null,
         string? AuthorAvatarUrl = null,
         string? AuthorUrl = null,
-        string? Url = null);
+        string? Url = null,
+        string? FooterText = null);
 
     /// <summary>
     /// Sends several embeds in one webhook message (chunked by Discord's limit
@@ -79,7 +80,7 @@ public sealed class DiscordNotifier
             ["description"] = spec.Description,
             ["color"] = spec.Color,
             ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
-            ["footer"] = new { text = "Presence · Steam" },
+            ["footer"] = new { text = spec.FooterText ?? "Presence · Steam" },
         };
 
         if (spec.Url is not null)

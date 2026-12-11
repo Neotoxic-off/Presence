@@ -73,11 +73,10 @@ public static class FreeGamesEndpoints
 
     /// <summary>
     /// Asks Steam for the free licenses of <paramref name="games"/> on one
-    /// account. Every game is offered, including limited "free to keep"
-    /// promotions: plenty of them are grantable over the client session, and
-    /// pre-filtering them on the <c>is_free</c> flag reported claimable games as
-    /// store-only. A promotion Steam did refuse comes back as <c>StoreOnly</c>,
-    /// so the count never implies a giveaway landed on the account.
+    /// account. Every game is offered: the client session grants free-to-play
+    /// titles, and a free-to-keep promotion it refuses is claimed through the
+    /// store with its free package. Only what Steam confirms counts as added; a
+    /// promotion with no free package comes back as <c>StoreOnly</c>.
     /// </summary>
     public static async Task<FreeLicenseResult> ClaimAsync(
         PresenceManager manager,
@@ -95,22 +94,41 @@ public static class FreeGamesEndpoints
             return new FreeLicenseResult(false, [], "Nothing to claim", []);
         }
 
-        FreeLicenseResult result = await manager.RequestFreeLicensesAsync(username, requested);
+        FreeLicenseResult result =
+            await manager.RequestFreeLicensesAsync(username, requested, FreePackages(games));
 
+        return Summarize(username, games, requested, result);
+    }
+
+    /// <summary>App id → free package id of the games that have one.</summary>
+    public static Dictionary<uint, uint> FreePackages(IEnumerable<FreeGame> games) =>
+        games
+            .Where(game => game.PackageId is > 0)
+            .DistinctBy(game => game.AppId)
+            .ToDictionary(game => game.AppId, game => game.PackageId ?? 0);
+
+    /// <summary>
+    /// Names what landed and why the rest did not. Steam's "OK, nothing granted"
+    /// means both "already owned" and "promotion", so the reason is spelled out
+    /// here where the free/promo distinction is known.
+    /// </summary>
+    public static FreeLicenseResult Summarize(
+        string username,
+        IReadOnlyList<FreeGame> games,
+        IReadOnlyList<uint> requested,
+        FreeLicenseResult result)
+    {
         HashSet<uint> ungranted = [.. result.Ungranted ?? requested.Except(result.Granted).ToArray()];
 
-        FreeGame[] storeOnly = games
-            .Where(game => ungranted.Contains(game.AppId) && !game.PermanentlyFree)
+        FreeGame[] missed = games
+            .Where(game => ungranted.Contains(game.AppId))
             .DistinctBy(game => game.AppId)
             .ToArray();
 
-        FreeGame[] owned = games
-            .Where(game => ungranted.Contains(game.AppId) && game.PermanentlyFree)
-            .DistinctBy(game => game.AppId)
-            .ToArray();
+        FreeGame[] storeOnly = missed.Where(game => !game.PermanentlyFree && game.PackageId is null).ToArray();
+        FreeGame[] refused = missed.Where(game => !game.PermanentlyFree && game.PackageId is not null).ToArray();
+        FreeGame[] owned = missed.Where(game => game.PermanentlyFree).ToArray();
 
-        // Steam's "OK, nothing granted" is the same answer for both cases, so the
-        // reason is spelled out here where the free/promo distinction is known.
         List<string> parts = [];
 
         if (result.Granted.Count > 0)
@@ -121,9 +139,12 @@ public static class FreeGamesEndpoints
         if (storeOnly.Length > 0)
         {
             parts.Add(
-                $"{Names(storeOnly)} — free-to-keep promotion, Steam only hands those out "
-                + "from the store page, take them from the Steam client");
+                $"{Names(storeOnly)} — free-to-keep promotion with no free package listed, "
+                + "take it from the store page");
         }
+
+        parts.AddRange(refused.Select(game =>
+            $"{game.Name} — {result.Reasons?.GetValueOrDefault(game.AppId) ?? "Steam did not grant it"}"));
 
         if (owned.Length > 0)
         {

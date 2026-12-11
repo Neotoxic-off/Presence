@@ -1,5 +1,11 @@
 import { demoAchievements, isDemoAccount } from "@/lib/demo";
 
+/** Mirrors CustomGameTitle.MaxLength in backend/Api/CustomGameTitle.cs. */
+export const CUSTOM_GAME_TITLE_MAX_LENGTH = 64;
+
+/** Mirrors BadgePage.MaxFarmedApps in backend/Steam/BadgePage.cs; a custom title takes one of them. */
+export const MAX_FARMED_APPS = 32;
+
 export type AccountStatus =
   | "Stopped"
   | "Connecting"
@@ -100,6 +106,27 @@ export interface Account {
   tokenState: TokenState;
   /** Unix seconds, null when no token is stored or its expiry is unreadable. */
   tokenExpiresAt: number | null;
+  /** Text shown on the Steam profile as the game played; null = off. */
+  customGameTitle: string | null;
+  /** What the live Steam session reports; null until a worker has run. */
+  health: AccountHealth | null;
+  /** Card-drop farming: announces the games with trading cards left to drop. */
+  farmCards: boolean;
+  /** Games still dropping cards at the last badges read; null until read. */
+  cardDrops: CardDropGame[] | null;
+}
+
+/** Each field stays null until Steam has sent it this run. */
+export interface AccountHealth {
+  walletCents: number | null;
+  walletCurrency: string | null;
+  vacBannedApps: number[] | null;
+  isLimited: boolean | null;
+}
+
+export interface CardDropGame {
+  appId: number;
+  dropsRemaining: number;
 }
 
 export type TokenState = "missing" | "ok" | "expiring" | "expired";
@@ -121,6 +148,9 @@ export interface AccountInput {
   goalHoursByApp?: Record<string, number>;
   /** Per-account Discord webhook; "" clears it back to the global one. */
   discordWebhookUrl?: string;
+  /** Profile "playing" text, max 64 chars; "" turns it off. */
+  customGameTitle?: string;
+  farmCards?: boolean;
 }
 
 export interface FreeLicenseResult {
@@ -128,8 +158,8 @@ export interface FreeLicenseResult {
   granted: number[];
   message: string;
   /**
-   * Giveaways that were never sent to Steam: a limited "free to keep" promo is
-   * a store-side purchase the client session cannot claim.
+   * Giveaways that could not be claimed from here: a "free to keep" promo with
+   * no free package listed on the store.
    */
   storeOnly?: number[] | null;
 }
@@ -141,6 +171,8 @@ export interface FreeGame {
   permanentlyFree: boolean;
   /** ISO date this game first showed up as free. */
   firstSeen: string;
+  /** Free package the store grants for a promo; null = no free package listed. */
+  packageId?: number | null;
 }
 
 export interface FreeGamesResponse {
@@ -148,6 +180,19 @@ export interface FreeGamesResponse {
   lastRefresh: string | null;
   /** Claim every newly-spotted free game on all running accounts, unattended. */
   autoClaim: boolean;
+}
+
+/** A giveaway on another launcher. Alert only: claim it on the store page. */
+export interface StoreGiveaway {
+  key: string;
+  store: string;
+  title: string;
+  url: string;
+  imageUrl: string | null;
+  startDate: string;
+  endDate: string;
+  /** Listed by the store but not started yet. */
+  upcoming: boolean;
 }
 
 export interface ImportOutcome {
@@ -182,13 +227,6 @@ export interface CatalogPage {
 const BASE = "/api/accounts";
 
 async function ensureOk(response: Response): Promise<Response> {
-  if (response.status === 401 && typeof window !== "undefined") {
-    // Stale or missing key: clear the cookie so the login page is reachable
-    // (middleware redirects cookie-holders away from /login), then go there.
-    await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
-    window.location.href = "/login";
-    throw new Error("Signed out: invalid admin key");
-  }
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {
@@ -396,6 +434,13 @@ export async function listFreeGames(): Promise<FreeGamesResponse> {
     await fetch("/api/free-games", { cache: "no-store" }),
   );
   return (await response.json()) as FreeGamesResponse;
+}
+
+export async function listOtherStoreGiveaways(): Promise<StoreGiveaway[]> {
+  const response = await ensureOk(
+    await fetch("/api/free-games/other", { cache: "no-store" }),
+  );
+  return (await response.json()) as StoreGiveaway[];
 }
 
 /** Runs a sweep now instead of waiting for the next cycle (takes ~1 min). */

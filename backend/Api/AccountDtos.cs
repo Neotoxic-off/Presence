@@ -30,7 +30,11 @@ public sealed record AccountDto(
     string? PinnedAchievement,
     AchievementProgress? Achievements,
     string TokenState,
-    long? TokenExpiresAt)
+    long? TokenExpiresAt,
+    string? CustomGameTitle,
+    AccountHealth? Health,
+    bool FarmCards,
+    IReadOnlyList<CardDropGame>? CardDrops)
 {
     public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
@@ -59,7 +63,11 @@ public sealed record AccountDto(
         account.PinnedAchievement,
         snapshot.Achievements,
         snapshot.Token.State,
-        snapshot.Token.ExpiresAt);
+        snapshot.Token.ExpiresAt,
+        account.CustomGameTitle,
+        snapshot.Health,
+        account.FarmCards,
+        snapshot.CardDrops);
 }
 
 /// <summary>Pins the achievement to chase, or clears it when the name is empty.</summary>
@@ -95,7 +103,9 @@ public sealed record CreateAccountRequest(
     // Per-app goals in hours (app id → hours); replaces the whole map when sent.
     Dictionary<uint, double>? GoalHoursByApp,
     // Per-account Discord webhook; empty string clears it back to the global one.
-    string? DiscordWebhookUrl);
+    string? DiscordWebhookUrl,
+    // Shown on the profile as the game played; empty string turns it off.
+    string? CustomGameTitle = null);
 
 public sealed record UpdateAccountRequest(
     string? Password,
@@ -112,4 +122,8 @@ public sealed record UpdateAccountRequest(
     // Per-app goals in hours (app id → hours); replaces the whole map when sent.
     Dictionary<uint, double>? GoalHoursByApp,
     // Per-account Discord webhook; empty string clears it back to the global one.
-    string? DiscordWebhookUrl);
+    string? DiscordWebhookUrl,
+    // Shown on the profile as the game played; empty string turns it off.
+    string? CustomGameTitle = null,
+    // Card-drop farming on/off; absent keeps the stored value.
+    bool? FarmCards = null);

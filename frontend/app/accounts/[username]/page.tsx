@@ -22,7 +22,9 @@ import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
 import { FreeLicenses } from "@/components/free-licenses";
+import { CardFarming } from "@/components/card-farming";
 import { TokenPill, tokenHint } from "@/components/token-pill";
+import { HealthPills } from "@/components/health-pills";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { TrendChart } from "@/components/trend-chart";
@@ -284,6 +286,7 @@ export default function AccountDashboard() {
                   </Pill>
                   <PersonaPill state={account.personaState} />
                   <TokenPill account={account} />
+                  <HealthPills health={account.health} />
                   {isDemoAccount(account.username) && (
                     <Pill tone="warning" title="Local demo data — not a real Steam account">
                       Demo
@@ -482,6 +485,12 @@ export default function AccountDashboard() {
                 />
 
                 <FreeLicenses account={account} onError={setError} />
+
+                <CardFarming
+                  key={String(account.farmCards)}
+                  account={account}
+                  onError={setError}
+                />
 
                 {account.emulatedByGame.length === 0 ? (
                   <Card className="rise-in">
