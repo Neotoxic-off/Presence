@@ -29,8 +29,9 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   idles a borrowed game, which would lock its owner out.
 - **QR sign-in only.** Accounts join by scanning a QR code with the Steam
   mobile app. Presence never asks for, nor stores, a password.
-- **Discord notifications.** Unlocks, free games, new sign-ins, expiring tokens
-  and a daily recap, in one webhook or one per account.
+- **Notifications.** Unlocks, free games, new sign-ins, expiring tokens and a
+  daily recap, posted to every Discord webhook set on the **Settings** page (up
+  to 10) and listed under the bell in the header.
 - **Human schedules.** Behavior profiles that take breaks like a real player.
 - **No game process.** Presence speaks the Steam protocol directly; no game
   is ever launched or touched.
@@ -40,6 +41,10 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
 ![Account page, Steam tab](docs/screenshots/account.png)
 
 ![Add an account with a QR code](docs/screenshots/add-account.png)
+
+![Notifications under the bell in the header](docs/screenshots/notifications.png)
+
+![Settings page with Discord webhooks](docs/screenshots/settings.png)
 
 ## Quick start
 
@@ -55,7 +60,6 @@ services:
       # Required. Replace it with the output of: openssl rand -base64 32
       # (the app refuses to start with this placeholder).
       ADMIN_KEY: change-me-to-a-long-random-key
-      # DISCORD_WEBHOOK_URL: https://discord.com/api/webhooks/...
       # AUTO_CLAIM_FREE_GAMES: "true"
     ports:
       - "1010:1010"
@@ -82,7 +86,7 @@ To build from source instead: clone the repository, copy `.env.example` to
 create a *Docker Compose* app from this repository, paste `.env.example` into
 the *Environment* tab, set `ADMIN_KEY`, and deploy.
 
-Backup / restore lives on the **Manage** page.
+Discord webhooks and backup / restore live on the **Settings** page.
 
 ## Configuration
 
@@ -90,7 +94,7 @@ Backup / restore lives on the **Manage** page.
 |---|---|---|
 | `ADMIN_KEY` | **required** | Login key, at least 16 characters |
 | `PRESENCE_PORT` | `1010` | Port of the web UI when built from source (with the image, edit `ports:`) |
-| `DISCORD_WEBHOOK_URL` | unset | Notifications (an account can use its own) |
+| `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" webhook, on the first start of a version with the Settings page; ignored after that |
 | `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games, DLC and Points Shop items on from the start |
 | `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens |
 
@@ -105,8 +109,9 @@ All data lives in the `presence-data` volume.
   cookie. Failed logins are rate-limited and writes are CSRF-checked.
 - Accounts are added only by QR code, approved in the owner's Steam mobile
   app: a leaked password cannot put an account into Presence.
-- Refresh tokens are encrypted at rest (AES-256-GCM). Backups need the same
-  secrets key to restore elsewhere.
+- Refresh tokens and Discord webhook URLs are encrypted at rest (AES-256-GCM).
+  A webhook URL is never shown again once saved. Backups need the same secrets
+  key to restore elsewhere.
 
 ## Disclaimer
 
