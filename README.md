@@ -132,4 +132,8 @@ cd backend/tests/Presence.Tests && dotnet test
 Backend: .NET 10 + [SteamKit2](https://github.com/SteamRE/SteamKit).
 Frontend: Next.js, Tailwind CSS and shadcn/ui. CI (GitHub Actions) checks
 format, lint and tests on every push and pull request, then publishes the
-image from `master` and `v*` tags.
+image from `master` (`latest`), `dev` (`dev`) and `v*` tags.
+
+Branches: `master` and `dev` take no direct push. Work on a branch cut from
+`dev`, open a pull request into `dev`, then merge `dev` into `master` with a
+pull request (merge commit) to release. Both need a green CI.
