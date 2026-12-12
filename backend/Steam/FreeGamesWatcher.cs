@@ -31,8 +31,8 @@ internal sealed record FreeGame(
 /// Claiming is a separate step: a worker asks Steam for the free license
 /// (see <see cref="SteamPresenceWorker.RequestFreeLicensesAsync"/>). The client
 /// session refuses free-to-keep promotions, so their free package id is kept
-/// here for the store-side claim. With <see cref="AutoClaim"/> on, every game the
-/// sweep newly finds is handed to <see cref="ClaimHandler"/> right away.
+/// here for the store-side claim. With <see cref="AutoClaim"/> on, every sweep
+/// hands the whole list to <see cref="ClaimHandler"/>.
 /// </summary>
 internal sealed partial class FreeGamesWatcher(
     IHttpClientFactory httpClientFactory,
@@ -108,8 +108,9 @@ internal sealed partial class FreeGamesWatcher(
     }
 
     /// <summary>
-    /// Called with the games that were not in the previous list, when
-    /// <see cref="AutoClaim"/> is on. Null until <c>Program</c> sets it.
+    /// Called after every sweep with the whole list, when <see cref="AutoClaim"/>
+    /// is on, so a claim that failed last time is retried; a package the account
+    /// already holds is skipped without asking the store. Null until <c>Program</c> sets it.
     /// </summary>
     public Func<IReadOnlyList<FreeGame>, CancellationToken, Task>? ClaimHandler { get; set; }
 
@@ -177,17 +178,17 @@ internal sealed partial class FreeGamesWatcher(
                 await Task.Delay(ConfirmDelay, clock, cancellationToken).ConfigureAwait(false);
             }
 
-            List<FreeGame> fresh = Publish(confirmed);
+            Publish(confirmed);
 
-            if (fresh.Count > 0 && AutoClaim && ClaimHandler is { } claim)
+            if (confirmed.Count > 0 && AutoClaim && ClaimHandler is { } claim)
             {
                 try
                 {
-                    await claim(fresh, cancellationToken).ConfigureAwait(false);
+                    await claim(Current, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    logger.Warning(exception, "Auto-claim of the newly free games failed");
+                    logger.Warning(exception, "Auto-claim of the free games failed");
                 }
             }
 
@@ -351,10 +352,9 @@ internal sealed partial class FreeGamesWatcher(
 
     /// <summary>
     /// Swaps in the new list, keeping the date each game was first seen, and
-    /// announces what wasn't there before. Returns those new games, so the
-    /// caller can auto-claim them.
+    /// announces what wasn't there before.
     /// </summary>
-    private List<FreeGame> Publish(IReadOnlyList<FreeGame> found)
+    private void Publish(IReadOnlyList<FreeGame> found)
     {
         List<FreeGame> fresh;
         List<FreeGame> merged;
@@ -378,7 +378,7 @@ internal sealed partial class FreeGamesWatcher(
 
         if (fresh.Count == 0)
         {
-            return fresh;
+            return;
         }
 
         logger.Information("{Count} game(s) newly free", fresh.Count);
@@ -392,8 +392,6 @@ internal sealed partial class FreeGamesWatcher(
                 ImageUrl: $"https://cdn.akamai.steamstatic.com/steam/apps/{game.AppId}/header.jpg",
                 Url: $"https://store.steampowered.com/app/{game.AppId}"))
             .ToList());
-
-        return fresh;
     }
 
     private void LoadSettings()

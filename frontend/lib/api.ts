@@ -196,7 +196,7 @@ export interface FreeGame {
 export interface FreeGamesResponse {
   games: FreeGame[];
   lastRefresh: string | null;
-  /** Claim every newly-spotted free game on all running accounts, unattended. */
+  /** Claim the free games on every account (running now, or at its next start), unattended. */
   autoClaim: boolean;
 }
 
@@ -580,8 +580,8 @@ export async function refreshFreeGames(): Promise<FreeGamesResponse> {
 }
 
 /**
- * Turns unattended claiming on or off. Once on, every sweep that finds a new
- * free game claims it on all running accounts without anyone clicking.
+ * Turns unattended claiming on or off. Once on, every sweep claims the free
+ * games on all running accounts, and each account claims them when it starts.
  */
 export async function setFreeGamesAutoClaim(enabled: boolean): Promise<FreeGamesResponse> {
   const response = await ensureOk(

@@ -1420,12 +1420,29 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
     private readonly StoreLicenseClaimer _storeClaimer;
 
+    private bool _firstLicenseListSeen;
+
+    /// <summary>
+    /// Run once per start, when the first license list arrives: the session can
+    /// claim licenses and knows what the account owns. Reconnects do not repeat it.
+    /// </summary>
+    public Func<Task>? FirstLogon { get; set; }
+
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLicenseList(SteamApps.LicenseListCallback callback)
     {
-        if (callback.Result == EResult.OK)
+        if (callback.Result != EResult.OK)
         {
-            _storeClaimer.SetOwnedPackages(callback.LicenseList.Select(license => license.PackageID));
+            return;
+        }
+
+        _storeClaimer.SetOwnedPackages(callback.LicenseList.Select(license => license.PackageID));
+
+        if (!_firstLicenseListSeen && FirstLogon is { } firstLogon)
+        {
+            _firstLicenseListSeen = true;
+            // Off the callback thread: the handler awaits Steam jobs this thread completes.
+            Task.Run(firstLogon).LogFailure(_logger, "First-logon task failed");
         }
     }
 

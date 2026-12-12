@@ -104,6 +104,22 @@ internal static class FreeGamesEndpoints
             : result;
     }
 
+    /// <summary>
+    /// Auto-claim on an account whose session just came up: every listed game,
+    /// when auto-claim is on. Null when it is off or nothing is free.
+    /// </summary>
+    public static async Task<FreeLicenseResult?> AutoClaimOnLogonAsync(
+        FreeGamesWatcher watcher,
+        IFreeLicenseClaimer manager,
+        string username)
+    {
+        IReadOnlyList<FreeGame> games = watcher.Current;
+
+        return watcher.AutoClaim && games.Count > 0
+            ? await ClaimAsync(manager, username, games).ConfigureAwait(false)
+            : null;
+    }
+
     /// <summary>App id → free package id of the games that have one.</summary>
     public static Dictionary<uint, uint> FreePackages(IEnumerable<FreeGame> games) =>
         games

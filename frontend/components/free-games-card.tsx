@@ -184,7 +184,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
           onChange={(event) => void toggleAutoClaim(event.target.checked)}
           className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
         />
-        Auto-add newly free games (free-to-play and free-to-keep) to every running account
+        Auto-add free games and DLC to every account (stopped ones at their next start)
       </label>
 
       <p role="status" className="text-[13px] text-muted-foreground empty:hidden">

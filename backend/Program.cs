@@ -58,26 +58,34 @@ internal static class Program
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
             FreeGamesWatcher freeGames = app.Services.GetRequiredService<FreeGamesWatcher>();
 
-            // Auto-claim: when the sweep spots a game that wasn't free before,
-            // ask Steam for it on every account that is currently logged on.
+            // Auto-claim: after every sweep, ask Steam for the free games on
+            // every account that is logged on, and on each account as soon as
+            // it starts, so a stopped account catches up at its next start.
             // The watcher knows nothing about accounts; this is the only bridge.
-            freeGames.ClaimHandler = async (fresh, cancellationToken) =>
-            {
-                Serilog.ILogger logger = Log.ForContext<FreeGamesWatcher>();
+            Serilog.ILogger autoClaimLogger = Log.ForContext<FreeGamesWatcher>();
 
+            void LogAutoClaim(string username, FreeLicenseResult result) =>
+                autoClaimLogger.Information(
+                    "Auto-claim on {Username}: {Granted} granted, {StoreOnly} store-only ({Message})",
+                    username,
+                    result.Granted.Count,
+                    result.StoreOnly?.Count ?? 0,
+                    result.Message);
+
+            freeGames.ClaimHandler = async (games, cancellationToken) =>
+            {
                 foreach (string username in manager.RunningUsernames)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    LogAutoClaim(username, await FreeGamesEndpoints.ClaimAsync(manager, username, games).ConfigureAwait(false));
+                }
+            };
 
-                    FreeLicenseResult result =
-                        await FreeGamesEndpoints.ClaimAsync(manager, username, fresh).ConfigureAwait(false);
-
-                    logger.Information(
-                        "Auto-claim on {Username}: {Granted} granted, {StoreOnly} store-only ({Message})",
-                        username,
-                        result.Granted.Count,
-                        result.StoreOnly?.Count ?? 0,
-                        result.Message);
+            manager.FirstLogonHandler = async username =>
+            {
+                if (await FreeGamesEndpoints.AutoClaimOnLogonAsync(freeGames, manager, username).ConfigureAwait(false) is { } result)
+                {
+                    LogAutoClaim(username, result);
                 }
             };
 

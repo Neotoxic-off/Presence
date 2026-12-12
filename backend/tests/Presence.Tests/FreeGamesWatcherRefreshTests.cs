@@ -129,7 +129,7 @@ public sealed class FreeGamesWatcherRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task RefreshAsync_WithAutoClaimOn_HandsOnlyNewGamesToTheClaimHandler()
+    public async Task RefreshAsync_WithAutoClaimOn_HandsTheWholeListEverySweep()
     {
         FreeGamesWatcher watcher = CreateWatcher();
         List<uint[]> claimed = [];
@@ -145,7 +145,7 @@ public sealed class FreeGamesWatcherRefreshTests : IDisposable
 
         await watcher.RefreshAsync(CancellationToken.None);
 
-        Assert.Equal([[10u], [20u]], claimed);
+        Assert.Equal([[10u], [10u, 20u]], claimed);
     }
 
     [Fact]

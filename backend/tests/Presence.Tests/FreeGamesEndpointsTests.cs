@@ -166,6 +166,41 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
         Assert.Empty(giveaways);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task AutoClaimOnLogon_WhenOffOrNothingIsFree_ClaimsNothing(bool autoClaim, bool swept)
+    {
+        FreeGamesWatcher watcher = Host.Services.GetRequiredService<FreeGamesWatcher>();
+        watcher.SetAutoClaim(autoClaim);
+        if (swept)
+        {
+            await watcher.RefreshAsync(CancellationToken.None);
+        }
+
+        FreeLicenseResult? result = await FreeGamesEndpoints.AutoClaimOnLogonAsync(watcher, _claimer, "alice");
+
+        Assert.Null(result);
+        Assert.Empty(_claimer.Calls);
+    }
+
+    [Fact]
+    public async Task AutoClaimOnLogon_WhenOn_ClaimsEveryListedGameOnThatAccount()
+    {
+        FreeGamesWatcher watcher = Host.Services.GetRequiredService<FreeGamesWatcher>();
+        watcher.SetAutoClaim(true);
+        await watcher.RefreshAsync(CancellationToken.None);
+        _claimer.Result = new FreeLicenseResult(true, [10u, 20u], "Added");
+
+        FreeLicenseResult? result = await FreeGamesEndpoints.AutoClaimOnLogonAsync(watcher, _claimer, "alice");
+
+        Assert.Equal([10u, 20u], result?.Granted);
+        (string username, uint[] appIds, IReadOnlyDictionary<uint, uint>? packages) = Assert.Single(_claimer.Calls);
+        Assert.Equal("alice", username);
+        Assert.Equal([10u, 20u], appIds);
+        Assert.Equal(new Dictionary<uint, uint> { [20] = 200 }, packages);
+    }
+
     private sealed class FakeClaimer : IFreeLicenseClaimer
     {
         public FreeLicenseResult Result { get; set; } = new(false, [], "unset");

@@ -512,6 +512,12 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
     }
 
+    /// <summary>
+    /// Called with the username once a started account's session is ready to
+    /// claim licenses. Null until <c>Program</c> sets it.
+    /// </summary>
+    public Func<string, Task>? FirstLogonHandler { get; set; }
+
     /// <summary>Accounts with a live worker right now — the ones a claim can reach.</summary>
     public IReadOnlyList<string> RunningUsernames
     {
@@ -576,7 +582,10 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
                 : new DiscordNotifier(account.DiscordWebhookUrl, accountLogger);
 
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, notifier, _gameNames, _events, _achievementRates, accountLogger);
+                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, notifier, _gameNames, _events, _achievementRates, accountLogger)
+            {
+                FirstLogon = () => FirstLogonHandler?.Invoke(username) ?? Task.CompletedTask,
+            };
 
             existing?.Dispose();
             _workers[username] = new ManagedWorker(worker, accountLogger);
