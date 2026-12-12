@@ -50,7 +50,7 @@ internal sealed class ApiHost : IAsyncDisposable
 
     public SessionStore Sessions { get; }
 
-    /// <summary>What the app sends to Steam, Epic or Discord, and what they answer.</summary>
+    /// <summary>What the app sends to Steam or Discord, and what they answer.</summary>
     public StubHttp Http { get; }
 
     /// <summary>A one-hour window, so it never replenishes during a test.</summary>
@@ -75,7 +75,6 @@ internal sealed class ApiHost : IAsyncDisposable
             StatsPath = Path.Combine(directory, "stats.json"),
             CatalogPath = Path.Combine(directory, "app-catalog.json"),
             FreeGamesPath = Path.Combine(directory, "free-games.json"),
-            OtherStoresFreeGamesPath = Path.Combine(directory, "free-games-other-stores.json"),
             SecretsKeyPath = Path.Combine(directory, "secrets.key"),
             SessionsPath = Path.Combine(directory, "sessions.json"),
         };

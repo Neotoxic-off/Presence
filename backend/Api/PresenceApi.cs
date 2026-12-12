@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.HostFiltering;
 using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Configuration;
-using Presence.FreeGames;
 using Presence.Notifications;
 using Presence.Security;
 using Presence.Steam;
@@ -30,12 +29,6 @@ internal static class PresenceApi
         services.AddHttpClient();
         // The default client logging writes each URL, and a webhook URL holds its token in the path.
         services.AddHttpClient(DiscordNotifier.HttpClientName).RemoveAllLoggers();
-        // Giveaway artwork: a redirect could point anywhere, so none is followed.
-        services.AddHttpClient(GiveawayImageCache.HttpClientName, client => client.Timeout = GiveawayImageCache.Timeout)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-        services.AddSingleton(serviceProvider => new GiveawayImageCache(
-            serviceProvider.GetRequiredService<IHttpClientFactory>(),
-            Path.Combine(options.ImagesDirectory, "giveaways")));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(cipher);
@@ -69,12 +62,6 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<FreeGamesWatcher>(),
             options.AutoClaimFreeGames));
-        services.AddSingleton(serviceProvider => new OtherStoresFreeGamesWatcher(
-            serviceProvider.GetRequiredService<IHttpClientFactory>(),
-            options.OtherStoresFreeGamesPath,
-            serviceProvider.GetRequiredService<DiscordNotifier>(),
-            serviceProvider.GetRequiredService<TimeProvider>(),
-            Log.ForContext<OtherStoresFreeGamesWatcher>()));
         services.AddSingleton(serviceProvider => new PresenceManager(
             options,
             serviceProvider.GetRequiredService<IAccountRepository>(),
@@ -131,7 +118,6 @@ internal static class PresenceApi
         app.MapLinkEndpoints();
         app.MapBackupEndpoints();
         app.MapFreeGamesEndpoints();
-        app.MapOtherStoresFreeGamesEndpoints();
         app.MapWebhookEndpoints();
         app.MapNotificationEndpoints();
     }

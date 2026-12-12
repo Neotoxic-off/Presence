@@ -64,6 +64,38 @@ public sealed class FreeGamesClaimTests
     }
 
     [Theory]
+    [InlineData("""{"appid":"239140","name":"Dying Light"}""", 239140u, "Dying Light")]
+    [InlineData("""{"appid":239140,"name":"Dying Light"}""", 239140u, "Dying Light")]
+    [InlineData("""{"appid":"239140"}""", 239140u, null)]
+    [InlineData("""{"appid":"not a number","name":"Dying Light"}""", null, null)]
+    [InlineData("""{"appid":"0","name":"Dying Light"}""", null, null)]
+    [InlineData("""{"name":"Dying Light"}""", null, null)]
+    [InlineData("""[]""", null, null)]
+    public void ParseAppDetails_DlcFullGame_IsKeptAsTheBaseGame(string fullGame, uint? baseAppId, string? baseName)
+    {
+        FreeGame? game = Parse(
+            1300710,
+            $$$$"""
+            {"1300710":{"success":true,"data":{"type":"dlc","name":"Dying Light - Hellraid","is_free":true,
+              "fullgame":{{{{fullGame}}}},
+              "price_overview":{"discount_percent":100},
+              "package_groups":[{"subs":[{"packageid":1963242,"price_in_cents_with_discount":0}]}]}}}
+            """);
+
+        Assert.Equal((baseAppId, baseName), (game?.BaseAppId, game?.BaseName));
+    }
+
+    [Fact]
+    public void ParseAppDetails_WithoutFullGame_HasNoBaseGame()
+    {
+        FreeGame? game = Parse(
+            440,
+            """{"440":{"success":true,"data":{"type":"game","name":"Team Fortress 2","is_free":true}}}""");
+
+        Assert.Equal((null, null), (game?.BaseAppId, game?.BaseName));
+    }
+
+    [Theory]
     [InlineData("""{"9":{"success":true,"data":{"type":"game","name":"Paid","price_overview":{"discount_percent":50}}}}""")]
     [InlineData("""{"9":{"success":true,"data":{"type":"music","name":"Free Soundtrack","is_free":true}}}""")]
     [InlineData("""{"9":{"success":false}}""")]
@@ -83,6 +115,27 @@ public sealed class FreeGamesClaimTests
             JsonSerializerOptions.Web);
 
         Assert.Equal([new FreeGame(123, "Old", false, "2026-01-01T00:00:00Z")], games);
+    }
+
+    [Fact]
+    public void A_cache_written_before_base_games_still_loads()
+    {
+        List<FreeGame>? games = JsonSerializer.Deserialize<List<FreeGame>>(
+            """[{"appId":123,"name":"Old DLC","permanentlyFree":false,"firstSeen":"2026-01-01T00:00:00Z","packageId":501}]""",
+            JsonSerializerOptions.Web);
+
+        Assert.Equal([new FreeGame(123, "Old DLC", false, "2026-01-01T00:00:00Z", 501)], games);
+    }
+
+    [Fact]
+    public void A_cached_dlc_keeps_its_base_game()
+    {
+        FreeGame dlc = new(123, "DLC", false, "x", 501, 100, "Base");
+
+        FreeGame? loaded = JsonSerializer.Deserialize<FreeGame>(
+            JsonSerializer.Serialize(dlc, JsonSerializerOptions.Web), JsonSerializerOptions.Web);
+
+        Assert.Equal(dlc, loaded);
     }
 
     [Fact]

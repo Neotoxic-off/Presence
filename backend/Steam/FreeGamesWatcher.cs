@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Presence.Notifications;
@@ -10,14 +11,18 @@ namespace Presence.Steam;
 /// "free to keep" promotion — the latter is worth claiming today.
 /// <paramref name="PackageId"/> is the free package (sub) the store's "Add to
 /// account" button grants; null when appdetails listed none (and in caches
-/// written before it was captured).
+/// written before it was captured). <paramref name="BaseAppId"/> and
+/// <paramref name="BaseName"/> name the game a DLC needs: Steam refuses the DLC
+/// to an account without it. Null for a game (and in older caches).
 /// </summary>
 internal sealed record FreeGame(
     uint AppId,
     string Name,
     bool PermanentlyFree,
     string FirstSeen,
-    uint? PackageId = null);
+    uint? PackageId = null,
+    uint? BaseAppId = null,
+    string? BaseName = null);
 
 /// <summary>
 /// Watches Steam for games that cost nothing right now.
@@ -304,9 +309,48 @@ internal sealed partial class FreeGamesWatcher(
         // Steam also sets is_free during a 100 % promotion; the discount marks it as limited.
         bool permanentlyFree = isFreeFlag && !fullDiscount;
 
-        return isFreeFlag || fullDiscount
-            ? new FreeGame(appId, name, permanentlyFree, now.ToString("O"), FindFreePackage(data))
-            : null;
+        if (!isFreeFlag && !fullDiscount)
+        {
+            return null;
+        }
+
+        (uint? baseAppId, string? baseName) = FindBaseGame(data);
+        return new FreeGame(appId, name, permanentlyFree, now.ToString("O"), FindFreePackage(data), baseAppId, baseName);
+    }
+
+    /// <summary>
+    /// The game a DLC needs, from appdetails' <c>fullgame</c>:
+    /// <c>{"appid": "239140", "name": "Dying Light"}</c>; the id comes as a string,
+    /// a number is read too. Nulls when the app is not a DLC.
+    /// </summary>
+    private static (uint? AppId, string? Name) FindBaseGame(JsonElement data)
+    {
+        if (!data.TryGetProperty("fullgame", out JsonElement fullGame)
+            || fullGame.ValueKind != JsonValueKind.Object
+            || !fullGame.TryGetProperty("appid", out JsonElement id))
+        {
+            return (null, null);
+        }
+
+        uint? appId = id.ValueKind switch
+        {
+            JsonValueKind.Number when id.TryGetUInt32(out uint number) => number,
+            JsonValueKind.String when uint.TryParse(
+                id.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out uint text) => text,
+            _ => null,
+        };
+
+        if (appId is not > 0)
+        {
+            return (null, null);
+        }
+
+        string? name = fullGame.TryGetProperty("name", out JsonElement nameElement)
+            && nameElement.ValueKind == JsonValueKind.String
+                ? nameElement.GetString()
+                : null;
+
+        return (appId, string.IsNullOrWhiteSpace(name) ? null : name);
     }
 
     /// <summary>

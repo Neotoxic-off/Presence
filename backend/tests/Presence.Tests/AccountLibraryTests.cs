@@ -47,6 +47,27 @@ public sealed class AccountLibraryTests
         Assert.Equal([10u], retried);
     }
 
+    [Fact]
+    public async Task KnownOwnedAmong_WhenTheReadFails_IsUnknownNotNothing()
+    {
+        _reads.Enqueue(null);
+        _library.SetOwnedPackages([500]);
+
+        IReadOnlyList<uint>? owned = await _library.KnownOwnedAmongAsync([10], new Dictionary<uint, uint> { [10] = 500 });
+
+        Assert.Null(owned);
+    }
+
+    [Fact]
+    public async Task KnownOwnedAmong_AfterAGoodRead_ListsWhatIsOwned()
+    {
+        _reads.Enqueue(new HashSet<uint> { 10 });
+
+        IReadOnlyList<uint>? owned = await _library.KnownOwnedAmongAsync([10, 20], null);
+
+        Assert.Equal([10u], owned);
+    }
+
     [Theory]
     [InlineData(500u, true)]
     [InlineData(501u, false)]

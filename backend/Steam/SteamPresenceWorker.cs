@@ -907,12 +907,13 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
     /// <summary>
     /// Which of <paramref name="appIds"/> this account owns, by app or by the
-    /// free package of <paramref name="freePackages"/> that grants it.
+    /// free package of <paramref name="freePackages"/> that grants it. Null
+    /// when the library could not be read.
     /// </summary>
-    public Task<IReadOnlyList<uint>> OwnedAmongAsync(
+    public Task<IReadOnlyList<uint>?> OwnedAmongAsync(
         IReadOnlyList<uint> appIds,
         IReadOnlyDictionary<uint, uint>? freePackages) =>
-        _library.OwnedAmongAsync(appIds, freePackages);
+        _library.KnownOwnedAmongAsync(appIds, freePackages);
 
     /// <summary>
     /// Re-reads the achievements every 2 minutes while the session is live, so

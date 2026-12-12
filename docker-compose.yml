@@ -21,7 +21,6 @@ services:
       - STATS_PATH
       - CATALOG_PATH
       - FREE_GAMES_PATH
-      - OTHER_STORES_FREE_GAMES_PATH
     ports:
       - "${PRESENCE_PORT:-1010}:1010"
     volumes:

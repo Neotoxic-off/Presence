@@ -56,6 +56,16 @@ internal sealed class StoreLicenseClaimer
             return "could not open a store session for this account";
         }
 
+        if (response.Status != HttpStatusCode.OK)
+        {
+            // The body is the store's answer only: our cookies never echo back in it.
+            _logger.Warning(
+                "Store claim of package {PackageId} answered HTTP {Status}: {Body}",
+                packageId,
+                (int)response.Status,
+                StoreFreeLicense.Excerpt(response.Body));
+        }
+
         for (int poll = 0; response.Status == HttpStatusCode.OK && poll < ConfirmPolls; poll++)
         {
             if (_ownedPackages.Contains(packageId))

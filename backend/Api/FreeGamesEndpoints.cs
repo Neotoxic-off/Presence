@@ -1,3 +1,4 @@
+using Presence.Accounts;
 using Presence.Steam;
 
 namespace Presence.Api;
@@ -9,14 +10,22 @@ internal sealed record FreeGamesResponse(
     bool AutoClaim,
     IReadOnlyDictionary<string, IReadOnlyList<uint>> Owned);
 
-/// <summary>Account that should claim the listed games.</summary>
+/// <summary>Account that should claim the listed games; none means every running account.</summary>
 internal sealed record ClaimFreeGamesRequest(string? Username);
 
 /// <summary>Turns the claim-on-sight behaviour on or off.</summary>
 internal sealed record AutoClaimRequest(bool Enabled);
 
+/// <summary>What one account's claim came to.</summary>
+internal sealed record AccountClaimResult(string Username, FreeLicenseResult Result);
+
+/// <param name="Accounts">One result per running account, in the order they were claimed.</param>
+/// <param name="NotRunning">Accounts skipped: no live session to claim on.</param>
+internal sealed record ClaimAllResult(IReadOnlyList<AccountClaimResult> Accounts, IReadOnlyList<string> NotRunning);
+
 /// <summary>
-/// Games that cost nothing right now, and a one-click claim on one account.
+/// Games that cost nothing right now, and a one-click claim on every running
+/// account (or on one).
 /// </summary>
 internal static class FreeGamesEndpoints
 {
@@ -47,18 +56,19 @@ internal static class FreeGamesEndpoints
         app.MapPost("/api/free-games/claim", async (
             ClaimFreeGamesRequest request,
             FreeGamesWatcher watcher,
-            IFreeLicenseClaimer manager) =>
+            IFreeLicenseClaimer manager,
+            IAccountRepository accounts) =>
         {
-            if (string.IsNullOrWhiteSpace(request.Username))
-            {
-                return Results.BadRequest(new { error = "username is required" });
-            }
-
             IReadOnlyList<FreeGame> games = watcher.Current;
 
             if (games.Count == 0)
             {
                 return Results.BadRequest(new { error = "nothing free to claim right now" });
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Username))
+            {
+                return await ClaimEveryAccountAsync(manager, accounts, games).ConfigureAwait(false);
             }
 
             FreeLicenseResult result = await ClaimAsync(manager, request.Username, games).ConfigureAwait(false);
@@ -69,15 +79,61 @@ internal static class FreeGamesEndpoints
         });
     }
 
+    /// <summary>
+    /// The listed games on every running account; a 400 when none runs. Each
+    /// account's own outcome, failures included, is in its entry.
+    /// </summary>
+    private static async Task<IResult> ClaimEveryAccountAsync(
+        IFreeLicenseClaimer manager,
+        IAccountRepository accounts,
+        IReadOnlyList<FreeGame> games)
+    {
+        // Not the request's token: a page closed half-way must not leave the last accounts unclaimed.
+        IReadOnlyList<AccountClaimResult> claims =
+            await ClaimOnRunningAccountsAsync(manager, games, CancellationToken.None).ConfigureAwait(false);
+
+        if (claims.Count == 0)
+        {
+            return Results.BadRequest(new { error = "No account is running — start one first" });
+        }
+
+        HashSet<string> claimed = new(claims.Select(claim => claim.Username), StringComparer.OrdinalIgnoreCase);
+        string[] notRunning = [.. accounts.GetAll().Select(account => account.Username).Where(username => !claimed.Contains(username))];
+
+        return Results.Ok(new ClaimAllResult(claims, notRunning));
+    }
+
+    /// <summary>
+    /// <see cref="ClaimAsync"/> on each running account, one after another:
+    /// Steam rate-limits license requests.
+    /// </summary>
+    public static async Task<IReadOnlyList<AccountClaimResult>> ClaimOnRunningAccountsAsync(
+        IFreeLicenseClaimer manager,
+        IReadOnlyList<FreeGame> games,
+        CancellationToken cancellationToken)
+    {
+        List<AccountClaimResult> claims = [];
+
+        foreach (string username in manager.RunningUsernames)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            claims.Add(new AccountClaimResult(username, await ClaimAsync(manager, username, games).ConfigureAwait(false)));
+        }
+
+        return claims;
+    }
+
     /// <summary>The listed games, plus which of them each running account already owns.</summary>
     private static async Task<FreeGamesResponse> ResponseAsync(
         FreeGamesWatcher watcher,
         IFreeLicenseClaimer manager,
         IReadOnlyList<FreeGame> games)
     {
+        // Base games ride along so the page can tell a DLC the account cannot take yet.
+        uint[] appIds = [.. games.Select(game => game.AppId).Concat(BaseAppIds(games)).Distinct()];
         IReadOnlyDictionary<string, IReadOnlyList<uint>> owned = games.Count == 0
             ? new Dictionary<string, IReadOnlyList<uint>>()
-            : await manager.OwnedAppsAsync([.. games.Select(game => game.AppId)], FreePackages(games)).ConfigureAwait(false);
+            : await manager.OwnedAppsAsync(appIds, FreePackages(games)).ConfigureAwait(false);
 
         return new FreeGamesResponse(games, watcher.LastRefresh?.ToString("O"), watcher.AutoClaim, owned);
     }
@@ -88,25 +144,35 @@ internal static class FreeGamesEndpoints
     /// free-to-keep promotion it refuses is claimed through the store with its
     /// free package. Only what the library shows counts as added, games already
     /// owned are skipped. A promotion with no free package is never requested,
-    /// Steam always refuses it: it comes back as <c>StoreOnly</c>.
+    /// Steam always refuses it: it comes back as <c>StoreOnly</c>. A DLC whose
+    /// base game the account does not own is never requested either, Steam
+    /// refuses it too: it comes back as <c>NeedsBaseGame</c>, not as a failure.
     /// </summary>
     public static async Task<FreeLicenseResult> ClaimAsync(
         IFreeLicenseClaimer manager,
         string username,
         IReadOnlyList<FreeGame> games)
     {
+        IReadOnlyList<uint> needsBaseGame = await NeedsBaseGameAsync(manager, username, games).ConfigureAwait(false);
         uint[] requested = games
             .Where(game => !IsStoreOnly(game))
             .Select(game => game.AppId)
             .Where(appId => appId > 0)
-            .Distinct()
+            .Except(needsBaseGame)
             .ToArray();
 
         if (requested.Length == 0)
         {
+            bool anyStoreOnly = games.Any(game => game.AppId > 0 && IsStoreOnly(game));
             FreeLicenseResult nothing = new(false, [], "Nothing to claim", []);
-            return games.Any(game => game.AppId > 0 && IsStoreOnly(game))
-                ? Summarize(username, games, requested, nothing with { Ungranted = [] })
+
+            // Skipping a DLC that needs its base game is no failure; a store-only promotion still is.
+            return anyStoreOnly || needsBaseGame.Count > 0
+                ? Summarize(
+                    username,
+                    games,
+                    requested,
+                    nothing with { Ok = !anyStoreOnly, Ungranted = [], NeedsBaseGame = needsBaseGame })
                 : nothing;
         }
 
@@ -116,9 +182,37 @@ internal static class FreeGamesEndpoints
         // A request Steam never saw (account stopped, not logged on) carries no
         // per-game outcome, only its own reason: explaining each game would hide it.
         return result.Ok || result.Ungranted is not null
-            ? Summarize(username, games, requested, result)
+            ? Summarize(username, games, requested, result with { NeedsBaseGame = needsBaseGame })
             : result;
     }
+
+    /// <summary>
+    /// The listed DLC whose base game <paramref name="username"/> does not own.
+    /// Empty when the account is not running or its library could not be read:
+    /// ownership is unknown then, so every DLC is tried as before.
+    /// </summary>
+    private static async Task<IReadOnlyList<uint>> NeedsBaseGameAsync(
+        IFreeLicenseClaimer manager,
+        string username,
+        IReadOnlyList<FreeGame> games)
+    {
+        FreeGame[] dlc = [.. games.Where(game => game.AppId > 0 && game.BaseAppId is > 0 && !IsStoreOnly(game))];
+
+        if (dlc.Length == 0)
+        {
+            return [];
+        }
+
+        IReadOnlyDictionary<string, IReadOnlyList<uint>> owned =
+            await manager.OwnedAppsAsync([.. BaseAppIds(dlc).Distinct()], null).ConfigureAwait(false);
+
+        return owned.TryGetValue(username, out IReadOnlyList<uint>? ownedBases)
+            ? [.. dlc.Where(game => !ownedBases.Contains(game.BaseAppId ?? 0)).Select(game => game.AppId).Distinct()]
+            : [];
+    }
+
+    private static IEnumerable<uint> BaseAppIds(IEnumerable<FreeGame> games) =>
+        games.Where(game => game.BaseAppId is > 0).Select(game => game.BaseAppId ?? 0);
 
     /// <summary>
     /// Auto-claim on an account whose session just came up: every listed game,
@@ -165,6 +259,7 @@ internal static class FreeGamesEndpoints
             .ToArray();
         FreeGame[] refused = missed.Except(storeOnly).ToArray();
         FreeGame[] owned = listed.Where(game => alreadyOwned.Contains(game.AppId)).ToArray();
+        HashSet<uint> needsBaseGame = [.. result.NeedsBaseGame ?? []];
 
         List<string> parts = [];
 
@@ -182,6 +277,10 @@ internal static class FreeGamesEndpoints
 
         parts.AddRange(refused.Select(game =>
             $"{game.Name} — {result.Reasons?.GetValueOrDefault(game.AppId) ?? "Steam did not grant it"}"));
+
+        parts.AddRange(listed
+            .Where(game => needsBaseGame.Contains(game.AppId))
+            .Select(game => $"{game.Name} — needs the base game {game.BaseName ?? $"app {game.BaseAppId}"}"));
 
         if (owned.Length > 0)
         {

@@ -48,7 +48,6 @@ public sealed class DiscordClientLoggingTests : IDisposable
         StatsPath = Path.Combine(_directory, "stats.json"),
         CatalogPath = Path.Combine(_directory, "app-catalog.json"),
         FreeGamesPath = Path.Combine(_directory, "free-games.json"),
-        OtherStoresFreeGamesPath = Path.Combine(_directory, "free-games-other-stores.json"),
     };
 
     private sealed class CapturingLoggerProvider : ILoggerProvider

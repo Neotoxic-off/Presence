@@ -30,7 +30,10 @@ internal sealed record FreeLicenseResult(
     // Why each ungranted app was not added.
     IReadOnlyDictionary<uint, string>? Reasons = null,
     // Requested but already in the account's library, so never asked for.
-    IReadOnlyList<uint>? AlreadyOwned = null);
+    IReadOnlyList<uint>? AlreadyOwned = null,
+    // DLC whose base game the account does not own: Steam refuses those, so
+    // they are never asked for and do not count as a failure.
+    IReadOnlyList<uint>? NeedsBaseGame = null);
 
 internal sealed record DailyPlaytime(string Date, long Minutes);
 
@@ -530,12 +533,13 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
 
         // One Steam read per account, all at once: a slow account must not hold up the others.
-        IReadOnlyList<uint>[] owned = await Task.WhenAll(
+        IReadOnlyList<uint>?[] owned = await Task.WhenAll(
             running.Select(entry => entry.Worker.OwnedAmongAsync(appIds, freePackages))).ConfigureAwait(false);
 
         return running
             .Select((entry, index) => (entry.Username, Owned: owned[index]))
-            .ToDictionary(entry => entry.Username, entry => entry.Owned, StringComparer.OrdinalIgnoreCase);
+            .Where(entry => entry.Owned is not null)
+            .ToDictionary(entry => entry.Username, entry => entry.Owned ?? [], StringComparer.OrdinalIgnoreCase);
     }
 
     public ILiveAccount? FindLive(string username)

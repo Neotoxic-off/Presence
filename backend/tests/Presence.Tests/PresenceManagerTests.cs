@@ -40,7 +40,6 @@ public sealed class PresenceManagerTests : IDisposable
             StatsPath = Path.Combine(_directory, "stats.json"),
             CatalogPath = Path.Combine(_directory, "catalog.json"),
             FreeGamesPath = Path.Combine(_directory, "free-games.json"),
-            OtherStoresFreeGamesPath = Path.Combine(_directory, "free-games-other.json"),
         };
         _accounts = new JsonFileAccountRepository(_options.AccountsPath, Logger.None);
 

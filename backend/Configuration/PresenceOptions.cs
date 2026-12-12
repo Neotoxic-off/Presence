@@ -22,9 +22,6 @@ internal sealed record PresenceOptions
     /// <summary>Disk cache for the games Steam is currently giving away.</summary>
     public required string FreeGamesPath { get; init; }
 
-    /// <summary>Disk cache for the giveaways on other launchers (Epic Games Store).</summary>
-    public required string OtherStoresFreeGamesPath { get; init; }
-
     /// <summary>
     /// The DISCORD_WEBHOOK_URL of older setups, imported once into the webhook
     /// list (as "Default") when <see cref="WebhooksPath"/> does not exist yet; never posted to directly.
@@ -70,8 +67,6 @@ internal sealed record PresenceOptions
         StatsPath = lookup("STATS_PATH") ?? "/data/stats.json",
         CatalogPath = lookup("CATALOG_PATH") ?? "/data/app-catalog.json",
         FreeGamesPath = lookup("FREE_GAMES_PATH") ?? "/data/free-games.json",
-        OtherStoresFreeGamesPath =
-            lookup("OTHER_STORES_FREE_GAMES_PATH") ?? "/data/free-games-other-stores.json",
         DiscordWebhookUrl = WebhookUrl(lookup("DISCORD_WEBHOOK_URL")),
         SecretsKey = lookup("PRESENCE_SECRETS_KEY"),
         AutoClaimFreeGames =

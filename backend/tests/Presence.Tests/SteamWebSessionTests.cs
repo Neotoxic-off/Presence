@@ -139,12 +139,27 @@ public sealed class SteamWebSessionTests
     [InlineData(HttpStatusCode.OK, """{"error":"Invalid package"}""", "the store refused it: Invalid package")]
     [InlineData(HttpStatusCode.OK, """{"purchaseresultdetail":"9","error":1}""", "the store accepted it but the license has not shown up yet — check the library in a minute")]
     [InlineData(HttpStatusCode.Forbidden, "", "the store refused it — not claimable by this account")]
-    [InlineData(HttpStatusCode.InternalServerError, "oops", "the store failed to process it, retry later")]
+    [InlineData(HttpStatusCode.InternalServerError, "oops", "the store refused it (HTTP 500) — it may need a game the account does not own")]
+    [InlineData(HttpStatusCode.InternalServerError, """{"purchaseresultdetail":24}""", "needs a base game the account does not own")]
     [InlineData(HttpStatusCode.ServiceUnavailable, "", "the store is unavailable right now, retry later")]
     [InlineData(HttpStatusCode.TooManyRequests, "", "rate limited by the store, retry in a minute")]
     [InlineData(HttpStatusCode.Conflict, "", "the store answered HTTP 409")]
     public void An_unconfirmed_store_claim_explains_itself(HttpStatusCode status, string body, string expected)
     {
         Assert.Equal(expected, StoreFreeLicense.DescribeUnconfirmed(new SteamWebResponse(status, body)));
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("  <html>\r\n\t<body>Error</body>\n</html> ", "<html> <body>Error</body> </html>")]
+    public void Excerpt_PutsTheStoreAnswerOnOneLine(string body, string expected)
+    {
+        Assert.Equal(expected, StoreFreeLicense.Excerpt(body));
+    }
+
+    [Fact]
+    public void Excerpt_KeepsOnlyTheFirst200Characters()
+    {
+        Assert.Equal(new string('x', 200), StoreFreeLicense.Excerpt(new string('x', 500)));
     }
 }

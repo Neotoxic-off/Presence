@@ -2,8 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Presence.Accounts;
 using Presence.Api;
-using Presence.FreeGames;
 using Presence.Steam;
 using Xunit;
 
@@ -11,7 +11,7 @@ namespace Presence.Tests;
 
 /// <summary>
 /// The free-games page: list, manual sweep, auto-claim switch and the
-/// one-click claim, plus the other-stores alerts, on real Kestrel.
+/// one-click claim, on real Kestrel.
 /// </summary>
 public sealed class FreeGamesEndpointsTests : IAsyncLifetime
 {
@@ -29,8 +29,7 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
             (Search, Routes.Json("""{"results_html":"<a data-ds-appid=\"10\"></a><a data-ds-appid=\"20\"></a>"}""")),
             ("appids=10", Routes.Json("""{"10":{"data":{"type":"game","name":"Ten","is_free":true}}}""")),
             ("appids=20", Routes.Json(
-                """{"20":{"data":{"type":"game","name":"Twenty","price_overview":{"discount_percent":100},"package_groups":[{"subs":[{"packageid":200,"price_in_cents_with_discount":0}]}]}}}""")),
-            ("freeGamesPromotions", Routes.Json(Fixtures.Read("epic-current.json"))));
+                """{"20":{"data":{"type":"game","name":"Twenty","price_overview":{"discount_percent":100},"package_groups":[{"subs":[{"packageid":200,"price_in_cents_with_discount":0}]}]}}}""")));
         _host = await ApiHost.StartAsync(_http, services =>
         {
             services.AddSingleton<TimeProvider>(new InstantClock());
@@ -90,12 +89,39 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task Claim_WithoutAUsername_Returns400(string? username)
+    public async Task ClaimAll_ClaimsOnEveryRunningAccountAndNamesTheStoppedOnes(string? username)
     {
+        await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
+        Host.Accounts.Upsert(new AccountRecord { Username = "alice" });
+        Host.Accounts.Upsert(new AccountRecord { Username = "bob" });
+        Host.Accounts.Upsert(new AccountRecord { Username = "carol" });
+        _claimer.RunningUsernames = ["alice", "bob"];
+        _claimer.Result = new FreeLicenseResult(true, [10u, 20u], "OK");
+
         HttpResponseMessage response = await Host.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest(username));
+        JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["alice", "bob"], _claimer.Calls.Select(call => call.Username));
+        Assert.Equal(
+            ["alice", "bob"],
+            body.GetProperty("accounts").EnumerateArray().Select(account => account.GetProperty("username").GetString()));
+        Assert.Equal(
+            "added 2 game(s) to bob",
+            body.GetProperty("accounts")[1].GetProperty("result").GetProperty("message").GetString());
+        Assert.Equal("""["carol"]""", body.GetProperty("notRunning").GetRawText());
+    }
+
+    [Fact]
+    public async Task ClaimAll_WithNoRunningAccount_Returns400()
+    {
+        await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
+
+        HttpResponseMessage response = await Host.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest(null));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("username is required", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("No account is running", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Empty(_claimer.Calls);
     }
 
     [Fact]
@@ -164,6 +190,40 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_AlsoAsksWhetherEachAccountOwnsTheBaseGameOfADlc()
+    {
+        await SweepOneDlcAsync();
+
+        await Host.Client.GetFromJsonAsync<JsonElement>("/api/free-games");
+
+        Assert.Equal([20u, 30u], _claimer.OwnedCalls[^1].AppIds);
+    }
+
+    [Fact]
+    public async Task Claim_DlcWithoutItsBaseGame_Returns200AndNeverAsksSteam()
+    {
+        await SweepOneDlcAsync();
+        _claimer.Owned = new Dictionary<string, IReadOnlyList<uint>> { ["alice"] = [] };
+
+        HttpResponseMessage response = await Host.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest("alice"));
+        JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Nothing added — Twenty DLC — needs the base game Thirty", body.GetProperty("message").GetString());
+        Assert.Equal("[20]", body.GetProperty("needsBaseGame").GetRawText());
+        Assert.Empty(_claimer.Calls);
+    }
+
+    private async Task SweepOneDlcAsync()
+    {
+        _http.Respond = Routes.By(
+            (Search, Routes.Json("""{"results_html":"<a data-ds-appid=\"20\"></a>"}""")),
+            ("appids=20", Routes.Json(
+                """{"20":{"data":{"type":"dlc","name":"Twenty DLC","fullgame":{"appid":"30","name":"Thirty"},"price_overview":{"discount_percent":100},"package_groups":[{"subs":[{"packageid":200,"price_in_cents_with_discount":0}]}]}}}""")));
+        await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
+    }
+
+    [Fact]
     public async Task Claim_WithTheRealManagerAndNoRunningAccount_Returns400()
     {
         await using ApiHost real = await ApiHost.StartAsync(
@@ -174,25 +234,6 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Account is not running", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task OtherStores_ListsWhatTheWatcherFound()
-    {
-        await Host.Services.GetRequiredService<OtherStoresFreeGamesWatcher>().RefreshAsync(CancellationToken.None);
-
-        StoreGiveaway[]? giveaways = await Host.Client.GetFromJsonAsync<StoreGiveaway[]>("/api/free-games/other");
-
-        Assert.Contains("Skull and Bones Deluxe Edition", giveaways?.Select(giveaway => giveaway.Title) ?? []);
-    }
-
-    [Fact]
-    public async Task OtherStores_BeforeAnyCheck_IsEmpty()
-    {
-        StoreGiveaway[]? giveaways = await Host.Client.GetFromJsonAsync<StoreGiveaway[]>("/api/free-games/other");
-
-        Assert.NotNull(giveaways);
-        Assert.Empty(giveaways);
     }
 
     [Theory]
@@ -233,6 +274,8 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
     private sealed class FakeClaimer : IFreeLicenseClaimer
     {
         public FreeLicenseResult Result { get; set; } = new(false, [], "unset");
+
+        public IReadOnlyList<string> RunningUsernames { get; set; } = [];
 
         public List<(string Username, uint[] AppIds, IReadOnlyDictionary<uint, uint>? Packages)> Calls { get; } = [];
 

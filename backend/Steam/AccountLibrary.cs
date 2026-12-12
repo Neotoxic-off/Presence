@@ -44,9 +44,25 @@ internal sealed class AccountLibrary
     /// </summary>
     public async Task<IReadOnlyList<uint>> OwnedAmongAsync(
         IEnumerable<uint> appIds,
-        IReadOnlyDictionary<uint, uint>? packages)
+        IReadOnlyDictionary<uint, uint>? packages) =>
+        SelectOwned(appIds, packages, await OwnedAppsAsync().ConfigureAwait(false) ?? new HashSet<uint>());
+
+    /// <summary>
+    /// Like <see cref="OwnedAmongAsync"/>, but null when the owned-games list
+    /// could not be read: ownership is then unknown, not "nothing".
+    /// </summary>
+    public async Task<IReadOnlyList<uint>?> KnownOwnedAmongAsync(
+        IEnumerable<uint> appIds,
+        IReadOnlyDictionary<uint, uint>? packages) =>
+        await OwnedAppsAsync().ConfigureAwait(false) is { } ownedApps
+            ? SelectOwned(appIds, packages, ownedApps)
+            : null;
+
+    private List<uint> SelectOwned(
+        IEnumerable<uint> appIds,
+        IReadOnlyDictionary<uint, uint>? packages,
+        IReadOnlySet<uint> ownedApps)
     {
-        IReadOnlySet<uint> ownedApps = await OwnedAppsAsync().ConfigureAwait(false) ?? new HashSet<uint>();
         HashSet<uint> ownedPackages;
 
         lock (_gate)

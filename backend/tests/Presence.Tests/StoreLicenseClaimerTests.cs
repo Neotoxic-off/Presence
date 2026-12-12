@@ -1,6 +1,7 @@
 using System.Net;
 using Presence.Steam;
 using Serilog.Core;
+using Serilog.Events;
 using Xunit;
 
 namespace Presence.Tests;
@@ -81,6 +82,42 @@ public sealed class StoreLicenseClaimerTests
 
         Assert.Equal("the store refused it — not claimable by this account", failure);
         Assert.Empty(_waits);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_StoreError_LogsTheStatusAndTheStartOfTheAnswerOnOneLine()
+    {
+        LogCapture log = new();
+        StoreLicenseClaimer claimer = new(
+            _ => Answer(HttpStatusCode.InternalServerError, "<html>\n  <body>Server error</body>\n</html>"),
+            _ => Task.CompletedTask,
+            log.Logger);
+
+        string? failure = await claimer.ClaimAsync(Package);
+
+        Assert.Equal("the store refused it (HTTP 500) — it may need a game the account does not own", failure);
+        Assert.Equal(
+            ["Store claim of package 5001 answered HTTP 500: \"<html> <body>Server error</body> </html>\""],
+            log.Messages(LogEventLevel.Warning));
+    }
+
+    [Fact]
+    public async Task ClaimAsync_ConfirmedClaim_LogsNoWarning()
+    {
+        LogCapture log = new();
+        StoreLicenseClaimer? claimer = null;
+        claimer = new(
+            _ =>
+            {
+                claimer?.SetOwnedPackages([Package]);
+                return Answer(HttpStatusCode.OK);
+            },
+            _ => Task.CompletedTask,
+            log.Logger);
+
+        await claimer.ClaimAsync(Package);
+
+        Assert.Empty(log.Messages(LogEventLevel.Warning));
     }
 
     [Fact]

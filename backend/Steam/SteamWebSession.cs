@@ -146,6 +146,7 @@ internal static class StoreFreeLicense
         new Dictionary<string, string> { ["ajax"] = "true" };
 
     private const int MaxErrorLength = 120;
+    private const int MaxExcerptLength = 200;
 
     public static Uri UrlFor(uint packageId) =>
         new($"https://store.steampowered.com/freelicense/addfreelicense/{packageId}");
@@ -162,11 +163,18 @@ internal static class StoreFreeLicense
         HttpStatusCode.OK => DescribeBody(response.Body)
             ?? "the store accepted it but the license has not shown up yet — check the library in a minute",
         HttpStatusCode.InternalServerError => DescribeBody(response.Body)
-            ?? "the store failed to process it, retry later",
+            ?? "the store refused it (HTTP 500) — it may need a game the account does not own",
         HttpStatusCode.NotFound or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable =>
             "the store is unavailable right now, retry later",
         _ => $"the store answered HTTP {(int)response.Status}",
     };
+
+    /// <summary>The start of a store answer on one line, short enough for a log.</summary>
+    public static string Excerpt(string body)
+    {
+        string oneLine = string.Join(' ', body.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return oneLine.Length <= MaxExcerptLength ? oneLine : oneLine[..MaxExcerptLength];
+    }
 
     private static string? DescribeBody(string body)
     {

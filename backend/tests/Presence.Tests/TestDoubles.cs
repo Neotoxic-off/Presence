@@ -28,7 +28,7 @@ public sealed class ManualClock(DateTimeOffset now) : TimeProvider
 }
 
 /// <summary>
-/// Stands in for the outside HTTP world (Steam, Epic, Discord): answers every
+/// Stands in for the outside HTTP world (Steam, Discord): answers every
 /// request with <see cref="Respond"/> and records what was sent.
 /// </summary>
 public sealed class StubHttp : IHttpClientFactory

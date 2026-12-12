@@ -65,6 +65,122 @@ public sealed class FreeGamesClaimSummaryTests
         Assert.Equal("Account is not logged on", result.Message);
     }
 
+    // The account's worker is what notifies "Free license not added": a DLC
+    // that never reaches it can neither fail nor be reported.
+    [Fact]
+    public async Task ClaimAsync_DlcWithoutItsBaseGame_IsSkippedWithoutAskingSteam()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [2u], "Added", Ungranted: [])) { Owned = Owns([]) };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Dlc(1, 100), Promo(2, 502)]);
+
+        Assert.Equal([2u], claimer.LastAppIds);
+        Assert.Equal([100u], Assert.Single(claimer.OwnedCalls));
+        Assert.Equal([1u], result.NeedsBaseGame);
+        Assert.Equal("added 1 game(s) to alice; Game 1 — needs the base game Base 100", result.Message);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_WithOnlyDlcMissingTheirBaseGame_IsNotAFailure()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "unused")) { Owned = Owns([]) };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Dlc(1, 100)]);
+
+        Assert.Equal(0, claimer.Calls);
+        Assert.True(result.Ok);
+        Assert.Equal([1u], result.NeedsBaseGame);
+        Assert.Equal("Nothing added — Game 1 — needs the base game Base 100", result.Message);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_EveryAutoClaimCycle_NeverAsksSteamForADlcMissingItsBaseGame()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "unused")) { Owned = Owns([]) };
+        FreeGame[] games = [Dlc(1, 100)];
+
+        await FreeGamesEndpoints.ClaimAsync(claimer, "alice", games);
+        await FreeGamesEndpoints.ClaimAsync(claimer, "alice", games);
+
+        Assert.Equal(0, claimer.Calls);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_DlcWhoseBaseGameIsOwned_IsRequested()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: [])) { Owned = Owns([100u]) };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Dlc(1, 100)]);
+
+        Assert.Equal([1u], claimer.LastAppIds);
+        Assert.Equal([], result.NeedsBaseGame);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_LibraryThatCouldNotBeRead_StillRequestsTheDlc()
+    {
+        // Only bob's library was read: alice's ownership is unknown, not "nothing".
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []))
+        {
+            Owned = new Dictionary<string, IReadOnlyList<uint>> { ["bob"] = [] },
+        };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Dlc(1, 100)]);
+
+        Assert.Equal([1u], claimer.LastAppIds);
+        Assert.Equal([], result.NeedsBaseGame);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_AccountWithNoLibraryToCheck_StillRequestsTheDlc()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(false, [], "Account is not running — start it first"));
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Dlc(1, 100)]);
+
+        Assert.Equal([1u], claimer.LastAppIds);
+        Assert.Equal("Account is not running — start it first", result.Message);
+    }
+
+    [Fact]
+    public void Summarize_DlcWithAnUnnamedBaseGame_NamesItsAppId()
+    {
+        FreeLicenseResult summary = FreeGamesEndpoints.Summarize(
+            "alice",
+            [Dlc(1, 100) with { BaseName = null }],
+            [],
+            new FreeLicenseResult(true, [], "Nothing to claim", Ungranted: [], NeedsBaseGame: [1u]));
+
+        Assert.Equal("Nothing added — Game 1 — needs the base game app 100", summary.Message);
+    }
+
+    [Fact]
+    public async Task ClaimOnRunningAccounts_ClaimsEachRunningAccountInTurn()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []))
+        {
+            RunningUsernames = ["alice", "bob"],
+        };
+
+        IReadOnlyList<AccountClaimResult> claims =
+            await FreeGamesEndpoints.ClaimOnRunningAccountsAsync(claimer, [Promo(1, 501)], CancellationToken.None);
+
+        Assert.Equal(["alice", "bob"], claimer.ClaimedUsernames);
+        Assert.Equal(
+            ["added 1 game(s) to alice", "added 1 game(s) to bob"],
+            claims.Select(claim => claim.Result.Message));
+    }
+
+    [Fact]
+    public async Task ClaimOnRunningAccounts_WhenCancelled_ClaimsNothing()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "unused")) { RunningUsernames = ["alice"] };
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => FreeGamesEndpoints.ClaimOnRunningAccountsAsync(claimer, [Promo(1, 501)], new CancellationToken(true)));
+        Assert.Equal(0, claimer.Calls);
+    }
+
     [Fact]
     public void Summarize_NamesAtMostFiveStoreOnlyGames()
     {
@@ -109,8 +225,22 @@ public sealed class FreeGamesClaimSummaryTests
 
     private static FreeGame Promo(uint appId, uint? packageId) => new(appId, $"Game {appId}", false, "x", packageId);
 
+    private static FreeGame Dlc(uint appId, uint baseAppId) =>
+        Promo(appId, appId + 500) with { BaseAppId = baseAppId, BaseName = $"Base {baseAppId}" };
+
+    private static Dictionary<string, IReadOnlyList<uint>> Owns(uint[] appIds) => new() { ["alice"] = appIds };
+
     private sealed class RecordingClaimer(FreeLicenseResult result) : IFreeLicenseClaimer
     {
+        public IReadOnlyDictionary<string, IReadOnlyList<uint>> Owned { get; init; } =
+            new Dictionary<string, IReadOnlyList<uint>>();
+
+        public List<IReadOnlyList<uint>> OwnedCalls { get; } = [];
+
+        public IReadOnlyList<string> RunningUsernames { get; init; } = [];
+
+        public List<string> ClaimedUsernames { get; } = [];
+
         public int Calls { get; private set; }
 
         public IReadOnlyList<uint> LastAppIds { get; private set; } = [];
@@ -123,6 +253,7 @@ public sealed class FreeGamesClaimSummaryTests
             IReadOnlyDictionary<uint, uint>? freePackages = null)
         {
             Calls++;
+            ClaimedUsernames.Add(username);
             LastAppIds = appIds;
             LastPackages = freePackages;
             return Task.FromResult(result);
@@ -130,7 +261,10 @@ public sealed class FreeGamesClaimSummaryTests
 
         public Task<IReadOnlyDictionary<string, IReadOnlyList<uint>>> OwnedAppsAsync(
             IReadOnlyList<uint> appIds,
-            IReadOnlyDictionary<uint, uint>? freePackages) =>
-            Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<uint>>>(new Dictionary<string, IReadOnlyList<uint>>());
+            IReadOnlyDictionary<uint, uint>? freePackages)
+        {
+            OwnedCalls.Add(appIds);
+            return Task.FromResult(Owned);
+        }
     }
 }

@@ -1,6 +1,5 @@
 using Presence.Api;
 using Presence.Configuration;
-using Presence.FreeGames;
 using Presence.Security;
 using Presence.Steam;
 using Presence.Steam.Insights;
@@ -75,10 +74,10 @@ internal static class Program
 
             freeGames.ClaimHandler = async (games, cancellationToken) =>
             {
-                foreach (string username in manager.RunningUsernames)
+                foreach (AccountClaimResult claim in await FreeGamesEndpoints
+                    .ClaimOnRunningAccountsAsync(manager, games, cancellationToken).ConfigureAwait(false))
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    LogAutoClaim(username, await FreeGamesEndpoints.ClaimAsync(manager, username, games).ConfigureAwait(false));
+                    LogAutoClaim(claim.Username, claim.Result);
                 }
             };
 
@@ -100,8 +99,6 @@ internal static class Program
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
                 _ = insights.RunAsync(app.Lifetime.ApplicationStopping);
-                _ = app.Services.GetRequiredService<OtherStoresFreeGamesWatcher>()
-                    .RunAsync(app.Lifetime.ApplicationStopping);
             });
 
             app.Lifetime.ApplicationStopping.Register(() =>
