@@ -1,7 +1,9 @@
 # One image: the .NET backend on 127.0.0.1:1011 (never published) and the
 # Next.js frontend on 0.0.0.0:1010, started by docker-entrypoint.sh.
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS backend-build
+# The publish output is portable IL, so it builds natively even for an arm64
+# image: the .NET SDK is unreliable under QEMU emulation.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS backend-build
 WORKDIR /src
 COPY backend/Presence.csproj .
 RUN dotnet restore
@@ -31,5 +33,8 @@ COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 1010
 VOLUME /data
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD wget -q --spider http://127.0.0.1:1010/login || exit 1
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
