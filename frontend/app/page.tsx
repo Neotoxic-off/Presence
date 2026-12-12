@@ -18,7 +18,6 @@ import { ErrorBanner } from "@/components/error-banner";
 import { FreeGamesCard } from "@/components/free-games-card";
 import { GoalsCard } from "@/components/goals-card";
 import { LinkDialog } from "@/components/link-dialog";
-import { OtherStoresCard } from "@/components/other-stores-card";
 import { TrendChart } from "@/components/trend-chart";
 import { GameBreakdown } from "@/components/game-breakdown";
 
@@ -185,7 +184,7 @@ export default function Dashboard(): React.JSX.Element {
 
   return (
     <div className="min-h-dvh">
-      <SiteHeader crumb={accounts === null ? undefined : `${accounts.length} accounts`} />
+      <SiteHeader accountCount={accounts?.length ?? null} />
 
       <main className={`${PAGE_CONTAINER} flex flex-col gap-10 pt-6 pb-16 sm:gap-12`}>
         <ErrorBanner message={error} />
@@ -201,7 +200,6 @@ export default function Dashboard(): React.JSX.Element {
             <AttentionCard accounts={accounts} />
             <NowPlayingShelf accounts={accounts} />
             <FreeGamesCard accounts={accounts} />
-            <OtherStoresCard />
           </>
         )}
 

@@ -56,7 +56,7 @@ export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JS
     <Shelf id="now-playing-heading" title="Now playing">
       {live.length === 0 ? (
         <p className="text-muted-foreground">
-          Nothing is running. Start an account from its page or from Manage.
+          Nothing is running. Start an account from its page or from Accounts.
         </p>
       ) : (
         <div className="shelf-row items-start">

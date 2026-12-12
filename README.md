@@ -20,8 +20,7 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   other, the same way ArchiSteamFarm does. The inventory card counts your
   cards, boosters and gems and estimates their market value.
 - **Free stuff on autopilot.** Steam games and DLC at 100 % off are added to
-  every account, free Points Shop items are claimed daily, and Epic Games
-  Store giveaways get an alert.
+  every account and free Points Shop items are claimed daily.
 - **Account security.** See every device signed in to each account, revoke the
   ones you don't know, and get a Discord alert on any new sign-in. Steam Guard,
   Family View, VAC bans, limited status and wallet at a glance.

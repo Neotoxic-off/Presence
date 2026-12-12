@@ -1,18 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { EllipsisVertical, Gamepad2, Play, QrCode, Settings, Square, Trash2 } from "lucide-react";
 
 import { deleteAccount, type Account } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
 import { useAccountControl } from "@/lib/use-account-control";
-import { GameNames, StatusAvatar, sortAccounts } from "@/components/accounts-table";
-import { StatusLabel } from "@/components/status-label";
-import { TokenPill } from "@/components/token-pill";
+import { AccountIdentity, PlayingCell, sortAccounts } from "@/components/accounts-table";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
+
+/** A button's words, dropped on a phone where its icon and aria-label carry it. */
+const COMPACT_LABEL = "max-sm:sr-only";
 
 /** The rows' staggered entrance: slow duration plus the longest delay (motion.css). */
 const ENTRANCE_MS = MOTION_SLOW_MS + 8 * 45;
@@ -57,7 +57,7 @@ function RowActions({
             control("stop");
           }}
         >
-          {pending !== "stop" && <Square />} Stop
+          {pending !== "stop" && <Square />} <span className={COMPACT_LABEL}>Stop</span>
         </Button>
       ) : account.appId === 0 ? (
         <Button
@@ -67,7 +67,7 @@ function RowActions({
             onPickGames(account);
           }}
         >
-          <Gamepad2 /> Pick games
+          <Gamepad2 /> <span className={COMPACT_LABEL}>Pick games</span>
         </Button>
       ) : (
         <Button
@@ -78,7 +78,7 @@ function RowActions({
             control("start");
           }}
         >
-          {pending !== "start" && <Play />} Start
+          {pending !== "start" && <Play />} <span className={COMPACT_LABEL}>Start</span>
         </Button>
       )}
       <Menu
@@ -130,54 +130,28 @@ function RowActions({
   );
 }
 
-function accountHref(account: Account): string {
-  return `/accounts/${encodeURIComponent(account.username)}`;
-}
-
 function AccountRow({
   account,
   entrance,
+  now,
   ...actions
-}: AccountActions & { account: Account; entrance: number | null }): React.JSX.Element {
+}: AccountActions & { account: Account; entrance: number | null; now: Date }): React.JSX.Element {
   return (
     <li
       className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-divider px-3.5 py-2.5 transition-colors duration-fast last:border-b-0 hover:bg-row-hover",
+        "group/row relative flex items-center gap-3 border-b border-divider px-4 py-3 transition-colors duration-fast last:border-b-0 hover:bg-row-hover",
         entrance !== null && "animate-rise",
       )}
       style={entrance === null ? undefined : { "--i": entrance }}
     >
-      <div className="flex min-w-[12rem] flex-1 items-center gap-2.5">
-        {/* A bigger target for the mouse; keyboard and screen readers use the name's link. */}
-        <Link href={accountHref(account)} tabIndex={-1} aria-hidden className="shrink-0">
-          <StatusAvatar account={account} />
-        </Link>
-        <div className="min-w-0">
-          <Link href={accountHref(account)} className="block truncate font-medium hover:underline">
-            {account.personaName ?? account.username}
-          </Link>
-          <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span className="truncate font-mono">{account.username}</span>
-            <TokenPill account={account} className="gap-1 text-xs [&_svg]:size-3" />
-          </div>
-        </div>
+      <AccountIdentity account={account} now={now} className="flex-1" />
+      <div className="hidden min-w-0 flex-1 md:block">
+        <PlayingCell account={account} />
       </div>
-      <div className="w-40 min-w-0">
-        <StatusLabel status={account.status} />
-        {account.lastError && (
-          <p className="truncate text-xs text-destructive" title={account.lastError}>
-            {account.lastError}
-          </p>
-        )}
+      {/* Positioned, so the buttons sit above the name's row-wide link. */}
+      <div className="relative shrink-0 sm:pl-3">
+        <RowActions account={account} {...actions} />
       </div>
-      <div className="w-48 min-w-0 truncate text-[13px]">
-        {account.appId === 0 ? (
-          <span className="text-muted-foreground">No game yet</span>
-        ) : (
-          <GameNames account={account} />
-        )}
-      </div>
-      <RowActions account={account} {...actions} />
     </li>
   );
 }
@@ -186,11 +160,11 @@ interface AccountListProps extends AccountActions {
   accounts: Account[] | null;
 }
 
-/** The Manage page's account list: one compact row per account with its actions. */
+/** The Accounts page's list: one compact row per account with its actions. */
 export function AccountList({ accounts, ...actions }: AccountListProps): React.JSX.Element {
   if (accounts === null) {
     return (
-      <div className="h-[52px] rounded-lg border border-border bg-card motion-safe:animate-pulse" />
+      <div className="h-[61px] rounded-lg border border-border bg-card motion-safe:animate-pulse" />
     );
   }
   if (accounts.length === 0) {
@@ -213,6 +187,7 @@ function AccountRows({
   ...actions
 }: AccountActions & { accounts: Account[] }): React.JSX.Element {
   const entering = useEntrance(ENTRANCE_MS);
+  const now = new Date();
 
   return (
     <ul aria-label="Accounts" className="rounded-lg border border-border bg-card">
@@ -221,6 +196,7 @@ function AccountRows({
           key={account.username}
           account={account}
           entrance={entering ? index : null}
+          now={now}
           {...actions}
         />
       ))}

@@ -64,6 +64,15 @@ const ACCOUNT: api.Account = { ...demoAccount(), username: "alice" };
 const FREE_GAMES: api.FreeGamesResponse = {
   games: [
     { appId: 10, name: "Free", permanentlyFree: false, firstSeen: "2026-01-01", packageId: 42 },
+    {
+      appId: 11,
+      name: "Free DLC",
+      permanentlyFree: false,
+      firstSeen: "2026-01-01",
+      packageId: 43,
+      baseAppId: 12,
+      baseName: "Base",
+    },
   ],
   lastRefresh: "2026-01-02T00:00:00Z",
   autoClaim: true,
@@ -74,6 +83,12 @@ const LICENSES: api.FreeLicenseResult = {
   granted: [10],
   message: "Granted",
   storeOnly: null,
+  needsBaseGame: [11],
+};
+
+const CLAIM_ALL: api.ClaimAllResult = {
+  accounts: [{ username: "alice", result: LICENSES }],
+  notRunning: ["bob"],
 };
 
 const LINK_START: api.LinkStart = {
@@ -387,37 +402,6 @@ describe("endpoints", () => {
       expected: FREE_GAMES,
     },
     {
-      name: "listOtherStoreGiveaways reads the other stores",
-      call: () => api.listOtherStoreGiveaways(),
-      method: "GET",
-      url: "/api/free-games/other",
-      body: null,
-      reply: [
-        {
-          key: "k",
-          store: "Epic",
-          title: "T",
-          url: "u",
-          imageUrl: null,
-          startDate: "s",
-          endDate: "e",
-          upcoming: false,
-        },
-      ],
-      expected: [
-        {
-          key: "k",
-          store: "Epic",
-          title: "T",
-          url: "u",
-          imageUrl: null,
-          startDate: "s",
-          endDate: "e",
-          upcoming: false,
-        },
-      ],
-    },
-    {
       name: "refreshFreeGames runs a sweep",
       call: () => api.refreshFreeGames(),
       method: "POST",
@@ -436,13 +420,13 @@ describe("endpoints", () => {
       expected: FREE_GAMES,
     },
     {
-      name: "claimFreeGames posts the username",
-      call: () => api.claimFreeGames("alice"),
+      name: "claimFreeGamesOnAllAccounts posts no username",
+      call: () => api.claimFreeGamesOnAllAccounts(),
       method: "POST",
       url: "/api/free-games/claim",
-      body: '{"username":"alice"}',
-      reply: LICENSES,
-      expected: LICENSES,
+      body: "{}",
+      reply: CLAIM_ALL,
+      expected: CLAIM_ALL,
     },
   ];
 

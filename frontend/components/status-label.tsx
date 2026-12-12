@@ -1,9 +1,9 @@
 import type { AccountStatus } from "@/lib/api";
+import { statusText } from "@/lib/account-row";
 import { cn } from "@/lib/utils";
 import { MOTION_BASE_MS, useEntrance } from "@/lib/use-entrance";
 
 interface StatusStyle {
-  label: string;
   /** Dot colour; in-game uses the breathing live dot instead. */
   dot: string;
   text: string;
@@ -14,14 +14,14 @@ interface StatusStyle {
  * in the foreground colour, so none relies on colour alone.
  */
 const STATUS_STYLES: Record<AccountStatus, StatusStyle> = {
-  InGame: { label: "In-game", dot: "live-dot", text: "font-medium" },
-  Connecting: { label: "Connecting", dot: "bg-lavender", text: "" },
-  Authenticating: { label: "Authenticating", dot: "bg-lavender", text: "" },
-  Paused: { label: "Paused (human break)", dot: "bg-peach", text: "" },
-  PlayingElsewhere: { label: "Playing elsewhere", dot: "bg-lavender", text: "font-medium" },
-  InUseElsewhere: { label: "In use", dot: "bg-lavender", text: "font-medium" },
-  Error: { label: "Error", dot: "bg-foreground", text: "font-semibold" },
-  Stopped: { label: "Stopped", dot: "bg-quiet", text: "text-muted-foreground" },
+  InGame: { dot: "live-dot", text: "font-medium" },
+  Connecting: { dot: "bg-lavender", text: "" },
+  Authenticating: { dot: "bg-lavender", text: "" },
+  Paused: { dot: "bg-peach", text: "" },
+  PlayingElsewhere: { dot: "bg-lavender", text: "font-medium" },
+  InUseElsewhere: { dot: "bg-lavender", text: "font-medium" },
+  Error: { dot: "bg-foreground", text: "font-semibold" },
+  Stopped: { dot: "bg-quiet", text: "text-muted-foreground" },
 };
 
 /** Fill of the round ring around an account avatar: pink while in-game, neutral otherwise. */
@@ -34,22 +34,28 @@ export function statusRingClass(status: AccountStatus): string {
 
 /** The state's bare label, e.g. under an avatar; keyed so a real change fades it in. */
 export function StatusCaption({ status }: { status: AccountStatus }): React.JSX.Element {
-  const { label, text } = STATUS_STYLES[status];
   return (
-    <span key={status} className={cn("animate-fade", text)}>
-      {label}
+    <span key={status} className={cn("animate-fade", STATUS_STYLES[status].text)}>
+      {statusText(status)}
     </span>
   );
 }
 
 interface StatusLabelProps {
   status: AccountStatus;
+  /** Words shown after the dot; the state's own label by default. */
+  label?: string;
   title?: string | undefined;
   className?: string;
 }
 
-export function StatusLabel({ status, title, className }: StatusLabelProps): React.JSX.Element {
-  const { label, dot, text } = STATUS_STYLES[status];
+export function StatusLabel({
+  status,
+  label = statusText(status),
+  title,
+  className,
+}: StatusLabelProps): React.JSX.Element {
+  const { dot, text } = STATUS_STYLES[status];
   // Only after mount or a real change: a row the sort moves must not fade again.
   const fading = useEntrance(MOTION_BASE_MS, status);
 
@@ -59,14 +65,14 @@ export function StatusLabel({ status, title, className }: StatusLabelProps): Rea
       key={status}
       title={title}
       className={cn(
-        "inline-flex items-center gap-2 text-[13px] whitespace-nowrap text-foreground",
+        "inline-flex min-w-0 items-center gap-2 text-[13px] whitespace-nowrap text-foreground",
         fading && "animate-fade",
         text,
         className,
       )}
     >
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
-      {label}
+      <span className="truncate">{label}</span>
     </span>
   );
 }

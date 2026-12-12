@@ -1,16 +1,18 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 
+import { listAccounts } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { NotificationBell } from "@/components/notification-bell";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
   { href: "/", label: "Home" },
-  { href: "/manage", label: "Manage" },
+  { href: "/manage", label: "Accounts" },
   { href: "/settings", label: "Settings" },
 ];
 
@@ -23,14 +25,14 @@ export function LogoMark({ className }: { className?: string }): React.JSX.Eleme
 }
 
 function isActive(href: string, pathname: string): boolean {
-  if (href !== "/") {
-    return pathname.startsWith(href);
+  if (href === "/") {
+    return pathname === "/";
   }
-  // An account page is reached from the dashboard.
-  return pathname === "/" || pathname.startsWith("/accounts");
+  // An account page belongs to the Accounts tab.
+  return pathname.startsWith(href) || (href === "/manage" && pathname.startsWith("/accounts"));
 }
 
-function NavLinks(): React.JSX.Element {
+function NavLinks({ accountCount }: { accountCount: number | undefined }): React.JSX.Element {
   const pathname = usePathname();
 
   return (
@@ -50,7 +52,9 @@ function NavLinks(): React.JSX.Element {
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
-            {item.label}
+            {item.href === "/manage" && accountCount !== undefined
+              ? `${item.label} (${String(accountCount)})`
+              : item.label}
           </Link>
         );
       })}
@@ -59,12 +63,41 @@ function NavLinks(): React.JSX.Element {
 }
 
 interface SiteHeaderProps {
-  /** Shown before Sign out on wide screens, e.g. "6 accounts" or the account's name. */
+  /** Shown before the bell on wide screens, e.g. the account's name. */
   crumb?: string | undefined;
+  /**
+   * Shown in the Accounts tab. null: the page is loading its own list and will pass it.
+   * Left out: the page has no list, so the header asks for it once.
+   */
+  accountCount?: number | null | undefined;
 }
 
-export function SiteHeader({ crumb }: SiteHeaderProps): React.JSX.Element {
+/** The page's own count, else one fetch of the list; undefined until known or when it fails. */
+function useAccountCount(known: number | null | undefined): number | undefined {
+  const [fetched, setFetched] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (known !== undefined) return;
+    let cancelled = false;
+    listAccounts().then(
+      (accounts) => {
+        if (!cancelled) setFetched(accounts.length);
+      },
+      () => {
+        // The tab just shows "Accounts" without a count.
+      },
+    );
+    return (): void => {
+      cancelled = true;
+    };
+  }, [known]);
+
+  return known ?? (known === null ? undefined : fetched);
+}
+
+export function SiteHeader({ crumb, accountCount }: SiteHeaderProps): React.JSX.Element {
   const router = useRouter();
+  const count = useAccountCount(accountCount);
 
   return (
     <header className="sticky top-0 z-10">
@@ -82,7 +115,7 @@ export function SiteHeader({ crumb }: SiteHeaderProps): React.JSX.Element {
           <LogoMark />
           <span className="hidden xs:inline">Presence</span>
         </Link>
-        <NavLinks />
+        <NavLinks accountCount={count} />
         {crumb && (
           <span className="ml-auto hidden min-w-0 truncate text-muted-foreground md:block">
             {crumb}

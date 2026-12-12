@@ -202,6 +202,20 @@ export interface FreeLicenseResult {
   storeOnly?: number[] | null;
   /** Requested but already in the account's library, so never asked for. */
   alreadyOwned?: number[] | null;
+  /** DLC skipped because the account does not own its base game: Steam would refuse them. */
+  needsBaseGame?: number[] | null;
+}
+
+/** One running account's claim. */
+export interface AccountClaimResult {
+  username: string;
+  result: FreeLicenseResult;
+}
+
+/** A claim on every running account: one result each, and who was skipped as not running. */
+export interface ClaimAllResult {
+  accounts: AccountClaimResult[];
+  notRunning: string[];
 }
 
 export interface FreeGame {
@@ -213,6 +227,9 @@ export interface FreeGame {
   firstSeen: string;
   /** Free package the store grants for a promo; null = no free package listed. */
   packageId?: number | null;
+  /** The game a DLC needs: Steam refuses the DLC to an account without it. Null for a game. */
+  baseAppId?: number | null;
+  baseName?: string | null;
 }
 
 export interface FreeGamesResponse {
@@ -222,19 +239,6 @@ export interface FreeGamesResponse {
   autoClaim: boolean;
   /** Running account username → the listed games already in its library. */
   owned?: Record<string, number[]>;
-}
-
-/** A giveaway on another launcher. Alert only: claim it on the store page. */
-export interface StoreGiveaway {
-  key: string;
-  store: string;
-  title: string;
-  url: string;
-  imageUrl: string | null;
-  startDate: string;
-  endDate: string;
-  /** Listed by the store but not started yet. */
-  upcoming: boolean;
 }
 
 export interface AppSearchResult {
@@ -426,6 +430,14 @@ const isFreeLicenseResult = objectOf<FreeLicenseResult>({
   message: isString,
   storeOnly: optional(nullable(arrayOf(isNumber))),
   alreadyOwned: optional(nullable(arrayOf(isNumber))),
+  needsBaseGame: optional(nullable(arrayOf(isNumber))),
+});
+
+const isClaimAllResult = objectOf<ClaimAllResult>({
+  accounts: arrayOf(
+    objectOf<AccountClaimResult>({ username: isString, result: isFreeLicenseResult }),
+  ),
+  notRunning: arrayOf(isString),
 });
 
 const isFreeGamesResponse = objectOf<FreeGamesResponse>({
@@ -436,25 +448,14 @@ const isFreeGamesResponse = objectOf<FreeGamesResponse>({
       permanentlyFree: isBoolean,
       firstSeen: isString,
       packageId: optional(nullable(isNumber)),
+      baseAppId: optional(nullable(isNumber)),
+      baseName: optional(nullable(isString)),
     }),
   ),
   lastRefresh: nullable(isString),
   autoClaim: isBoolean,
   owned: optional(recordOf(arrayOf(isNumber))),
 });
-
-const isStoreGiveaways = arrayOf(
-  objectOf<StoreGiveaway>({
-    key: isString,
-    store: isString,
-    title: isString,
-    url: isString,
-    imageUrl: nullable(isString),
-    startDate: isString,
-    endDate: isString,
-    upcoming: isBoolean,
-  }),
-);
 
 const isRestoreResult = objectOf<RestoreResult>({ restored: isNumber });
 
@@ -673,11 +674,6 @@ export async function listFreeGames(): Promise<FreeGamesResponse> {
   return readJson(response, isFreeGamesResponse);
 }
 
-export async function listOtherStoreGiveaways(): Promise<StoreGiveaway[]> {
-  const response = await ensureOk(await fetch("/api/free-games/other", { cache: "no-store" }));
-  return readJson(response, isStoreGiveaways);
-}
-
 /** Runs a sweep now instead of waiting for the next cycle (takes ~1 min). */
 export async function refreshFreeGames(): Promise<FreeGamesResponse> {
   const response = await ensureOk(await fetch("/api/free-games/refresh", { method: "POST" }));
@@ -700,15 +696,16 @@ export async function setFreeGamesAutoClaim(enabled: boolean): Promise<FreeGames
 }
 
 /** Claims every currently-free game on one running account. */
-export async function claimFreeGames(username: string): Promise<FreeLicenseResult> {
+/** Claims the listed free games on every running account, one after another. */
+export async function claimFreeGamesOnAllAccounts(): Promise<ClaimAllResult> {
   const response = await ensureOk(
     await fetch("/api/free-games/claim", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username }),
+      body: "{}",
     }),
   );
-  return readJson(response, isFreeLicenseResult);
+  return readJson(response, isClaimAllResult);
 }
 
 /** Uploads a backup zip; the backend stops the workers, restores and restarts. */

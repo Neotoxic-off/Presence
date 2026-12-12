@@ -294,7 +294,7 @@ interface AccountHeroProps {
   actions: React.ReactNode;
 }
 
-/** Avatar and name over the blurred game art; the dashboard tile of the account morphs into it. */
+/** Avatar and name over the game's hero banner; the dashboard tile of the account morphs into it. */
 function AccountHero({ username, account, actions }: AccountHeroProps): React.JSX.Element {
   return (
     <ViewTransition name={accountTransitionName(username)} share="morph" default="none">
@@ -302,14 +302,14 @@ function AccountHero({ username, account, actions }: AccountHeroProps): React.JS
         {account && (
           <span
             aria-hidden
-            className="absolute inset-0 -z-10 scale-[1.15] blur-[28px] brightness-[.65] *:size-full *:rounded-none *:object-cover"
+            className="absolute inset-0 -z-10 brightness-[.8] *:size-full *:rounded-none *:object-cover *:object-center"
           >
             <GameCapsule key={account.appId} appId={account.appId} variant="hero" />
           </span>
         )}
         <span
           aria-hidden
-          className="absolute inset-0 -z-10 bg-[linear-gradient(to_top,var(--background),transparent_70%)]"
+          className="absolute inset-0 -z-10 bg-[linear-gradient(to_top,var(--background),transparent_75%),linear-gradient(to_right,color-mix(in_oklab,var(--background)_70%,transparent),transparent_60%)]"
         />
         <div className="flex min-w-0 basis-full items-center gap-4 lg:flex-1 lg:basis-0">
           <span

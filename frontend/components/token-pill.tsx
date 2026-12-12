@@ -2,7 +2,8 @@
 
 import { KeyRound, ShieldAlert, ShieldX } from "lucide-react";
 
-import type { Account, TokenState } from "@/lib/api";
+import type { Account } from "@/lib/api";
+import { tokenLabel } from "@/lib/account-row";
 import { Pill } from "@/components/ui/pill";
 
 /** Days left before the stored refresh token dies, null when unknown. */
@@ -13,19 +14,12 @@ function daysLeft(expiresAt: number | null): number | null {
   return (expiresAt * 1000 - Date.now()) / 86_400_000;
 }
 
-function label(state: TokenState, expiresAt: number | null): string {
-  const days = daysLeft(expiresAt);
-
-  if (state === "expired") {
-    return "Token expired";
-  }
-  if (state === "missing") {
-    return "No token";
-  }
-  return days === null ? "Token expiring" : `Token: ${Math.max(0, Math.round(days))} d left`;
+/** The token's state in words, as of now. */
+function label(account: Account): string {
+  return tokenLabel(account.tokenState, account.tokenExpiresAt, Date.now());
 }
 
-const RELINK_HINT = "Re-link with QR from the account's … menu on Manage.";
+const RELINK_HINT = "Re-link with QR from the account's … menu on Accounts.";
 
 /**
  * Why the account is about to stop working, and what to do about it. The
@@ -35,7 +29,7 @@ const RELINK_HINT = "Re-link with QR from the account's … menu on Manage.";
 export function tokenHint(account: Account): string {
   return account.tokenState === "ok"
     ? "The token from the QR sign-in is valid."
-    : `${label(account.tokenState, account.tokenExpiresAt)}. ${RELINK_HINT}`;
+    : `${label(account)}. ${RELINK_HINT}`;
 }
 
 interface TokenPillProps {
@@ -75,7 +69,7 @@ export function TokenPill({
     >
       {tokenState === "ok"
         ? `Token ok${tokenExpiresAt ? ` · ${Math.round(daysLeft(tokenExpiresAt) ?? 0)} d` : ""}`
-        : label(tokenState, tokenExpiresAt)}
+        : label(account)}
     </Pill>
   );
 }

@@ -76,12 +76,12 @@ export default function ManagePage(): React.JSX.Element {
 
   return (
     <div className="min-h-dvh">
-      <SiteHeader crumb={accounts === null ? undefined : `${accounts.length} accounts`} />
+      <SiteHeader accountCount={accounts?.length ?? null} />
 
       <main className={`${PAGE_CONTAINER} flex flex-col gap-6 pt-6 pb-16`}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] sm:text-[56px]">
-            Manage
+            Accounts
           </h1>
           <Button
             variant="primary"

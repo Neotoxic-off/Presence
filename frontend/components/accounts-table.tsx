@@ -1,21 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { Moon, QrCode } from "lucide-react";
+import { ChevronRight, QrCode, TriangleAlert } from "lucide-react";
 
 import { type Account, type AccountStatus } from "@/lib/api";
-import { dropsLeft, goalPercent, todayMinutes } from "@/lib/account-summary";
+import {
+  displayName,
+  dropsChipLabel,
+  problemLabel,
+  showsUsername,
+  statusLine,
+} from "@/lib/account-row";
+import { goalPercent, todayMinutes } from "@/lib/account-summary";
 import { cn } from "@/lib/utils";
 import { formatHours } from "@/lib/format";
 import { MOTION_BASE_MS, MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
 import { GameCapsule } from "@/components/game-capsule";
-import { HealthPills } from "@/components/health-pills";
-import { PersonaPill } from "@/components/persona-pill";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { StatusLabel, statusRingClass } from "@/components/status-label";
-import { TokenPill } from "@/components/token-pill";
 import { Button } from "@/components/ui/button";
-import { Pill } from "@/components/ui/pill";
 import {
   Table,
   TableBody,
@@ -39,42 +42,44 @@ const STATUS_ORDER: Record<AccountStatus, number> = {
 };
 
 const COLUMNS = [
-  { label: "Account", className: "w-[17%]" },
-  { label: "Status", className: "w-[18%]" },
-  { label: "Games", className: "w-[18%]" },
-  { label: "Today", className: "w-[7%] text-right" },
-  { label: "Total", className: "w-[7%] text-right" },
-  { label: "Goal", className: "w-[11%]" },
-  { label: "Health", className: "w-[11%]" },
-  { label: "Card drops", className: "w-[11%]" },
+  { label: "Account", className: "w-[32%]" },
+  { label: "Playing", className: "w-[32%]" },
+  { label: "Today", className: "w-[10%] text-right" },
+  { label: "Total", className: "w-[10%] text-right" },
+  { label: "Goal", className: "w-[16%] pl-6" },
 ] as const;
+
+/** Header labels: small and quiet, so the rows carry the weight. */
+const HEAD = "px-4 py-2.5 text-xs font-medium tracking-wide uppercase";
+
+/** Body cells: the same paddings everywhere, about 60 px rows with the avatar. */
+const CELL = "px-4 py-3";
+
+/**
+ * The name's link covers its whole row or card (positioned ancestor), so a click
+ * anywhere opens the account; the focus ring is drawn on that cover.
+ */
+const STRETCHED_LINK =
+  "after:absolute after:inset-0 after:rounded-[inherit] focus-visible:shadow-none focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
+
+/** Small rounded chip; pastel only for a problem. */
+const CHIP =
+  "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap tabular-nums [&_svg]:size-3";
 
 export function sortAccounts(accounts: Account[]): Account[] {
   return [...accounts].sort(
     (a, b) =>
       STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
-      (a.personaName ?? a.username).localeCompare(b.personaName ?? b.username),
+      displayName(a).localeCompare(displayName(b)),
   );
+}
+
+export function accountHref(account: Account): string {
+  return `/accounts/${encodeURIComponent(account.username)}`;
 }
 
 function Muted({ children }: { children: React.ReactNode }): React.JSX.Element {
   return <span className="text-[13px] text-muted-foreground">{children}</span>;
-}
-
-/** Pills on the account cell's secondary line, sized to it. */
-const COMPACT_PILL = "gap-1 text-xs [&_svg]:size-3";
-
-/** The play schedule: a named profile, or the custom daily breaks when set. */
-function ProfilePill({ account }: { account: Account }): React.JSX.Element | null {
-  if (account.profile === "Custom" && account.humanizeHours <= 0) {
-    return null;
-  }
-
-  return (
-    <Pill tone="muted" icon={<Moon />} className={COMPACT_PILL}>
-      {account.profile === "Custom" ? `${account.humanizeHours} h/day` : account.profile}
-    </Pill>
-  );
 }
 
 /** Avatar ringed in its state's colour. */
@@ -107,41 +112,72 @@ export function GameNames({ account }: { account: Account }): React.JSX.Element 
   );
 }
 
-function AccountCell({ account }: { account: Account }): React.JSX.Element {
+/**
+ * Who the account is and how it is doing: avatar, name (the row's link) and one
+ * quiet line with the state and at most one problem chip.
+ */
+export function AccountIdentity({
+  account,
+  now,
+  className,
+}: {
+  account: Account;
+  now: Date;
+  className?: string;
+}): React.JSX.Element {
+  const problem = problemLabel(account, now.getTime());
+
   return (
-    <div className="flex items-center gap-2.5">
+    <div className={cn("flex min-w-0 items-center gap-3", className)}>
       <StatusAvatar account={account} />
-      <div className="min-w-0">
-        <Link
-          href={`/accounts/${encodeURIComponent(account.username)}`}
-          className="block truncate font-medium hover:underline"
-        >
-          {account.personaName ?? account.username}
-        </Link>
-        <div className="flex items-center gap-x-2 text-xs leading-tight text-muted-foreground">
-          <span className="truncate font-mono">{account.username}</span>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <Link
+            href={accountHref(account)}
+            className={cn("truncate font-medium group-hover/row:underline", STRETCHED_LINK)}
+          >
+            {displayName(account)}
+          </Link>
+          {showsUsername(account) && (
+            <span className="truncate font-mono text-xs text-muted-foreground">
+              {account.username}
+            </span>
+          )}
         </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5">
-          <PersonaPill state={account.personaState} className={COMPACT_PILL} />
-          <ProfilePill account={account} />
-          <TokenPill account={account} className={COMPACT_PILL} />
+        <div className="flex min-w-0 items-center gap-2">
+          <StatusLabel
+            status={account.status}
+            label={statusLine(account)}
+            className="text-xs text-muted-foreground"
+          />
+          {problem !== null && (
+            <span className={cn(CHIP, "bg-peach/15 text-peach")}>
+              <TriangleAlert aria-hidden />
+              {problem}
+            </span>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function GamesCell({ account }: { account: Account }): React.JSX.Element {
+/** What the account plays: capsule, name, and the card drops left while farming. */
+export function PlayingCell({ account }: { account: Account }): React.JSX.Element {
   if (account.appId === 0) {
     return <Muted>No game yet</Muted>;
   }
+  const drops = dropsChipLabel(account);
 
   return (
-    <div className="flex items-center gap-2.5">
-      <GameCapsule key={account.appId} appId={account.appId} className="h-6 w-16" />
-      <span className="min-w-0 truncate">
+    <div className="flex min-w-0 items-center gap-3">
+      <GameCapsule key={account.appId} appId={account.appId} className="h-7 w-[74px] shrink-0" />
+      <span className="min-w-0 truncate text-[13px]">
         <GameNames account={account} />
       </span>
+      {drops !== null && (
+        <span className={cn(CHIP, "bg-secondary text-muted-foreground")}>{drops}</span>
+      )}
     </div>
   );
 }
@@ -150,12 +186,12 @@ function GoalCell({ account }: { account: Account }): React.JSX.Element {
   const entering = useEntrance(MOTION_SLOW_MS);
   const percent = goalPercent(account);
   if (percent === null) {
-    return <Muted>No goal</Muted>;
+    return <Muted>—</Muted>;
   }
 
   return (
     <div
-      className="flex items-center gap-2"
+      className="flex items-center gap-2.5"
       title={`${percent.toFixed(0)} % of the ${account.goalHours} h goal`}
     >
       <div className="h-1 flex-1 rounded-sm bg-secondary">
@@ -168,33 +204,20 @@ function GoalCell({ account }: { account: Account }): React.JSX.Element {
           style={{ width: `${percent}%` }}
         />
       </div>
-      <span className="text-[13px] text-muted-foreground tabular-nums">{percent.toFixed(0)} %</span>
+      <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">
+        {percent.toFixed(0)} %
+      </span>
     </div>
   );
 }
 
-function CardDropsCell({ account }: { account: Account }): React.JSX.Element {
-  if (!account.farmCards) {
-    return <Muted>Off</Muted>;
-  }
-  const drops = dropsLeft(account);
-  if (drops === null) {
-    return <Muted>Reading…</Muted>;
-  }
-  return (
-    <span className="text-[13px] font-medium tabular-nums">
-      {drops === 1 ? "1 drop left" : `${drops} drops left`}
-    </span>
-  );
-}
-
-function SkeletonRows({ columns }: { columns: number }): React.JSX.Element {
+function SkeletonRows(): React.JSX.Element {
   return (
     <>
       {[0, 1].map((row) => (
         <TableRow key={row} aria-hidden>
-          {Array.from({ length: columns }, (_, column) => (
-            <TableCell key={column}>
+          {Array.from({ length: COLUMNS.length + 1 }, (_, column) => (
+            <TableCell key={column} className="h-[61px] px-4">
               <div className="h-3 w-3/4 rounded-sm bg-secondary motion-safe:animate-pulse" />
             </TableCell>
           ))}
@@ -215,71 +238,67 @@ function TodayHours({ minutes }: { minutes: number }): React.JSX.Element {
   );
 }
 
+/** A muted chevron that says the row opens something. */
+function OpenHint(): React.JSX.Element {
+  return (
+    <ChevronRight
+      aria-hidden
+      className="size-4 shrink-0 text-muted-foreground transition-colors group-hover/row:text-foreground"
+    />
+  );
+}
+
 function AccountRow({ account, now }: { account: Account; now: Date }): React.JSX.Element {
   const today = todayMinutes(account, now);
   return (
-    <TableRow>
-      <TableRowHeader>
-        <AccountCell account={account} />
+    <TableRow className="relative">
+      <TableRowHeader className={CELL}>
+        <AccountIdentity account={account} now={now} />
       </TableRowHeader>
-      <TableCell>
-        <StatusLabel status={account.status} />
-        {account.lastError && (
-          <p className="mt-0.5 truncate text-xs text-destructive" title={account.lastError}>
-            {account.lastError}
-          </p>
-        )}
+      <TableCell className={CELL}>
+        <PlayingCell account={account} />
       </TableCell>
-      <TableCell>
-        <GamesCell account={account} />
-      </TableCell>
-      <TableCell className={cn("text-right", today === 0 && "text-muted-foreground")}>
+      <TableCell
+        className={cn(CELL, "text-right text-[13px]", today === 0 && "text-muted-foreground")}
+      >
         <TodayHours minutes={today} />
       </TableCell>
-      <TableCell className="text-right font-semibold tabular-nums">
+      <TableCell className={cn(CELL, "text-right text-[13px] tabular-nums")}>
         {formatHours(account.emulatedMinutes)}
       </TableCell>
-      <TableCell>
+      <TableCell className={cn(CELL, "pl-6")}>
         <GoalCell account={account} />
       </TableCell>
-      <TableCell>
-        {account.health ? (
-          <div className="flex flex-wrap gap-x-2 gap-y-0.5">
-            <HealthPills health={account.health} />
-          </div>
-        ) : (
-          <Muted>—</Muted>
-        )}
-      </TableCell>
-      <TableCell>
-        <CardDropsCell account={account} />
+      <TableCell className={cn(CELL, "pl-0")}>
+        <OpenHint />
       </TableCell>
     </TableRow>
   );
 }
 
-/** Under `sm`, a card per account: who, its state, its game and today's hours. */
+/** Under `sm`, a card per account: who and how, then its game and hours on one line. */
 function AccountCard({ account, now }: { account: Account; now: Date }): React.JSX.Element {
   const today = todayMinutes(account, now);
   return (
-    <li className="flex items-center gap-3 rounded-lg border border-border bg-card p-3 shadow-surface">
-      <StatusAvatar account={account} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex items-baseline justify-between gap-3">
-          <Link
-            href={`/accounts/${encodeURIComponent(account.username)}`}
-            className="min-w-0 truncate font-medium hover:underline"
-          >
-            {account.personaName ?? account.username}
-          </Link>
-          <span className={cn("shrink-0 text-[13px]", today === 0 && "text-muted-foreground")}>
-            <TodayHours minutes={today} /> today
-          </span>
-        </div>
-        <StatusLabel status={account.status} />
-        <p className="truncate text-[13px] text-muted-foreground">
-          {account.appId === 0 ? "No game yet" : <GameNames account={account} />}
-        </p>
+    <li className="group/row relative flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-surface transition-colors hover:bg-row-hover">
+      <div className="flex items-center gap-3">
+        <AccountIdentity account={account} now={now} className="flex-1" />
+        <OpenHint />
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t border-divider pt-2.5 text-[13px]">
+        <span className="min-w-0 truncate">
+          {account.appId === 0 ? (
+            <span className="text-muted-foreground">No game yet</span>
+          ) : (
+            <GameNames account={account} />
+          )}
+        </span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          <span className={cn(today > 0 && "text-foreground")}>
+            <TodayHours minutes={today} />
+          </span>{" "}
+          today · {formatHours(account.emulatedMinutes)} total
+        </span>
       </div>
     </li>
   );
@@ -296,7 +315,7 @@ function AccountCards({
     return (
       <ul aria-hidden className="flex flex-col gap-2 sm:hidden">
         {[0, 1].map((row) => (
-          <li key={row} className="h-[76px] rounded-lg bg-card motion-safe:animate-pulse" />
+          <li key={row} className="h-[106px] rounded-lg bg-card motion-safe:animate-pulse" />
         ))}
       </ul>
     );
@@ -316,7 +335,7 @@ interface AccountsTableProps {
   onAdd: () => void;
 }
 
-/** Dashboard view: monitoring only, the actions live on the Manage page. */
+/** Dashboard view: monitoring only, the actions live on the Accounts page. */
 export function AccountsTable({ accounts, onAdd }: AccountsTableProps): React.JSX.Element {
   const now = new Date();
   const empty = accounts !== null && accounts.length === 0;
@@ -351,19 +370,24 @@ export function AccountsTable({ accounts, onAdd }: AccountsTableProps): React.JS
             aria-labelledby="accounts-heading"
             className="hidden overflow-x-auto rounded-lg sm:block"
           >
-            <Table className="min-w-[1000px] table-fixed">
+            <Table className="min-w-[760px] table-fixed">
               <TableHeader>
                 <TableRow>
                   {COLUMNS.map((column) => (
-                    <TableHead key={column.label} scope="col" className={column.className}>
+                    <TableHead
+                      key={column.label}
+                      scope="col"
+                      className={cn(HEAD, column.className)}
+                    >
                       {column.label}
                     </TableHead>
                   ))}
+                  <TableHead className={cn(HEAD, "w-10 pl-0")} />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {accounts === null ? (
-                  <SkeletonRows columns={COLUMNS.length} />
+                  <SkeletonRows />
                 ) : (
                   sortAccounts(accounts).map((account) => (
                     <AccountRow key={account.username} account={account} now={now} />
