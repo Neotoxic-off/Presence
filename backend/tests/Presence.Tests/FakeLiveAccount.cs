@@ -24,6 +24,10 @@ internal sealed class FakeLiveAccount : ILiveAccount
 
     public List<(string Title, string Description, uint Color)> Notifications { get; } = [];
 
+    public List<IReadOnlyList<(string Name, string Value)>?> NotificationFields { get; } = [];
+
+    public List<string?> NotificationUrls { get; } = [];
+
     public CAuthentication_RefreshToken_Enumerate_Response? Tokens { get; set; }
 
     public int TokenReads { get; private set; }
@@ -68,7 +72,17 @@ internal sealed class FakeLiveAccount : ILiveAccount
 
     public void AddEvent(string level, string message) => Events.Add((level, message));
 
-    public void Notify(string title, string description, uint color) => Notifications.Add((title, description, color));
+    public void Notify(
+        string title,
+        string description,
+        uint color,
+        IReadOnlyList<(string Name, string Value)>? fields = null,
+        string? titleUrl = null)
+    {
+        Notifications.Add((title, description, color));
+        NotificationFields.Add(fields);
+        NotificationUrls.Add(titleUrl);
+    }
 
     public Task<CAuthentication_RefreshToken_Enumerate_Response?> EnumerateTokensAsync()
     {

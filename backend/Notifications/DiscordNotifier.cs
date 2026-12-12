@@ -31,6 +31,8 @@ internal sealed partial class DiscordNotifier(
     /// <summary>
     /// One embed of a webhook message. <paramref name="Username"/> is the account
     /// it is about: never sent to Discord, it links the in-app notification.
+    /// A blank title or description is left out. <paramref name="InlineFields"/>
+    /// off gives each field its own row, for values longer than a number.
     /// </summary>
     internal sealed record Embed(
         string Title,
@@ -44,7 +46,8 @@ internal sealed partial class DiscordNotifier(
         string? AuthorUrl = null,
         string? Url = null,
         string? FooterText = null,
-        string? Username = null);
+        string? Username = null,
+        bool InlineFields = true);
 
     /// <summary>
     /// Records <paramref name="embeds"/> in the in-app feed now, then posts them
@@ -145,16 +148,16 @@ internal sealed partial class DiscordNotifier(
     private static partial Regex MarkdownLink();
 
     private EmbedPayload BuildEmbed(Embed spec) => new(
-        spec.Title,
-        spec.Description,
+        NullIfBlank(spec.Title),
+        NullIfBlank(spec.Description),
         spec.Color,
         clock.GetUtcNow().ToString("O"),
-        new FooterPayload(spec.FooterText ?? "Presence · Steam"),
+        new FooterPayload(spec.FooterText ?? "Presence"),
         spec.Url,
         spec.ImageUrl is null ? null : new ImagePayload(spec.ImageUrl),
         spec.ThumbnailUrl is null ? null : new ImagePayload(spec.ThumbnailUrl),
         spec.Fields is { Count: > 0 }
-            ? [.. spec.Fields.Select(field => new FieldPayload(field.Name, field.Value, Inline: true))]
+            ? [.. spec.Fields.Select(field => new FieldPayload(field.Name, field.Value, spec.InlineFields))]
             : null,
         BuildAuthor(spec));
 
@@ -172,8 +175,8 @@ internal sealed partial class DiscordNotifier(
     private sealed record WebhookMessage(EmbedPayload[] Embeds);
 
     private sealed record EmbedPayload(
-        string Title,
-        string Description,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description,
         uint Color,
         string Timestamp,
         FooterPayload Footer,

@@ -20,7 +20,6 @@ public sealed class DiscordNotifierTests : IDisposable
 
     // System.Text.Json's default encoder escapes these; Discord decodes them.
     private const string EscapedPlus = "\\u002B";
-    private const string EscapedMiddleDot = "\\u00B7";
 
     private readonly StubHttp _discord = new(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
     private readonly string _directory = Directory.CreateTempSubdirectory("presence-notifier-").FullName;
@@ -75,7 +74,7 @@ public sealed class DiscordNotifierTests : IDisposable
         await Notifier().SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Gray)]);
 
         Assert.Equal(
-            $$$"""{"embeds":[{"title":"T","description":"D","color":9807270,"timestamp":"2026-12-01T12:00:00.0000000{{{EscapedPlus}}}00:00","footer":{"text":"Presence {{{EscapedMiddleDot}}} Steam"}}]}""",
+            $$$"""{"embeds":[{"title":"T","description":"D","color":9807270,"timestamp":"2026-12-01T12:00:00.0000000{{{EscapedPlus}}}00:00","footer":{"text":"Presence"}}]}""",
             Assert.Single(_discord.Requests).Body);
     }
 
@@ -104,6 +103,24 @@ public sealed class DiscordNotifierTests : IDisposable
         await Notifier().SendAsync([embed]);
 
         Assert.DoesNotContain("author", Assert.Single(_discord.Requests).Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SendAsync_WithBlankTitleAndDescription_OmitsBoth()
+    {
+        await Notifier().SendAsync([new DiscordNotifier.Embed(string.Empty, " ", DiscordNotifier.Green, AuthorName: "alice")]);
+
+        string? body = Assert.Single(_discord.Requests).Body;
+        Assert.DoesNotContain("\"title\"", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"description\"", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SendAsync_WithInlineFieldsOff_PostsFullWidthFields()
+    {
+        await Notifier().SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Orange, Fields: [("Portal", "Refused")], InlineFields: false)]);
+
+        Assert.Contains("""{"name":"Portal","value":"Refused","inline":false}""", Assert.Single(_discord.Requests).Body, StringComparison.Ordinal);
     }
 
     [Fact]

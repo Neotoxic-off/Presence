@@ -28,6 +28,9 @@ internal enum RevokeOutcome
 /// <summary>Steam Guard state and signed-in devices of one account.</summary>
 internal static class AccountSecurity
 {
+    /// <summary>Steam's page listing the devices signed in to the account, where one can be revoked.</summary>
+    public const string DevicesUrl = "https://store.steampowered.com/account/authorizeddevices";
+
     public const string Mobile = "mobile";
     public const string Email = "email";
     public const string None = "none";
@@ -137,6 +140,12 @@ internal static class AccountSecurity
 
     public static string NewSignInMessage(SignInSession session) =>
         $"New sign-in — {session.DeviceName} ({session.Location ?? session.Platform})";
+
+    /// <summary>Device, type and, when Steam knows it, the place of a sign-in.</summary>
+    public static IReadOnlyList<(string Name, string Value)> SignInFields(SignInSession session) =>
+        session.Location is { } location
+            ? [("Device", session.DeviceName), ("Type", session.Platform), ("Location", location)]
+            : [("Device", session.DeviceName), ("Type", session.Platform)];
 
     private static uint LastSeenSeconds(RefreshTokenDescription token) =>
         token.last_seen is { time: > 0 } usage ? usage.time : token.time_updated;

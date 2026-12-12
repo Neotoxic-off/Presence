@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using Presence.Accounts;
 using Presence.Authentication;
@@ -247,7 +248,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         [
             new DiscordNotifier.Embed(
                 "Presence started",
-                "Service is up.",
+                string.Empty,
                 DiscordNotifier.Green,
                 Fields:
                 [
@@ -259,33 +260,29 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         foreach (AccountRecord account in accounts)
         {
             AccountSnapshot snapshot = GetSnapshot(account);
-            string game = account.GameName ?? snapshot.ResolvedGameName ?? $"App {account.AppId}";
-            string avatarUrl = SteamAvatars.UrlFor(GetAvatarHash(account.Username));
             string status = snapshot.Status == WorkerStatus.Stopped && !account.AutoStart
                 ? "Stopped — auto-start off"
-                : snapshot.Status.ToString();
+                : PresenceEmbeds.Humanize(snapshot.Status.ToString());
+            string played = Played(account, snapshot, snapshot.EmulatedMinutes);
 
-            embeds.Add(new DiscordNotifier.Embed(
-                status,
-                snapshot.LastError ?? string.Empty,
+            DiscordNotifier.Embed card = CardOf(account, snapshot).Embed(
+                string.Empty,
+                snapshot.LastError is { } error ? $"{played}\n{error}" : played,
                 StatusColor(snapshot.Status),
-                ThumbnailUrl: avatarUrl,
-                Fields:
-                [
-                    ("Game", $"[{game}](https://store.steampowered.com/app/{account.AppId})"),
-                    ("Emulated", $"**{FormatHours(snapshot.EmulatedMinutes)}**"),
-                    ("Profile", account.Profile.ToString()),
-                ],
-                AuthorName: snapshot.PersonaName ?? account.Username,
-                AuthorAvatarUrl: avatarUrl,
-                AuthorUrl: GetSteamId64(account.Username) is { } steamId
-                    ? $"https://steamcommunity.com/profiles/{steamId}"
-                    : null,
-                Username: account.Username));
+                fields: [("Status", status), ("Profile", account.Profile.ToString())]);
+            embeds.Add(card with { Username = account.Username });
         }
 
         return embeds;
     }
+
+    private PlayerCard CardOf(AccountRecord account, AccountSnapshot snapshot) =>
+        new(snapshot.PersonaName ?? account.Username, GetAvatarHash(account.Username), GetSteamId64(account.Username));
+
+    /// <summary>"**1.5 h** on [Game](store)": the time and the account's main game.</summary>
+    private static string Played(AccountRecord account, AccountSnapshot snapshot, long minutes) =>
+        $"**{PresenceEmbeds.FormatMinutes(minutes)}** on "
+        + PresenceEmbeds.StoreLink(account.AppId, account.GameName ?? snapshot.ResolvedGameName ?? $"App {account.AppId}");
 
     private static uint StatusColor(WorkerStatus status) => status switch
     {
@@ -301,7 +298,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         _notifier.NotifyBatch([
             new DiscordNotifier.Embed(
                 "Presence stopping",
-                "Service is shutting down — all presence sessions ended.",
+                "Every presence session ended.",
                 DiscordNotifier.Orange),
         ]);
     }
@@ -1009,13 +1006,14 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
 
         if (embeds.Count > 0)
         {
-            _notifier.NotifyBatch(embeds, feedSummary: embeds[^1]);
+            _notifier.NotifyBatch(embeds, feedSummary: embeds[0]);
         }
     }
 
     /// <summary>
-    /// Yesterday's emulated time per account plus a total; empty with no
-    /// account. Today's wallet balances become the baseline of the next recap.
+    /// A summary of yesterday, then one short card per account coloured by its
+    /// health; empty with no account. Today's wallet balances become the
+    /// baseline of the next recap.
     /// </summary>
     public IReadOnlyList<DiscordNotifier.Embed> ComposeDailyRecap()
     {
@@ -1027,7 +1025,8 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
 
         long totalMinutes = 0;
-        List<DiscordNotifier.Embed> embeds = new();
+        int inGame = 0;
+        List<DiscordNotifier.Embed> cards = new();
         Dictionary<string, long> walletNow = new(StringComparer.OrdinalIgnoreCase);
 
         foreach (AccountRecord account in accounts)
@@ -1037,32 +1036,8 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             totalMinutes += minutes;
 
             AccountSnapshot snapshot = GetSnapshot(account);
-            string game = account.GameName ?? snapshot.ResolvedGameName ?? $"App {account.AppId}";
-            string avatarUrl = SteamAvatars.UrlFor(GetAvatarHash(account.Username));
-
-            embeds.Add(new DiscordNotifier.Embed(
-                "📊 Daily recap",
-                string.Empty,
-                DiscordNotifier.Pink,
-                ThumbnailUrl: avatarUrl,
-                Fields:
-                [
-                    ("Game", $"[{game}](https://store.steampowered.com/app/{account.AppId})"),
-                    ("Yesterday", $"**{FormatHours(minutes)}**"),
-                    ("Status", snapshot.Status.ToString()),
-                    ("Wallet", snapshot.Health is { } health
-                        ? HealthChanges.WalletSummary(
-                            health,
-                            _recapWallet.TryGetValue(account.Username, out long previous) ? previous : null) ?? "—"
-                        : "—"),
-                    ("Health", HealthChanges.HealthLine(snapshot.Health, snapshot.Token)),
-                ],
-                AuthorName: snapshot.PersonaName ?? account.Username,
-                AuthorAvatarUrl: avatarUrl,
-                AuthorUrl: GetSteamId64(account.Username) is { } steamId
-                    ? $"https://steamcommunity.com/profiles/{steamId}"
-                    : null,
-                Username: account.Username));
+            inGame += snapshot.Status == WorkerStatus.InGame ? 1 : 0;
+            cards.Add(RecapCard(account, snapshot, minutes));
 
             if (snapshot.Health?.WalletCents is { } cents)
             {
@@ -1073,21 +1048,50 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         // The next recap reports the wallet change against today's balances.
         _recapWallet = walletNow;
 
-        embeds.Add(new DiscordNotifier.Embed(
-            "📊 Daily recap — total",
-            string.Empty,
-            DiscordNotifier.Pink,
-            Fields:
-            [
-                ("Accounts", $"**{accounts.Count}**"),
-                ("Total yesterday", $"**{FormatHours(totalMinutes)}**"),
-            ]));
+        int attention = cards.Count(card => card.Color != DiscordNotifier.Green);
+        DateTimeOffset yesterday = _clock.GetUtcNow().AddDays(-1);
 
-        return embeds;
+        return
+        [
+            new DiscordNotifier.Embed(
+                $"Daily recap · {yesterday.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}",
+                attention switch
+                {
+                    0 => "Every account is healthy.",
+                    1 => "**1** account needs attention.",
+                    _ => $"**{attention}** accounts need attention.",
+                },
+                DiscordNotifier.Pink,
+                Fields:
+                [
+                    ("Accounts", $"**{accounts.Count}**"),
+                    ("In game", $"**{inGame}**"),
+                    ("Emulated", $"**{PresenceEmbeds.FormatMinutes(totalMinutes)}**"),
+                ]),
+            .. cards,
+        ];
     }
 
-    private static string FormatHours(long minutes) =>
-        minutes < 60 ? $"{minutes} min" : $"{minutes / 60.0:0.#} h";
+    private DiscordNotifier.Embed RecapCard(AccountRecord account, AccountSnapshot snapshot, long minutes)
+    {
+        string wallet = snapshot.Health is { } health
+            ? HealthChanges.WalletSummary(
+                health,
+                _recapWallet.TryGetValue(account.Username, out long previous) ? previous : null) ?? "—"
+            : "—";
+
+        DiscordNotifier.Embed card = CardOf(account, snapshot).Embed(
+            string.Empty,
+            Played(account, snapshot, minutes),
+            HealthChanges.HealthColor(snapshot.Health, snapshot.Token),
+            fields:
+            [
+                ("Status", PresenceEmbeds.Humanize(snapshot.Status.ToString())),
+                ("Wallet", wallet),
+                ("Health", HealthChanges.HealthLine(snapshot.Health, snapshot.Token)),
+            ]);
+        return card with { Username = account.Username };
+    }
 
     public async Task StartAllAutoStartAsync(CancellationToken cancellationToken)
     {

@@ -115,11 +115,18 @@ internal sealed class InsightsWatcher
             string message = AccountSecurity.NewSignInMessage(session);
             _logger.Warning("{Account}: {Message}", account.Username, message);
             account.AddEvent("warning", message);
-            account.Notify("🔐 New sign-in", message, DiscordNotifier.Orange);
+            account.Notify(
+                "New sign-in",
+                $"A new device signed in to this account. Not you? [Revoke it]({AccountSecurity.DevicesUrl}).",
+                DiscordNotifier.Orange,
+                AccountSecurity.SignInFields(session),
+                AccountSecurity.DevicesUrl);
         }
 
         await _knownSignIns.SetAsync(account.Username, TokenIds(tokens)).ConfigureAwait(false);
     }
+
+    private const string PointsShopUrl = "https://store.steampowered.com/points/shop";
 
     /// <summary>Notifies once per account, and only for items it did not own before.</summary>
     private async Task ClaimFreePointsItemsAsync(ILiveAccount account)
@@ -138,7 +145,11 @@ internal sealed class InsightsWatcher
 
         string items = string.Join(", ", result.Claimed);
         account.AddEvent("success", $"Free Points Shop items claimed — {items}");
-        account.Notify("🎁 Free Points Shop items", items, DiscordNotifier.Green);
+        account.Notify(
+            result.Claimed.Count == 1 ? "Free Points Shop item" : $"{result.Claimed.Count} free Points Shop items",
+            $"{PresenceEmbeds.JoinNames([.. result.Claimed.Select(item => $"**{item}**")])} claimed for free.",
+            DiscordNotifier.Green,
+            titleUrl: PointsShopUrl);
     }
 
     private static TimeSpan Since(ConcurrentDictionary<string, DateTimeOffset> last, string username, DateTimeOffset now) =>

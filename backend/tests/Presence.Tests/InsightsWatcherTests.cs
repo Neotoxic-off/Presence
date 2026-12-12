@@ -46,7 +46,11 @@ public sealed class InsightsWatcherTests : IDisposable
         await watcher.TickAsync();
 
         Assert.Equal([("warning", "New sign-in — Device 9 (Web browser)")], _alice.Events);
-        Assert.Equal([("🔐 New sign-in", "New sign-in — Device 9 (Web browser)", DiscordNotifier.Orange)], _alice.Notifications);
+        Assert.Equal(
+            [("New sign-in", $"A new device signed in to this account. Not you? [Revoke it]({AccountSecurity.DevicesUrl}).", DiscordNotifier.Orange)],
+            _alice.Notifications);
+        Assert.Equal([("Device", "Device 9"), ("Type", "Web browser")], Assert.Single(_alice.NotificationFields));
+        Assert.Equal([AccountSecurity.DevicesUrl], _alice.NotificationUrls);
     }
 
     [Fact]
@@ -84,7 +88,7 @@ public sealed class InsightsWatcherTests : IDisposable
         Assert.Equal([1u, 2u], _alice.Redeemed);
         Assert.Equal([("success", "Free Points Shop items claimed — Winter sticker, Snow frame")], _alice.Events);
         Assert.Equal(
-            ("🎁 Free Points Shop items", "Winter sticker, Snow frame", DiscordNotifier.Green),
+            ("2 free Points Shop items", "**Winter sticker** and **Snow frame** claimed for free.", DiscordNotifier.Green),
             Assert.Single(_alice.Notifications));
     }
 

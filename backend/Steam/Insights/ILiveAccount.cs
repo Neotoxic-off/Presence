@@ -28,7 +28,12 @@ internal interface ILiveAccount
 
     void AddEvent(string level, string message);
 
-    void Notify(string title, string description, uint color);
+    void Notify(
+        string title,
+        string description,
+        uint color,
+        IReadOnlyList<(string Name, string Value)>? fields = null,
+        string? titleUrl = null);
 
     Task<CAuthentication_RefreshToken_Enumerate_Response?> EnumerateTokensAsync();
 

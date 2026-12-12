@@ -345,7 +345,8 @@ public sealed class PresenceManagerTests : IDisposable
 
         Assert.Equal("Presence started", embeds[0].Title);
         Assert.Equal([("Accounts", "**2**"), ("Running", "**0**")], embeds[0].Fields);
-        Assert.Equal(["Stopped — auto-start off", "Stopped"], embeds.Skip(1).Select(embed => embed.Title));
+        Assert.Equal(["Stopped — auto-start off", "Stopped"], embeds.Skip(1).Select(embed => embed.Fields?[0].Value));
+        Assert.All(embeds.Skip(1), embed => Assert.Equal(string.Empty, embed.Title));
     }
 
     [Fact]
@@ -357,16 +358,11 @@ public sealed class PresenceManagerTests : IDisposable
 
         DiscordNotifier.Embed embed = manager.ComposeRoster()[1];
 
-        Assert.Equal(
-            [
-                ("Game", "[Team Fortress 2](https://store.steampowered.com/app/440)"),
-                ("Emulated", "**1.5 h**"),
-                ("Profile", "Human"),
-            ],
-            embed.Fields);
+        Assert.Equal("**1.5 h** on [Team Fortress 2](https://store.steampowered.com/app/440)", embed.Description);
+        Assert.Equal([("Status", "Stopped — auto-start off"), ("Profile", "Human")], embed.Fields);
         Assert.Equal(DiscordNotifier.Gray, embed.Color);
-        Assert.Equal((Alice, (string?)null), (embed.AuthorName, embed.AuthorUrl));
-        Assert.Equal(SteamAvatars.UrlFor(null), embed.ThumbnailUrl);
+        Assert.Equal((Alice, (string?)null, SteamAvatars.UrlFor(null)), (embed.AuthorName, embed.AuthorUrl, embed.AuthorAvatarUrl));
+        Assert.Null(embed.ThumbnailUrl);
     }
 
     [Theory]
@@ -378,7 +374,7 @@ public sealed class PresenceManagerTests : IDisposable
         AddAccount(appId: appId, gameName: gameName);
         using PresenceManager manager = NewManager();
 
-        Assert.Equal(("Game", expected), manager.ComposeRoster()[1].Fields?[0]);
+        Assert.Equal($"**0 min** on {expected}", manager.ComposeRoster()[1].Description);
     }
 
     [Fact]
@@ -402,8 +398,8 @@ public sealed class PresenceManagerTests : IDisposable
 
         IReadOnlyList<DiscordNotifier.Embed> embeds = manager.ComposeDailyRecap();
 
-        Assert.Equal(("Yesterday", $"**{expected}**"), embeds[0].Fields?[1]);
-        Assert.Equal(("Total yesterday", $"**{expected}**"), embeds[1].Fields?[1]);
+        Assert.Equal(("Emulated", $"**{expected}**"), embeds[0].Fields?[2]);
+        Assert.Equal($"**{expected}** on [Team Fortress 2](https://store.steampowered.com/app/440)", embeds[1].Description);
     }
 
     [Fact]
@@ -415,15 +411,11 @@ public sealed class PresenceManagerTests : IDisposable
         IReadOnlyList<DiscordNotifier.Embed> embeds = manager.ComposeDailyRecap();
 
         Assert.Equal(
-            [
-                ("Game", "[Team Fortress 2](https://store.steampowered.com/app/440)"),
-                ("Yesterday", "**0 min**"),
-                ("Status", "Stopped"),
-                ("Wallet", "—"),
-                ("Health", "🔑 Token missing"),
-            ],
-            embeds[0].Fields);
-        Assert.Equal(("📊 Daily recap — total", ("Accounts", "**1**")), (embeds[1].Title, embeds[1].Fields?[0]));
+            ("Daily recap · Monday 30 November", "**1** account needs attention.", DiscordNotifier.Pink),
+            (embeds[0].Title, embeds[0].Description, embeds[0].Color));
+        Assert.Equal([("Accounts", "**1**"), ("In game", "**0**"), ("Emulated", "**0 min**")], embeds[0].Fields);
+        Assert.Equal([("Status", "Stopped"), ("Wallet", "—"), ("Health", "Login missing")], embeds[1].Fields);
+        Assert.Equal((string.Empty, DiscordNotifier.Orange, Alice), (embeds[1].Title, embeds[1].Color, embeds[1].AuthorName));
     }
 
     [Theory]
@@ -468,7 +460,7 @@ public sealed class PresenceManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task RunDailyRecapLoopAsync_KeepsOnlyTheTotalInTheFeed()
+    public async Task RunDailyRecapLoopAsync_KeepsOnlyTheSummaryInTheFeed()
     {
         AddAccount();
         AddAccount("bob");
@@ -479,7 +471,7 @@ public sealed class PresenceManagerTests : IDisposable
 
         await manager.RunDailyRecapLoopAsync(run.Token);
 
-        Assert.Equal(["📊 Daily recap — total"], FeedTitles());
+        Assert.StartsWith("Daily recap · ", Assert.Single(FeedTitles()), StringComparison.Ordinal);
     }
 
     private List<string> FeedTitles() =>

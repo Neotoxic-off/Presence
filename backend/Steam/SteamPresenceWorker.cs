@@ -324,9 +324,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             _events.Add(_account.Username, "error", "No refresh token — re-link with a QR code");
             NotifyEvent(
                 "Authentication failed",
-                "No refresh token is stored for this account.",
-                DiscordNotifier.Red,
-                fields: [("Action", "Re-link the account with a QR code")]);
+                "No login is stored for this account. Re-link it with a QR code.",
+                DiscordNotifier.Red);
             _stopping = true;
             _client.Disconnect();
             return;
@@ -344,9 +343,11 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             _events.Add(_account.Username, "error", $"Logon failed: {callback.Result}");
             NotifyEvent(
                 "Logon failed",
-                "Steam refused the logon.",
+                SessionRules.IsTokenRejected(callback.Result)
+                    ? "Steam refused the stored login. Re-link this account with a QR code."
+                    : "Steam refused the logon.",
                 DiscordNotifier.Red,
-                fields: [("Result", $"`{callback.Result}`")]);
+                fields: [("Reason", PresenceEmbeds.Humanize(callback.Result.ToString()))]);
             _logger.Error(
                 "Logon failed: {Result} / {ExtendedResult}",
                 callback.Result,
@@ -620,9 +621,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
     /// <summary>
     /// Sends a Discord embed about this player, styled like a Steam profile
-    /// card: author line links to the profile, avatar always shown as the
-    /// thumbnail (default Steam avatar until known), title optionally linking
-    /// to the game's store page.
+    /// card: the author line shows the avatar (default Steam avatar until
+    /// known) and links to the profile, the title optionally to a store page.
     /// </summary>
     private void NotifyEvent(
         string title,
@@ -631,16 +631,10 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         string? imageUrl = null,
         IReadOnlyList<(string Name, string Value)>? fields = null,
         string? titleUrl = null) =>
-        _notifier.NotifyBatch([BuildEmbed(title, description, color, imageUrl, fields, titleUrl)]);
+        Notify(Card.Embed(title, description, color, imageUrl, fields, titleUrl));
 
-    private DiscordNotifier.Embed BuildEmbed(
-        string title,
-        string description,
-        uint color,
-        string? imageUrl = null,
-        IReadOnlyList<(string Name, string Value)>? fields = null,
-        string? titleUrl = null) =>
-        Card.Embed(title, description, color, imageUrl, fields, titleUrl) with { Username = _account.Username };
+    private void Notify(DiscordNotifier.Embed embed) =>
+        _notifier.NotifyBatch([embed with { Username = _account.Username }]);
 
     /// <summary>Display name of one of the announced apps, app id as the fallback.</summary>
     public string NameOf(uint appId) =>
@@ -650,11 +644,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
     private List<(string Name, string Value)> StatsFields() =>
         PresenceEmbeds.StatsFields(new PlaytimeSummary(
-            _account.AppId,
-            NameOf(_account.AppId),
             EmulatedMinutesTotal(),
             SteamPlaytimeMinutes,
-            Math.Max(0, _activeApps.Count - 1),
             _account.GoalFor(_account.AppId)));
 
     /// <summary>
@@ -805,7 +796,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             "warning",
             $"Refresh token expires in {Math.Max(0, warning.Remaining.TotalDays):0.#} day(s)");
         NotifyEvent(
-            "Token expires soon",
+            "Login expires soon",
             TokenExpiryCheck.Action,
             DiscordNotifier.Orange,
             fields: [("Expires", $"<t:{warning.Expiry.ToUnixTimeSeconds()}:R>")]);
@@ -880,8 +871,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
                 "success",
                 $"Goal of {goal:0.#} h reached on {NameOf(appId)}");
             NotifyEvent(
-                "🎯 Goal reached",
-                $"{goal:0.#} h emulated on **{NameOf(appId)}**",
+                $"Goal reached · {NameOf(appId)}",
+                $"**{goal:0.#} h** emulated. The game is no longer announced.",
                 DiscordNotifier.Green,
                 PresenceEmbeds.HeaderUrlOf(appId),
                 StatsFields(),
@@ -892,8 +883,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         {
             _events.Add(_account.Username, "success", "All goals reached — stopped");
             NotifyEvent(
-                "🏁 All goals reached",
-                "Nothing left to farm, worker stopped",
+                "All goals reached",
+                "Nothing left to farm, so this account stopped.",
                 DiscordNotifier.Green,
                 fields: StatsFields());
             _stopping = true;
@@ -1149,13 +1140,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
                 _account.Username,
                 "success",
                 $"Free license added — {string.Join(", ", report.Added.Select(NameOf))}");
-            NotifyEvent(
-                "🎁 Free license added",
-                string.Join(", ", report.Added.Select(NameOf)),
-                DiscordNotifier.Green,
-                fields: report.Packages.Count > 0
-                    ? [("Packages", $"`{string.Join(", ", report.Packages)}`")]
-                    : null);
+            Notify(PresenceEmbeds.LicensesAdded(Card, report.Added, NameOf));
         }
 
         IReadOnlyDictionary<uint, string> failures = ClaimFailures.Fresh(report);
@@ -1168,10 +1153,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         List<string> lines = [.. failures.Select(failure => $"{NameOf(failure.Key)} — {failure.Value}")];
         _logger.Warning("Free licenses not added: {Failures}", lines);
         _events.Add(_account.Username, "warning", $"Free license not added — {string.Join("; ", lines)}");
-        NotifyEvent(
-            "❌ Free license not added",
-            string.Join("\n", lines.Select(line => $"• {line}")),
-            DiscordNotifier.Red);
+        Notify(PresenceEmbeds.LicensesNotAdded(Card, failures, NameOf));
     }
 
     /// <summary>
@@ -1377,7 +1359,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
                 "Logged off",
                 "Steam ended the session.",
                 DiscordNotifier.Orange,
-                fields: [("Result", $"`{callback.Result}`")]);
+                fields: [("Reason", PresenceEmbeds.Humanize(callback.Result.ToString()))]);
         }
     }
 
@@ -1460,17 +1442,21 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
         if (alerts.NewVacBans.Count > 0)
         {
-            string games = string.Join(", ", alerts.NewVacBans.Select(appId => $"[{NameOf(appId)}]({PresenceEmbeds.StoreUrlOf(appId)})"));
+            string games = PresenceEmbeds.JoinNames([.. alerts.NewVacBans.Select(appId => PresenceEmbeds.StoreLink(appId, NameOf(appId)))]);
             _logger.Warning("New VAC ban on apps {AppIds}", alerts.NewVacBans);
             _events.Add(_account.Username, "error", $"New VAC ban — {string.Join(", ", alerts.NewVacBans.Select(NameOf))}");
-            NotifyEvent("🚫 New VAC ban", games, DiscordNotifier.Red, fields: [("Total bans", $"**{current.VacBannedApps?.Count ?? 0}**")]);
+            NotifyEvent(
+                alerts.NewVacBans.Count == 1 ? "New VAC ban" : $"{alerts.NewVacBans.Count} new VAC bans",
+                $"Steam reports a VAC ban on {games}.",
+                DiscordNotifier.Red,
+                fields: [("Total bans", $"**{current.VacBannedApps?.Count ?? 0}**")]);
         }
 
         if (alerts.BecameLimited)
         {
             _logger.Warning("Account became limited");
             _events.Add(_account.Username, "warning", "Account became limited");
-            NotifyEvent("⚠️ Account limited", "Steam now reports this account as limited.", DiscordNotifier.Orange);
+            NotifyEvent("Account limited", "Steam now reports this account as limited.", DiscordNotifier.Orange);
         }
 
         if (alerts.FamilyViewOn)
@@ -1503,7 +1489,13 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
     public void AddEvent(string level, string message) => _events.Add(_account.Username, level, message);
 
-    public void Notify(string title, string description, uint color) => NotifyEvent(title, description, color);
+    public void Notify(
+        string title,
+        string description,
+        uint color,
+        IReadOnlyList<(string Name, string Value)>? fields = null,
+        string? titleUrl = null) =>
+        NotifyEvent(title, description, color, fields: fields, titleUrl: titleUrl);
 
     #endregion
 
@@ -1671,8 +1663,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             // Only the end of a run goes to Discord: a re-check that finds nothing
             // (after any account edit) would otherwise repeat it.
             NotifyEvent(
-                "🃏 Card farming done",
-                "No card drops remaining — back to the configured games",
+                "Card farming done",
+                "No card drops left. Back to the configured games.",
                 DiscordNotifier.Green,
                 titleUrl: SteamId64 is { } steamId ? BadgePage.UrlFor(steamId, 1) : null);
         }

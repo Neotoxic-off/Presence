@@ -1,3 +1,4 @@
+using Presence.Notifications;
 using Presence.Steam;
 using SteamKit2.Internal;
 using Xunit;
@@ -139,16 +140,18 @@ public sealed class HealthChangesTests
     }
 
     // AccountHealth and TokenHealth are internal: a public theory cannot take them, so it takes the case index.
-    private static readonly (AccountHealth? Health, TokenHealth Token, string Expected)[] RecapHealthCases =
+    private static readonly (AccountHealth? Health, TokenHealth Token, string Expected, uint Color)[] RecapHealthCases =
     [
-        (null, new TokenHealth(TokenHealth.Ok, null), "✅ OK"),
-        (new AccountHealth(VacBannedApps: [], IsLimited: false), new TokenHealth(TokenHealth.Ok, 1_800_000_000), "✅ OK"),
-        (new AccountHealth(VacBannedApps: [730, 440]), new TokenHealth(TokenHealth.Ok, null), "🚫 VAC ×2"),
-        (new AccountHealth(IsLimited: true), new TokenHealth(TokenHealth.Missing, null), "⚠️ Limited · 🔑 Token missing"),
+        (null, new TokenHealth(TokenHealth.Ok, null), "OK", DiscordNotifier.Green),
+        (new AccountHealth(VacBannedApps: [], IsLimited: false), new TokenHealth(TokenHealth.Ok, 1_800_000_000), "OK", DiscordNotifier.Green),
+        (new AccountHealth(VacBannedApps: [730, 440]), new TokenHealth(TokenHealth.Ok, null), "VAC ×2", DiscordNotifier.Red),
+        (new AccountHealth(IsLimited: true), new TokenHealth(TokenHealth.Missing, null), "Limited · Login missing", DiscordNotifier.Orange),
+        (null, new TokenHealth(TokenHealth.Expired, null), "Login expired", DiscordNotifier.Orange),
         (
             new AccountHealth(VacBannedApps: [730], IsLimited: true),
             new TokenHealth(TokenHealth.Expiring, 1_800_000_000),
-            "🚫 VAC ×1 · ⚠️ Limited · 🔑 Token expiring <t:1800000000:R>"
+            "VAC ×1 · Limited · Login expiring <t:1800000000:R>",
+            DiscordNotifier.Red
         ),
     ];
 
@@ -158,9 +161,18 @@ public sealed class HealthChangesTests
     [MemberData(nameof(RecapHealth))]
     public void Recap_health_line_lists_what_needs_a_look_or_says_ok(int index)
     {
-        (AccountHealth? health, TokenHealth token, string expected) = RecapHealthCases[index];
+        (AccountHealth? health, TokenHealth token, string expected, _) = RecapHealthCases[index];
 
         Assert.Equal(expected, HealthChanges.HealthLine(health, token));
+    }
+
+    [Theory]
+    [MemberData(nameof(RecapHealth))]
+    public void HealthColor_IsRedOnABanOrangeOnAnyOtherIssueElseGreen(int index)
+    {
+        (AccountHealth? health, TokenHealth token, _, uint color) = RecapHealthCases[index];
+
+        Assert.Equal(color, HealthChanges.HealthColor(health, token));
     }
 
     [Fact]

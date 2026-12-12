@@ -1,4 +1,5 @@
 using System.Globalization;
+using Presence.Notifications;
 using SteamKit2.Internal;
 
 namespace Presence.Steam;
@@ -67,22 +68,33 @@ internal static class HealthChanges
 
         if (health?.VacBannedApps is { Count: > 0 } bans)
         {
-            issues.Add($"🚫 VAC ×{bans.Count}");
+            issues.Add($"VAC ×{bans.Count}");
         }
 
         if (health?.IsLimited == true)
         {
-            issues.Add("⚠️ Limited");
+            issues.Add("Limited");
         }
 
         if (token.State != TokenHealth.Ok)
         {
             issues.Add(token.ExpiresAt is { } expiresAt
-                ? $"🔑 Token {token.State} <t:{expiresAt}:R>"
-                : $"🔑 Token {token.State}");
+                ? $"Login {token.State} <t:{expiresAt}:R>"
+                : $"Login {token.State}");
         }
 
-        return issues.Count == 0 ? "✅ OK" : string.Join(" · ", issues);
+        return issues.Count == 0 ? "OK" : string.Join(" · ", issues);
+    }
+
+    /// <summary>The recap colour of an account: red on a VAC ban, orange on any other issue, else green.</summary>
+    public static uint HealthColor(AccountHealth? health, TokenHealth token)
+    {
+        if (health?.VacBannedApps is { Count: > 0 })
+        {
+            return DiscordNotifier.Red;
+        }
+
+        return health?.IsLimited == true || token.State != TokenHealth.Ok ? DiscordNotifier.Orange : DiscordNotifier.Green;
     }
 
     private static string FormatCents(long cents) =>

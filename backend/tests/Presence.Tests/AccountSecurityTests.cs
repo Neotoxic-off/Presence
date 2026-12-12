@@ -135,4 +135,10 @@ public sealed class AccountSecurityTests
         Assert.Equal(
             expected,
             AccountSecurity.NewSignInMessage(new SignInSession("1", "Phone", "Steam mobile app", null, location, false)));
+
+    [Fact]
+    public void SignInFields_WithAKnownPlace_ShowsDeviceTypeAndLocation() =>
+        Assert.Equal(
+            [("Device", "Phone"), ("Type", "Steam mobile app"), ("Location", "Lyon, FR")],
+            AccountSecurity.SignInFields(new SignInSession("1", "Phone", "Steam mobile app", null, "Lyon, FR", false)));
 }

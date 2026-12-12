@@ -66,7 +66,13 @@ internal sealed class LiveSteamAccount : ILiveAccount
 
     public void AddEvent(string level, string message) => _worker.AddEvent(level, message);
 
-    public void Notify(string title, string description, uint color) => _worker.Notify(title, description, color);
+    public void Notify(
+        string title,
+        string description,
+        uint color,
+        IReadOnlyList<(string Name, string Value)>? fields = null,
+        string? titleUrl = null) =>
+        _worker.Notify(title, description, color, fields, titleUrl);
 
     public Task<CAuthentication_RefreshToken_Enumerate_Response?> EnumerateTokensAsync() =>
         BodyAsync(_authentication.EnumerateTokens(new CAuthentication_RefreshToken_Enumerate_Request()));

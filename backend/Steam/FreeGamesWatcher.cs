@@ -427,15 +427,7 @@ internal sealed partial class FreeGamesWatcher(
 
         logger.Information("{Count} game(s) newly free", fresh.Count);
 
-        notifier.NotifyBatch(fresh
-            .Take(10)
-            .Select(game => new DiscordNotifier.Embed(
-                game.PermanentlyFree ? "🆓 Now free-to-play" : "🎁 Free to keep right now",
-                game.Name,
-                DiscordNotifier.Pink,
-                ImageUrl: $"https://cdn.akamai.steamstatic.com/steam/apps/{game.AppId}/header.jpg",
-                Url: $"https://store.steampowered.com/app/{game.AppId}"))
-            .ToList());
+        notifier.NotifyBatch([.. fresh.Take(10).Select(PresenceEmbeds.NewFreeGame)]);
     }
 
     private void LoadSettings()
