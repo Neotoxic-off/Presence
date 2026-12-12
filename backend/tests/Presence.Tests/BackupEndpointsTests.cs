@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
 using Presence.Notifications;
+using Presence.Setup;
 using Presence.Steam;
 using Xunit;
 
@@ -278,6 +279,22 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal(
             ["Backed up"],
             Host.Services.GetRequiredService<NotificationFeed>().Page().Items.Select(item => item.Title));
+    }
+
+    [Fact]
+    public async Task Restore_BringsBackTheSetupStateHeldInMemory()
+    {
+        SetupStore setup = Host.Services.GetRequiredService<SetupStore>();
+        setup.AcceptDisclaimer(complete: true);
+        SetupState backedUp = setup.Get();
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        File.Delete(Path.Combine(Host.DataDirectory, "setup.json"));
+        setup.Reload();
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(backedUp, setup.Get());
     }
 
     private async Task WriteDataAsync(string relativePath, string content)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Plus, Send, Trash2 } from "lucide-react";
 
 import { addWebhook, deleteWebhook, listWebhooks, testWebhook, type Webhook } from "@/lib/api";
@@ -98,8 +98,20 @@ function WebhookRow({ webhook, index, onDeleted }: WebhookRowProps): React.JSX.E
  * The Discord webhooks every notification goes to. A URL is sent once and
  * never shown again: the list only knows its name and a short hint.
  */
-export function WebhooksPanel(): React.JSX.Element {
+export function WebhooksPanel({
+  onCountChange,
+}: {
+  /** Told how many webhooks there are once loaded and after each add or delete. */
+  onCountChange?: (count: number) => void;
+}): React.JSX.Element {
   const [webhooks, setWebhooks] = useState<Webhook[] | null>(null);
+  const reportCount = useEffectEvent((count: number): void => {
+    onCountChange?.(count);
+  });
+  const count = webhooks?.length ?? null;
+  useEffect(() => {
+    if (count !== null) reportCount(count);
+  }, [count]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");

@@ -1,16 +1,34 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { SESSION_COOKIE } from "@/lib/session";
+import { SETUP_COOKIE, SETUP_DONE } from "@/lib/setup";
+
+const SETUP_PATH = "/setup";
+
+function redirect(request: NextRequest, path: string): NextResponse {
+  return NextResponse.redirect(new URL(path, request.url));
+}
 
 export function proxy(request: NextRequest): NextResponse {
+  const path = request.nextUrl.pathname;
   const hasKey = request.cookies.has(SESSION_COOKIE);
-  const isLogin = request.nextUrl.pathname === "/login";
+  const isLogin = path === "/login";
 
-  if (!hasKey && !isLogin) {
-    return NextResponse.redirect(new URL("/login", request.url));
+  if (!hasKey) {
+    return isLogin ? NextResponse.next() : redirect(request, "/login");
   }
-  if (hasKey && isLogin) {
-    return NextResponse.redirect(new URL("/", request.url));
+  if (isLogin) {
+    return redirect(request, "/");
+  }
+
+  // Optimistic, from the cookie only: the setup page reads the real state from the backend.
+  const setupDone = request.cookies.get(SETUP_COOKIE)?.value === SETUP_DONE;
+  const isSetup = path === SETUP_PATH;
+  if (!setupDone && !isSetup) {
+    return redirect(request, SETUP_PATH);
+  }
+  if (setupDone && isSetup) {
+    return redirect(request, "/");
   }
   return NextResponse.next();
 }

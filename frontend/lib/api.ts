@@ -11,6 +11,7 @@ import {
   optional,
   recordOf,
 } from "@/lib/json-guards";
+import type { SetupState } from "@/lib/setup";
 
 /** Mirrors CustomGameTitle.MaxLength in backend/Api/CustomGameTitle.cs. */
 export const CUSTOM_GAME_TITLE_MAX_LENGTH = 64;
@@ -482,6 +483,7 @@ const WEBHOOK_BASE = "/api/settings/webhooks";
 
 const BASE = "/api/accounts";
 const LINK_BASE = "/api/links";
+const SETUP_BASE = "/api/setup";
 
 /** A backend answer outside 2xx; `backendMessage` is its own `{"error"}` text when it sent one. */
 export class ApiError extends Error {
@@ -747,6 +749,28 @@ export async function testWebhook(id: string): Promise<void> {
 export async function listNotifications(): Promise<NotificationPage> {
   const response = await ensureOk(await fetch("/api/notifications", { cache: "no-store" }));
   return readJson(response, isNotificationPage);
+}
+
+const isSetupState = objectOf<SetupState>({
+  disclaimerAcceptedAt: nullable(isString),
+  completedAt: nullable(isString),
+});
+
+export async function getSetup(): Promise<SetupState> {
+  const response = await ensureOk(await fetch(SETUP_BASE, { cache: "no-store" }));
+  return readJson(response, isSetupState);
+}
+
+/** Accepts the disclaimer; on an instance that already has accounts this also closes the setup. */
+export async function acceptDisclaimer(): Promise<SetupState> {
+  const response = await ensureOk(await fetch(`${SETUP_BASE}/disclaimer`, { method: "POST" }));
+  return readJson(response, isSetupState);
+}
+
+/** Closes the setup; the backend answers 409 until the disclaimer is accepted. */
+export async function completeSetup(): Promise<SetupState> {
+  const response = await ensureOk(await fetch(`${SETUP_BASE}/complete`, { method: "POST" }));
+  return readJson(response, isSetupState);
 }
 
 /** Marks read up to the newest notification shown, so one that arrived since stays unread. */

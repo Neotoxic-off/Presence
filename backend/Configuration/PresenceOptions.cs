@@ -34,6 +34,9 @@ internal sealed record PresenceOptions
     /// <summary>The in-app notifications (the header bell).</summary>
     public string NotificationsPath => Path.Combine(DataDirectory, "notifications.json");
 
+    /// <summary>The first-run wizard: disclaimer accepted, setup completed.</summary>
+    public string SetupPath => Path.Combine(DataDirectory, "setup.json");
+
     /// <summary>Where the files without a path setting of their own live: next to the stats.</summary>
     private string DataDirectory => Path.GetDirectoryName(StatsPath) ?? "/data";
 

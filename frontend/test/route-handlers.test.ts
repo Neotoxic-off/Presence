@@ -13,7 +13,7 @@ interface ReceivedRequest {
   body: Buffer;
 }
 
-type Reply = (response: ServerResponse) => void;
+type Reply = (response: ServerResponse, request: IncomingMessage) => void;
 
 function jsonReply(status: number, body: unknown): Reply {
   return (response) => {
@@ -37,7 +37,7 @@ const backend = await startServer((request: IncomingMessage, response: ServerRes
       headers: request.headers,
       body: Buffer.concat(chunks),
     });
-    reply(response);
+    reply(response, request);
   });
 });
 process.env["BACKEND_URL"] = backend.url;
@@ -113,6 +113,11 @@ function cookieAttributes(setCookie: string | null): CookieAttributes {
     secure: parts.includes("Secure"),
     expired: parts.includes("Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
   };
+}
+
+/** The one Set-Cookie header of `name`, null when the response sets none. */
+function cookieNamed(response: Response, name: string): string | null {
+  return response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${name}=`)) ?? null;
 }
 
 async function jsonOf(response: Response): Promise<unknown> {
@@ -307,7 +312,9 @@ describe("login route", () => {
 
     await loginRoute.POST(request);
 
-    const { method, url, headers } = onlyRequest();
+    const [login] = received;
+    assert.ok(login);
+    const { method, url, headers } = login;
     assert.deepEqual(
       [
         method,
@@ -338,7 +345,7 @@ describe("login route", () => {
         {
           status: response.status,
           body: await jsonOf(response),
-          cookie: cookieAttributes(response.headers.get("set-cookie")),
+          cookie: cookieAttributes(cookieNamed(response, "presence_session")),
         },
         {
           status: 200,
@@ -353,6 +360,75 @@ describe("login route", () => {
             expired: false,
           },
         },
+      );
+    });
+  }
+
+  /** Answers the login with a token, then the setup state with `setup`. */
+  function signInThenSetup(setup: Reply): Reply {
+    return (response, request) => {
+      if (request.url === "/api/setup") {
+        setup(response, request);
+        return;
+      }
+      jsonReply(200, { token: "tok-1" })(response, request);
+    };
+  }
+
+  it("asks the backend for the setup state with the new session token", async () => {
+    reply = signInThenSetup(jsonReply(200, { disclaimerAcceptedAt: null, completedAt: null }));
+
+    await loginRoute.POST(loginRequest('{"key":"k"}'));
+
+    const setup = received[1];
+    assert.deepEqual(
+      [received.length, setup?.method, setup?.url, setup?.headers["x-session-token"]],
+      [2, "GET", "/api/setup", "tok-1"],
+    );
+  });
+
+  it("marks a closed setup with a script-readable cookie that lasts as long as the session", async () => {
+    reply = signInThenSetup(
+      jsonReply(200, {
+        disclaimerAcceptedAt: "2026-12-12T10:00:00Z",
+        completedAt: "2026-12-12T10:05:00Z",
+      }),
+    );
+
+    const response = await loginRoute.POST(loginRequest('{"key":"k"}'));
+
+    assert.deepEqual(cookieAttributes(cookieNamed(response, "presence_setup")), {
+      pair: "presence_setup=done",
+      path: true,
+      maxAge: "2592000",
+      httpOnly: false,
+      sameSite: "strict",
+      secure: false,
+      expired: false,
+    });
+  });
+
+  const openSetups: [string, Reply][] = [
+    ["a setup still open", jsonReply(200, { disclaimerAcceptedAt: null, completedAt: null })],
+    ["a setup state the backend refuses", jsonReply(500, { error: "boom" })],
+    [
+      "a setup state that is not JSON",
+      (response): void => {
+        response.writeHead(200).end("<html>");
+      },
+    ],
+    ["an unreachable setup state", UNREACHABLE],
+  ];
+
+  for (const [name, setup] of openSetups) {
+    it(`clears the setup cookie and still signs in on ${name}`, async () => {
+      reply = signInThenSetup(setup);
+
+      const response = await loginRoute.POST(loginRequest('{"key":"k"}'));
+
+      assert.deepEqual(
+        [response.status, cookieAttributes(cookieNamed(response, "presence_setup")).expired],
+        [200, true],
       );
     });
   }

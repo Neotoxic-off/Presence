@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import * as api from "./api.ts";
+import type { SetupState } from "./setup.ts";
 import { demoAccount, demoAchievements } from "../test/fixtures.ts";
 
 interface SentRequest {
@@ -103,6 +104,8 @@ const WEBHOOK: api.Webhook = {
   createdAt: "2026-12-12T10:00:00Z",
 };
 
+const SETUP: SetupState = { disclaimerAcceptedAt: "2026-12-12T10:00:00Z", completedAt: null };
+
 const NOTIFICATIONS: api.NotificationPage = {
   items: [
     {
@@ -183,6 +186,33 @@ describe("endpoints", () => {
       body: null,
       reply: null,
       expected: undefined,
+    },
+    {
+      name: "getSetup reads the setup state",
+      call: () => api.getSetup(),
+      method: "GET",
+      url: "/api/setup",
+      body: null,
+      reply: SETUP,
+      expected: SETUP,
+    },
+    {
+      name: "acceptDisclaimer posts to the disclaimer route and reads the state",
+      call: () => api.acceptDisclaimer(),
+      method: "POST",
+      url: "/api/setup/disclaimer",
+      body: null,
+      reply: SETUP,
+      expected: SETUP,
+    },
+    {
+      name: "completeSetup posts to the complete route and reads the state",
+      call: () => api.completeSetup(),
+      method: "POST",
+      url: "/api/setup/complete",
+      body: null,
+      reply: SETUP,
+      expected: SETUP,
     },
     {
       name: "listNotifications reads the items and the unread count",
@@ -566,6 +596,11 @@ describe("failed responses", () => {
       "reject a webhook entry without its hint",
       (): Promise<unknown> => api.listWebhooks(),
       [{ ...WEBHOOK, hint: undefined }],
+    ],
+    [
+      "reject a setup state whose date is not a string",
+      (): Promise<unknown> => api.getSetup(),
+      { ...SETUP, completedAt: 1 },
     ],
     [
       "reject an unknown online status",
