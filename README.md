@@ -3,63 +3,96 @@
 **Your Steam accounts, in-game around the clock, with no game running.**
 
 Presence keeps any number of Steam accounts "In-Game" on the games you pick,
-racks up playtime toward your goals, farms trading cards and grabs every
-free game the moment it drops. All of it runs from one self-hosted dashboard.
+racks up playtime toward your goals, farms trading cards, grabs every free
+game and DLC the moment it drops, and keeps an eye on each account's security.
+All of it runs from one self-hosted, Big Picture-style dashboard.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
 ## Why Presence
 
 - **Many accounts, many games.** Several games per account, swapped live
-  without logging off. Add a custom "now playing" title if you want one.
+  without logging off. Custom "now playing" title, and an online status per
+  account: human-like, online, away, invisible or offline.
 - **Hour goals.** Set a target per game; a game stops once it hits its target,
   and the account stops once every game is done.
 - **Card farming.** Idles the games that still have card drops, one after the
-  other, the same way ArchiSteamFarm does.
-- **Free games on autopilot.** Spots Steam games and DLC that are 100 % off and
-  adds them to every account. Epic Games Store giveaways get an alert too.
-- **Achievements and health.** Track progress and pin the next achievement
-  you're after. Wallet, VAC bans, limited status and token expiry at a glance.
-- **Discord notifications.** Unlocks, new free games, expiring tokens and a
-  daily recap, in one webhook or one per account.
+  other, the same way ArchiSteamFarm does. The inventory card counts your
+  cards, boosters and gems and estimates their market value.
+- **Free stuff on autopilot.** Steam games and DLC at 100 % off are added to
+  every account, free Points Shop items are claimed daily, and Epic Games
+  Store giveaways get an alert.
+- **Account security.** See every device signed in to each account, revoke the
+  ones you don't know, and get a Discord alert on any new sign-in. Steam Guard,
+  Family View, VAC bans, limited status and wallet at a glance.
+- **Family sharing aware.** Lists your Steam Family and warns when an account
+  idles a borrowed game, which would lock its owner out.
+- **QR sign-in only.** Accounts join by scanning a QR code with the Steam
+  mobile app. Presence never asks for, nor stores, a password.
+- **Discord notifications.** Unlocks, free games, new sign-ins, expiring tokens
+  and a daily recap, in one webhook or one per account.
 - **Human schedules.** Behavior profiles that take breaks like a real player.
-- **Zero VAC risk.** No game process ever runs; Presence speaks the Steam
-  protocol directly.
+- **No game process.** Presence speaks the Steam protocol directly; no game
+  is ever launched or touched.
 
 ![Free games](docs/screenshots/free-games.png)
 
-![Account page](docs/screenshots/account.png)
+![Account page, Steam tab](docs/screenshots/account.png)
+
+![Add an account with a QR code](docs/screenshots/add-account.png)
 
 ## Quick start
 
-Presence ships as one Docker container. With Docker Compose:
+Presence ships as one Docker image, `ghcr.io/neotoxic-off/presence`, for
+amd64 and arm64. Save this as `docker-compose.yml`:
 
-```bash
-cp .env.example .env
-# set ADMIN_KEY in .env, e.g. the output of: openssl rand -base64 32
-docker compose up -d
+```yaml
+services:
+  presence:
+    image: ghcr.io/neotoxic-off/presence:latest
+    restart: unless-stopped
+    environment:
+      # Required. Replace it with the output of: openssl rand -base64 32
+      # (the app refuses to start with this placeholder).
+      ADMIN_KEY: change-me-to-a-long-random-key
+      # DISCORD_WEBHOOK_URL: https://discord.com/api/webhooks/...
+      # AUTO_CLAIM_FREE_GAMES: "true"
+    ports:
+      - "1010:1010"
+    volumes:
+      - presence-data:/data
+
+volumes:
+  presence-data:
 ```
 
-Open `http://<host>:1010`, sign in with your `ADMIN_KEY`, add an account and
-press **Start**. On the first login, approve the sign-in in the Steam mobile
-app (or enter a Steam Guard code). Presence then keeps a refresh token, so
-restarts need neither the password nor Steam Guard.
+Then run `docker compose up -d`. Update with
+`docker compose pull && docker compose up -d`.
 
-On **Dokploy**: create a *Docker Compose* app from this repository, paste
-`.env.example` into the *Environment* tab, set `ADMIN_KEY`, and deploy.
+Tags: `latest` follows `master`, `1.2.3` and `1.2` follow release tags, and
+`sha-<commit>` pins one build.
 
-Bulk import (CSV lines or maFiles) and backup / restore live on the
-**Manage** page.
+Open `http://<host>:1010`, sign in with your `ADMIN_KEY`, press **Add account**
+and scan the QR code with the Steam mobile app (Steam Guard → scan). Pick the
+games and press **Start**. Presence keeps the refresh token and renews it, so
+it never sees nor stores a password.
+
+To build from source instead: clone the repository, copy `.env.example` to
+`.env`, set `ADMIN_KEY` and run `docker compose up -d --build`. On **Dokploy**,
+create a *Docker Compose* app from this repository, paste `.env.example` into
+the *Environment* tab, set `ADMIN_KEY`, and deploy.
+
+Backup / restore lives on the **Manage** page.
 
 ## Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADMIN_KEY` | **required** | Login key, at least 16 characters |
-| `PRESENCE_PORT` | `1010` | Port of the web UI |
+| `PRESENCE_PORT` | `1010` | Port of the web UI when built from source (with the image, edit `ports:`) |
 | `DISCORD_WEBHOOK_URL` | unset | Notifications (an account can use its own) |
-| `AUTO_CLAIM_FREE_GAMES` | `false` | Turn free-game auto-add on from the start |
-| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts stored passwords and secrets |
+| `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games, DLC and Points Shop items on from the start |
+| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens |
 
 All data lives in the `presence-data` volume.
 
@@ -70,8 +103,16 @@ All data lives in the `presence-data` volume.
   `X-Forwarded-Proto: https`.
 - Login uses a random session token in an `httpOnly`, `SameSite=Strict`
   cookie. Failed logins are rate-limited and writes are CSRF-checked.
-- Passwords and shared secrets are encrypted at rest (AES-256-GCM). Backups
-  need the same secrets key to restore elsewhere.
+- Accounts are added only by QR code, approved in the owner's Steam mobile
+  app: a leaked password cannot put an account into Presence.
+- Refresh tokens are encrypted at rest (AES-256-GCM). Backups need the same
+  secrets key to restore elsewhere.
+
+## Disclaimer
+
+Presence is not affiliated with Valve. Idling and running several accounts
+may break the Steam Subscriber Agreement; use it on your own accounts and at
+your own risk.
 
 ## Development
 
@@ -82,4 +123,6 @@ cd backend/tests/Presence.Tests && dotnet test
 ```
 
 Backend: .NET 10 + [SteamKit2](https://github.com/SteamRE/SteamKit).
-Frontend: Next.js, Tailwind CSS and shadcn/ui.
+Frontend: Next.js, Tailwind CSS and shadcn/ui. CI (GitHub Actions) checks
+format, lint and tests on every push and pull request, then publishes the
+image from `master` and `v*` tags.
