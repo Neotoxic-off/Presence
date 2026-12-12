@@ -214,7 +214,9 @@ public sealed class BackupEndpointsTests : ApiTest
     [Fact]
     public async Task Restore_OverThe32MbCap_Returns413()
     {
-        using HttpResponseMessage response = await RestoreAsync(new byte[(32 * Megabyte) + 1]);
+        // Expect: 100-continue lets the server refuse before the body is sent. Without it,
+        // Kestrel answers 413 mid-upload and Linux resets the socket under the client.
+        using HttpResponseMessage response = await RestoreAsync(new byte[(32 * Megabyte) + 1], expectContinue: true);
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
     }
@@ -251,11 +253,16 @@ public sealed class BackupEndpointsTests : ApiTest
         return File.Exists(path) ? await File.ReadAllTextAsync(path) : null;
     }
 
-    private async Task<HttpResponseMessage> RestoreAsync(byte[] zip)
+    private async Task<HttpResponseMessage> RestoreAsync(byte[] zip, bool expectContinue = false)
     {
         using ByteArrayContent body = new(zip);
         body.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
-        return await Host.Client.PostAsync(new Uri("/api/restore", UriKind.RelativeOrAbsolute), body);
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri("/api/restore", UriKind.RelativeOrAbsolute))
+        {
+            Content = body,
+        };
+        request.Headers.ExpectContinue = expectContinue;
+        return await Host.Client.SendAsync(request);
     }
 
     private static byte[] ZipWithContent(params (string Name, string Content)[] entries)
