@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Loader2, Search, Star, X } from "lucide-react";
 
 import { browseCatalog, updateAccount, type CatalogEntry } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
 import { Button } from "@/components/ui/button";
@@ -155,6 +156,7 @@ export function GameCatalog({
         gameName: primary && !/^\d+$/.test(primary.name) ? primary.name : undefined,
         extraAppIds: extras.map((extra) => extra.appId),
       });
+      toast(primary ? `Saved the games of ${username}.` : `Removed the game of ${username}.`);
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -324,11 +326,12 @@ export function GameCatalog({
               </Button>
               <Button
                 className="flex-1 sm:flex-none"
-                variant={primary ? "default" : "destructive"}
+                variant={primary ? "primary" : "destructive"}
                 onClick={() => void handleSave()}
-                disabled={saving || (!primary && appId === 0)}
+                pending={saving}
+                disabled={!primary && appId === 0}
               >
-                {saving ? "Saving…" : primary ? "Save games" : "Remove game"}
+                {primary ? "Save games" : "Remove game"}
               </Button>
             </div>
           </div>

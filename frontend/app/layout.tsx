@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Outfit } from "next/font/google";
+import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit" });
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
 
 /** Dark browser chrome and native controls on every surface. */
 export const viewport: Viewport = {
-  themeColor: "#0e0a14",
+  themeColor: "#08070b",
   colorScheme: "dark",
 };
 
@@ -23,7 +24,10 @@ export default function RootLayout({
 }>): React.JSX.Element {
   return (
     <html lang="en" className={`${outfit.variable} ${geistMono.variable}`}>
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {children}
+        <Toaster />
+      </body>
     </html>
   );
 }

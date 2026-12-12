@@ -73,7 +73,7 @@ export default function LoginPage(): React.JSX.Element {
                 />
               </div>
 
-              <Button type="submit" className="w-full" disabled={loading}>
+              <Button type="submit" variant="primary" className="w-full" pending={loading}>
                 {loading ? "Signing in…" : "Sign in"}
               </Button>
 

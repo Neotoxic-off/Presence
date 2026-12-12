@@ -5,17 +5,19 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { NotificationBell } from "@/components/notification-bell";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
   { href: "/", label: "Home" },
   { href: "/manage", label: "Manage" },
+  { href: "/settings", label: "Settings" },
 ];
 
 /** Page width shared by the header and every page body. */
 export const PAGE_CONTAINER = "mx-auto w-full max-w-[1320px] px-4 sm:px-8 lg:px-14";
 
-/** The Presence mark: a round pastel wheel. */
+/** The Presence mark: the favicon. */
 export function LogoMark({ className }: { className?: string }): React.JSX.Element {
   return <span aria-hidden className={cn("brand-mark size-9 shrink-0", className)} />;
 }
@@ -42,7 +44,7 @@ function NavLinks(): React.JSX.Element {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "shrink-0 rounded-full px-4 py-2 text-[15px] transition-colors sm:px-[18px]",
+              "shrink-0 rounded-full px-4 py-2 text-[15px] transition-colors duration-base ease-out-expo sm:px-[18px]",
               active
                 ? "bg-foreground font-bold text-background"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -65,7 +67,12 @@ export function SiteHeader({ crumb }: SiteHeaderProps): React.JSX.Element {
   const router = useRouter();
 
   return (
-    <header className="sticky top-0 z-10 bg-background/70 backdrop-blur-md">
+    <header className="sticky top-0 z-10">
+      {/* The blur fades out at its bottom edge, so it never cuts a line through the glows. */}
+      <div
+        aria-hidden
+        className="absolute inset-x-0 top-0 -bottom-6 -z-10 bg-background/70 [mask-image:linear-gradient(to_bottom,black_55%,transparent)] backdrop-blur-md"
+      />
       <div className={cn(PAGE_CONTAINER, "flex h-[72px] items-center gap-3 sm:gap-5")}>
         <Link
           href="/"
@@ -81,11 +88,12 @@ export function SiteHeader({ crumb }: SiteHeaderProps): React.JSX.Element {
             {crumb}
           </span>
         )}
+        <NotificationBell className={cn(!crumb && "ml-auto", "max-md:ml-auto")} />
         <Button
           size="sm"
           variant="ghost"
           aria-label="Sign out"
-          className={cn("shrink-0", !crumb && "ml-auto", "max-md:ml-auto")}
+          className="shrink-0"
           onClick={() => {
             void fetch("/auth/logout", { method: "POST" }).then(() => {
               router.replace("/login");

@@ -94,7 +94,6 @@ export function demoAccount(): Account {
     profile: "Nerd",
     onlineStatus: "auto",
     richPresence: null,
-    hasDiscordWebhook: false,
     goalHours: 400,
     goalHoursByApp: { "730": 400, "440": 200 },
     manuallyPaused: false,

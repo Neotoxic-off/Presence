@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import { useEffect, useEffectEvent, useState } from "react";
-import { QrCode, RefreshCw } from "lucide-react";
+import { Check, QrCode, RefreshCw } from "lucide-react";
 
 import { cancelLink, getLink, startLink } from "@/lib/api";
 import { runLinkSession, type LinkClient, type LinkView } from "@/lib/account-link";
+import { linkCountdown, type LinkCountdown } from "@/lib/link-countdown";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -15,6 +16,9 @@ const LINK_CLIENT: LinkClient = { start: startLink, poll: getLink, cancel: cance
 const QR_SIZE = 216;
 /** The frame's p-2 padding (8px) plus its 1px border, on both sides: the code is never clipped. */
 const QR_FRAME_SIZE = QR_SIZE + 2 * (8 + 1);
+const CLOCK_TICK_MS = 1000;
+/** How long the check mark shows before the dialog closes. */
+const LINKED_HOLD_MS = 1200;
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => {
@@ -37,6 +41,87 @@ function statusText(view: LinkView): string {
   }
 }
 
+const RING_RADIUS = 15;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+/** A ring that empties as the code nears its expiry; under reduced motion only the time shows. */
+function CountdownRing({ countdown }: { countdown: LinkCountdown }): React.JSX.Element {
+  return (
+    <span
+      role="timer"
+      aria-label={`The code expires in ${countdown.label}`}
+      className="relative grid size-10 shrink-0 place-items-center"
+    >
+      <svg
+        aria-hidden
+        viewBox="0 0 36 36"
+        className="absolute inset-0 -rotate-90 motion-reduce:hidden"
+      >
+        <circle
+          cx="18"
+          cy="18"
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth="2"
+          className="stroke-border"
+        />
+        <circle
+          cx="18"
+          cy="18"
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={RING_CIRCUMFERENCE * (1 - countdown.fractionLeft)}
+          className="stroke-foreground transition-[stroke-dashoffset] duration-1000 ease-linear"
+        />
+      </svg>
+      <span aria-hidden className="text-[11px] font-medium tabular-nums">
+        {countdown.label}
+      </span>
+    </span>
+  );
+}
+
+/** The QR code, a placeholder while there is none, or a check mark once linked. */
+function QrFrame({ view }: { view: LinkView }): React.JSX.Element {
+  if (view.phase === "linked") {
+    return (
+      <span className="grid size-20 animate-pop place-items-center rounded-full bg-foreground text-background">
+        <Check aria-hidden className="size-10" strokeWidth={2.5} />
+      </span>
+    );
+  }
+  if (view.qrImage && view.phase === "pending") {
+    return (
+      <Image
+        unoptimized
+        src={view.qrImage}
+        alt="QR code to scan with the Steam mobile app"
+        width={QR_SIZE}
+        height={QR_SIZE}
+        className="rounded-sm [image-rendering:pixelated]"
+      />
+    );
+  }
+  return (
+    <QrCode
+      aria-hidden
+      className={cn(
+        "size-16 text-muted-foreground",
+        view.phase === "starting" && "motion-safe:animate-pulse",
+      )}
+    />
+  );
+}
+
+/** When the code went on screen and the last clock tick, for the countdown ring. */
+interface Clock {
+  shownAt: number;
+  now: number;
+}
+
 interface LinkSessionProps {
   username: string | null;
   onLinked: (username: string | null) => void;
@@ -50,11 +135,18 @@ function LinkSession({ username, onLinked, onRetry }: LinkSessionProps): React.J
     qrImage: null,
     username,
     error: null,
+    expiresAt: null,
   });
+  const [clock, setClock] = useState<Clock | null>(null);
 
   const handleChange = useEffectEvent((next: LinkView): void => {
     setView(next);
-    if (next.phase === "linked") onLinked(next.username ?? username);
+    if (next.phase === "pending") {
+      setClock((current) => current ?? { shownAt: Date.now(), now: Date.now() });
+    }
+  });
+  const handleLinked = useEffectEvent((): void => {
+    onLinked(view.username ?? username);
   });
 
   useEffect(() => {
@@ -73,7 +165,34 @@ function LinkSession({ username, onLinked, onRetry }: LinkSessionProps): React.J
     };
   }, [username]);
 
+  const waiting = view.phase === "pending";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      setClock((current) => current && { ...current, now: Date.now() });
+    }, CLOCK_TICK_MS);
+    return (): void => {
+      clearInterval(timer);
+    };
+  }, [waiting]);
+
+  // The check mark stays a moment before the dialog hands over.
+  const linked = view.phase === "linked";
+  useEffect(() => {
+    if (!linked) return;
+    const timer = setTimeout(() => {
+      handleLinked();
+    }, LINKED_HOLD_MS);
+    return (): void => {
+      clearTimeout(timer);
+    };
+  }, [linked]);
+
   const settled = view.phase === "expired" || view.phase === "failed";
+  const countdown =
+    waiting && clock && view.expiresAt
+      ? linkCountdown(view.expiresAt, clock.shownAt, clock.now)
+      : null;
 
   return (
     <div className="flex flex-col items-center gap-3 p-4">
@@ -81,34 +200,24 @@ function LinkSession({ username, onLinked, onRetry }: LinkSessionProps): React.J
         className="grid place-items-center rounded-md border border-border bg-secondary p-2"
         style={{ width: QR_FRAME_SIZE, height: QR_FRAME_SIZE }}
       >
-        {view.qrImage && view.phase === "pending" ? (
-          <Image
-            unoptimized
-            src={view.qrImage}
-            alt="QR code to scan with the Steam mobile app"
-            width={QR_SIZE}
-            height={QR_SIZE}
-            className="rounded-sm [image-rendering:pixelated]"
-          />
-        ) : (
-          <QrCode
-            aria-hidden
-            className={cn(
-              "size-16 text-muted-foreground",
-              view.phase === "starting" && "motion-safe:animate-pulse",
-            )}
-          />
-        )}
+        <QrFrame view={view} />
       </div>
-      <p
-        role="status"
-        className={cn(
-          "text-[13px]",
-          view.phase === "failed" ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        {statusText(view)}
-      </p>
+      <div className="flex min-h-10 items-center gap-3">
+        {countdown && <CountdownRing countdown={countdown} />}
+        <p
+          role="status"
+          className={cn(
+            "text-[13px]",
+            view.phase === "failed"
+              ? "text-destructive"
+              : view.phase === "linked"
+                ? "font-medium text-foreground"
+                : "text-muted-foreground",
+          )}
+        >
+          {statusText(view)}
+        </p>
+      </div>
       {settled && (
         <Button size="sm" onClick={onRetry}>
           <RefreshCw /> New code

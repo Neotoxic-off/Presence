@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Gift } from "lucide-react";
 
 import { claimFreeLicenses, type Account } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -20,20 +21,15 @@ export function FreeLicenses({
   onError: (message: string) => void;
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
 
   const running = account.status !== "Stopped" && account.status !== "Error";
 
   async function claim(): Promise<void> {
     setBusy(true);
-    setResult(null);
     try {
-      const response = await claimFreeLicenses(account.username);
-      setResult(
-        response.granted.length > 0
-          ? `Added ${response.granted.length} game(s) to the account.`
-          : response.message,
-      );
+      // The message names what landed in the library, what was already there
+      // and why the rest did not: Steam's "granted" alone is not proof.
+      toast((await claimFreeLicenses(account.username)).message);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -46,17 +42,17 @@ export function FreeLicenses({
       <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-sm font-semibold">
-            <Gift className="size-3.5" /> Free licenses
+            <Gift className="size-3.5" aria-hidden /> Free licenses
           </p>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {result ??
-              "Adds the announced free-to-play games to this Steam account, so their playtime counts."}
+            Adds the announced free-to-play games to this Steam account, so their playtime counts.
           </p>
         </div>
         <Button
           size="sm"
           variant="secondary"
-          disabled={busy || !running}
+          pending={busy}
+          disabled={!running}
           title={running ? undefined : "Start the account first"}
           onClick={() => void claim()}
         >

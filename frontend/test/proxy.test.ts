@@ -61,6 +61,7 @@ describe("page proxy matcher", () => {
     ["/auth/login", false],
     ["/_next/static/chunk.js", false],
     ["/favicon.ico", false],
+    ["/icon.svg", false],
   ];
 
   for (const [path, matched] of cases) {

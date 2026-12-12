@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { Moon } from "lucide-react";
+import { Moon, QrCode } from "lucide-react";
 
 import { type Account, type AccountStatus } from "@/lib/api";
 import { dropsLeft, goalPercent, todayMinutes } from "@/lib/account-summary";
 import { cn } from "@/lib/utils";
 import { formatHours } from "@/lib/format";
+import { MOTION_BASE_MS, MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
 import { GameCapsule } from "@/components/game-capsule";
 import { HealthPills } from "@/components/health-pills";
 import { PersonaPill } from "@/components/persona-pill";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { StatusLabel, statusRingClass } from "@/components/status-label";
 import { TokenPill } from "@/components/token-pill";
+import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
 import {
   Table,
@@ -145,6 +147,7 @@ function GamesCell({ account }: { account: Account }): React.JSX.Element {
 }
 
 function GoalCell({ account }: { account: Account }): React.JSX.Element {
+  const entering = useEntrance(MOTION_SLOW_MS);
   const percent = goalPercent(account);
   if (percent === null) {
     return <Muted>No goal</Muted>;
@@ -157,7 +160,11 @@ function GoalCell({ account }: { account: Account }): React.JSX.Element {
     >
       <div className="h-1 flex-1 rounded-sm bg-secondary">
         <div
-          className={cn("h-1 rounded-sm", percent >= 100 ? "bg-foreground" : "bg-meter")}
+          className={cn(
+            "h-1 rounded-sm",
+            entering && "animate-fill",
+            percent >= 100 ? "bg-foreground" : "bg-meter",
+          )}
           style={{ width: `${percent}%` }}
         />
       </div>
@@ -197,95 +204,176 @@ function SkeletonRows({ columns }: { columns: number }): React.JSX.Element {
   );
 }
 
+/** Today's hours; keyed on the shown value, so they tick in only when it changes. */
+function TodayHours({ minutes }: { minutes: number }): React.JSX.Element {
+  const today = formatHours(minutes);
+  const ticking = useEntrance(MOTION_BASE_MS, today);
+  return (
+    <span key={today} className={cn("inline-block tabular-nums", ticking && "animate-tick")}>
+      {today}
+    </span>
+  );
+}
+
+function AccountRow({ account, now }: { account: Account; now: Date }): React.JSX.Element {
+  const today = todayMinutes(account, now);
+  return (
+    <TableRow>
+      <TableRowHeader>
+        <AccountCell account={account} />
+      </TableRowHeader>
+      <TableCell>
+        <StatusLabel status={account.status} />
+        {account.lastError && (
+          <p className="mt-0.5 truncate text-xs text-destructive" title={account.lastError}>
+            {account.lastError}
+          </p>
+        )}
+      </TableCell>
+      <TableCell>
+        <GamesCell account={account} />
+      </TableCell>
+      <TableCell className={cn("text-right", today === 0 && "text-muted-foreground")}>
+        <TodayHours minutes={today} />
+      </TableCell>
+      <TableCell className="text-right font-semibold tabular-nums">
+        {formatHours(account.emulatedMinutes)}
+      </TableCell>
+      <TableCell>
+        <GoalCell account={account} />
+      </TableCell>
+      <TableCell>
+        {account.health ? (
+          <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+            <HealthPills health={account.health} />
+          </div>
+        ) : (
+          <Muted>—</Muted>
+        )}
+      </TableCell>
+      <TableCell>
+        <CardDropsCell account={account} />
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** Under `sm`, a card per account: who, its state, its game and today's hours. */
+function AccountCard({ account, now }: { account: Account; now: Date }): React.JSX.Element {
+  const today = todayMinutes(account, now);
+  return (
+    <li className="flex items-center gap-3 rounded-lg border border-border bg-card p-3 shadow-surface">
+      <StatusAvatar account={account} />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <Link
+            href={`/accounts/${encodeURIComponent(account.username)}`}
+            className="min-w-0 truncate font-medium hover:underline"
+          >
+            {account.personaName ?? account.username}
+          </Link>
+          <span className={cn("shrink-0 text-[13px]", today === 0 && "text-muted-foreground")}>
+            <TodayHours minutes={today} /> today
+          </span>
+        </div>
+        <StatusLabel status={account.status} />
+        <p className="truncate text-[13px] text-muted-foreground">
+          {account.appId === 0 ? "No game yet" : <GameNames account={account} />}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+function AccountCards({
+  accounts,
+  now,
+}: {
+  accounts: Account[] | null;
+  now: Date;
+}): React.JSX.Element {
+  if (accounts === null) {
+    return (
+      <ul aria-hidden className="flex flex-col gap-2 sm:hidden">
+        {[0, 1].map((row) => (
+          <li key={row} className="h-[76px] rounded-lg bg-card motion-safe:animate-pulse" />
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <ul aria-labelledby="accounts-heading" className="flex flex-col gap-2 sm:hidden">
+      {sortAccounts(accounts).map((account) => (
+        <AccountCard key={account.username} account={account} now={now} />
+      ))}
+    </ul>
+  );
+}
+
+interface AccountsTableProps {
+  accounts: Account[] | null;
+  /** Opens the QR sign-in that adds an account. */
+  onAdd: () => void;
+}
+
 /** Dashboard view: monitoring only, the actions live on the Manage page. */
-export function AccountsTable({ accounts }: { accounts: Account[] | null }): React.JSX.Element {
-  const columns = COLUMNS.length;
+export function AccountsTable({ accounts, onAdd }: AccountsTableProps): React.JSX.Element {
   const now = new Date();
+  const empty = accounts !== null && accounts.length === 0;
 
   return (
     <section aria-labelledby="accounts-heading" className="flex flex-col gap-2.5">
-      <h2 id="accounts-heading" className="shelf-title">
-        Account details
-        {accounts !== null && accounts.length > 0 && (
-          <span className="ml-1.5 font-normal text-muted-foreground">{accounts.length}</span>
-        )}
-      </h2>
-      {/* A data table scrolls sideways on a phone; browsers make such a scroller keyboard-focusable. */}
-      <div role="region" aria-labelledby="accounts-heading" className="overflow-x-auto rounded-lg">
-        <Table className="min-w-[1000px] table-fixed">
-          <TableHeader>
-            <TableRow>
-              {COLUMNS.map((column) => (
-                <TableHead key={column.label} scope="col" className={column.className}>
-                  {column.label}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {accounts === null ? (
-              <SkeletonRows columns={columns} />
-            ) : accounts.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={columns} className="py-8 text-center text-muted-foreground">
-                  No accounts yet. Add one from Manage to get started.
-                </TableCell>
-              </TableRow>
-            ) : (
-              sortAccounts(accounts).map((account) => {
-                const today = todayMinutes(account, now);
-                return (
-                  <TableRow key={account.username}>
-                    <TableRowHeader>
-                      <AccountCell account={account} />
-                    </TableRowHeader>
-                    <TableCell>
-                      <StatusLabel status={account.status} />
-                      {account.lastError && (
-                        <p
-                          className="mt-0.5 truncate text-xs text-destructive"
-                          title={account.lastError}
-                        >
-                          {account.lastError}
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <GamesCell account={account} />
-                    </TableCell>
-                    <TableCell
-                      className={cn(
-                        "text-right tabular-nums",
-                        today === 0 && "text-muted-foreground",
-                      )}
-                    >
-                      {formatHours(today)}
-                    </TableCell>
-                    <TableCell className="text-right font-semibold tabular-nums">
-                      {formatHours(account.emulatedMinutes)}
-                    </TableCell>
-                    <TableCell>
-                      <GoalCell account={account} />
-                    </TableCell>
-                    <TableCell>
-                      {account.health ? (
-                        <div className="flex flex-wrap gap-x-2 gap-y-0.5">
-                          <HealthPills health={account.health} />
-                        </div>
-                      ) : (
-                        <Muted>—</Muted>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <CardDropsCell account={account} />
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="accounts-heading" className="shelf-title">
+          Account details
+          {accounts !== null && accounts.length > 0 && (
+            <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
+              {accounts.length}
+            </span>
+          )}
+        </h2>
+        {/* The screen's one primary action while there is no account yet. */}
+        <Button size="sm" variant={empty ? "primary" : "outline"} onClick={onAdd}>
+          <QrCode aria-hidden />
+          Add account
+        </Button>
       </div>
+      {empty ? (
+        <p className="rounded-lg border border-border bg-card px-4 py-8 text-center text-muted-foreground">
+          No accounts yet. Add one by scanning a QR code with the Steam app.
+        </p>
+      ) : (
+        <>
+          <AccountCards accounts={accounts} now={now} />
+          {/* A data table scrolls sideways; browsers make such a scroller keyboard-focusable. */}
+          <div
+            role="region"
+            aria-labelledby="accounts-heading"
+            className="hidden overflow-x-auto rounded-lg sm:block"
+          >
+            <Table className="min-w-[1000px] table-fixed">
+              <TableHeader>
+                <TableRow>
+                  {COLUMNS.map((column) => (
+                    <TableHead key={column.label} scope="col" className={column.className}>
+                      {column.label}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {accounts === null ? (
+                  <SkeletonRows columns={COLUMNS.length} />
+                ) : (
+                  sortAccounts(accounts).map((account) => (
+                    <AccountRow key={account.username} account={account} now={now} />
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </>
+      )}
     </section>
   );
 }

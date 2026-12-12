@@ -4,13 +4,14 @@ import { useRef, useState } from "react";
 import { Download, TriangleAlert, Upload } from "lucide-react";
 
 import { restoreBackup } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 /**
  * Zip export/import of everything that can't be rebuilt: accounts, goals,
- * stats, activity log and the refresh tokens. Artwork and the Steam catalog
- * are left out — they re-download on their own.
+ * stats, activity log, webhooks, notifications and the refresh tokens.
+ * Artwork and the Steam catalog are left out — they re-download on their own.
  */
 export function BackupPanel({
   onError,
@@ -18,7 +19,6 @@ export function BackupPanel({
   onError: (message: string) => void;
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   async function restore(file: File): Promise<void> {
@@ -32,10 +32,9 @@ export function BackupPanel({
     }
 
     setBusy(true);
-    setDone(null);
     try {
       const result = await restoreBackup(file);
-      setDone(`${result.restored} file(s) restored — workers restarted.`);
+      toast(`${result.restored} file(s) restored — workers restarted.`);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -48,8 +47,8 @@ export function BackupPanel({
       <CardHeader className="border-b border-divider px-3.5 py-3">
         <CardTitle className="text-sm font-semibold">Backup</CardTitle>
         <CardDescription>
-          Accounts, goals, stats, activity log and refresh tokens. Artwork and the app catalog are
-          not included — they re-download on their own.
+          Accounts, goals, stats, activity log, Discord webhooks, notifications and refresh tokens.
+          Artwork and the app catalog are not included — they re-download on their own.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 p-3.5">
@@ -75,18 +74,17 @@ export function BackupPanel({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy}
+            pending={busy}
             onClick={() => fileInput.current?.click()}
           >
-            <Upload /> {busy ? "Restoring…" : "Restore…"}
+            {!busy && <Upload />} Restore…
           </Button>
-          {done && <span className="text-xs text-success">{done}</span>}
         </div>
 
         <p className="flex items-start gap-2 text-xs text-warning">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-          The archive holds the accounts&apos; Steam refresh tokens, encrypted with the secrets key.
-          Restoring on another server needs the same key.
+          The archive holds the accounts&apos; Steam refresh tokens and the webhook URLs, encrypted
+          with the secrets key. Restoring on another server needs the same key.
         </p>
       </CardContent>
     </Card>

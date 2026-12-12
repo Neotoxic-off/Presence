@@ -1,23 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, ViewTransition } from "react";
 import { useParams } from "next/navigation";
 import { Gamepad2, Moon, Pause, Play, Settings, Square, TriangleAlert } from "lucide-react";
 
-import {
-  isBehaviorProfile,
-  pauseAccount,
-  resumeAccount,
-  startAccount,
-  stopAccount,
-  updateAccount,
-  type Account,
-  type BehaviorProfile,
-} from "@/lib/api";
+import { isBehaviorProfile, updateAccount, type Account, type BehaviorProfile } from "@/lib/api";
 import { subscribeToAccounts } from "@/lib/accounts-stream";
 import { goalPercent, isLive } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
+import { toast } from "@/lib/toast";
+import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
+import { useAccountControl } from "@/lib/use-account-control";
 import { cn } from "@/lib/utils";
+import { accountTransitionName } from "@/lib/view-transition";
 import { AccountSettings } from "@/components/account-settings";
 import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
@@ -30,7 +25,7 @@ import { HealthPills } from "@/components/health-pills";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
-import { StatusLabel, statusRingClass } from "@/components/status-label";
+import { StatusCaption, StatusLabel, statusRingClass } from "@/components/status-label";
 import { TrendChart } from "@/components/trend-chart";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
@@ -67,6 +62,7 @@ function ProfileControl({
     setSaving(true);
     try {
       await updateAccount(username, { profile: value });
+      toast("Saved the play schedule.");
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -99,8 +95,8 @@ function ProfileControl({
             <option value="Nerd">Nerd</option>
             <option value="Shared">Shared account</option>
           </select>
-          <Button size="sm" onClick={() => void save()} disabled={!dirty || saving}>
-            {saving ? "Saving…" : "Save"}
+          <Button size="sm" onClick={() => void save()} disabled={!dirty} pending={saving}>
+            Save
           </Button>
         </div>
       </div>
@@ -109,6 +105,7 @@ function ProfileControl({
 }
 
 function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
+  const entering = useEntrance(MOTION_SLOW_MS);
   if (account.emulatedByGame.length === 0) {
     return (
       <p className="rounded-lg border border-border bg-card px-3.5 py-3 text-[13px] text-muted-foreground">
@@ -140,7 +137,7 @@ function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
               </div>
               <div className="mt-1 h-1 rounded-sm bg-secondary">
                 <div
-                  className="h-1 rounded-sm bg-meter"
+                  className={cn("h-1 rounded-sm bg-meter", entering && "animate-fill")}
                   style={{
                     width: `${Math.max(2, (game.minutes / maxMinutes) * 100)}%`,
                   }}
@@ -180,6 +177,201 @@ function TokenWarning({ account }: { account: Account }): React.JSX.Element | nu
   );
 }
 
+interface HeroActionsProps {
+  account: Account;
+  onError: (message: string) => void;
+  onPickGames: () => void;
+  onSettings: () => void;
+}
+
+/** Catalog and settings, then the run-state buttons; Start or Resume is the page's one primary. */
+function HeroActions({
+  account,
+  onError,
+  onPickGames,
+  onSettings,
+}: HeroActionsProps): React.JSX.Element {
+  const { pending, control } = useAccountControl(account, onError);
+  const running = account.status !== "Stopped" && account.status !== "Error";
+  const busy = pending !== null;
+
+  return (
+    <div className="flex w-full items-center gap-2 sm:w-auto">
+      <Button
+        size="icon"
+        variant="outline"
+        aria-label="Pick games"
+        title="Pick games from the catalog"
+        onClick={onPickGames}
+      >
+        <Gamepad2 />
+      </Button>
+      <Button
+        size="icon"
+        variant="outline"
+        aria-label="Settings"
+        title="Settings"
+        onClick={onSettings}
+      >
+        <Settings />
+      </Button>
+      {running &&
+        (account.manuallyPaused ? (
+          <Button
+            variant="primary"
+            className="flex-1 xs:flex-none"
+            pending={pending === "resume"}
+            disabled={busy}
+            onClick={() => {
+              control("resume");
+            }}
+          >
+            {pending !== "resume" && <Play />} Resume
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            className="flex-1 xs:flex-none"
+            title="Lets you launch the real game without disconnecting"
+            pending={pending === "pause"}
+            disabled={busy}
+            onClick={() => {
+              control("pause");
+            }}
+          >
+            {pending !== "pause" && <Pause />} Pause
+          </Button>
+        ))}
+      {running ? (
+        <Button
+          variant="outline"
+          className="flex-1 xs:flex-none"
+          pending={pending === "stop"}
+          disabled={busy}
+          onClick={() => {
+            control("stop");
+          }}
+        >
+          {pending !== "stop" && <Square />} Stop
+        </Button>
+      ) : (
+        <Button
+          variant="primary"
+          className="flex-1 xs:flex-none"
+          pending={pending === "start"}
+          disabled={busy}
+          onClick={() => {
+            control("start");
+          }}
+        >
+          {pending !== "start" && <Play />} Start
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Live reads from the breathing dot and the words; every other state from its icon and label. */
+function HeroStatus({ account }: { account: Account | null }): React.JSX.Element {
+  if (account === null) {
+    return <span className="text-[13px] text-muted-foreground">Loading…</span>;
+  }
+  if (account.status === "InGame") {
+    return (
+      <span className="flex items-center gap-2 text-[13px]">
+        <span aria-hidden className="live-dot" />
+        <StatusCaption status={account.status} />
+      </span>
+    );
+  }
+  return <StatusLabel status={account.status} className="text-[13px]" />;
+}
+
+interface AccountHeroProps {
+  /** From the URL: known before the account loads, so the dashboard tile can morph in at once. */
+  username: string;
+  account: Account | null;
+  actions: React.ReactNode;
+}
+
+/** Avatar and name over the blurred game art; the dashboard tile of the account morphs into it. */
+function AccountHero({ username, account, actions }: AccountHeroProps): React.JSX.Element {
+  return (
+    <ViewTransition name={accountTransitionName(username)} share="morph" default="none">
+      <div className="relative isolate flex min-h-[200px] flex-wrap items-end gap-x-5 gap-y-4 overflow-hidden rounded-tile bg-card p-5 shadow-surface sm:p-7">
+        {account && (
+          <span
+            aria-hidden
+            className="absolute inset-0 -z-10 scale-[1.15] blur-[28px] brightness-[.65] *:size-full *:rounded-none *:object-cover"
+          >
+            <GameCapsule key={account.appId} appId={account.appId} variant="hero" />
+          </span>
+        )}
+        <span
+          aria-hidden
+          className="absolute inset-0 -z-10 bg-[linear-gradient(to_top,var(--background),transparent_70%)]"
+        />
+        <div className="flex min-w-0 basis-full items-center gap-4 lg:flex-1 lg:basis-0">
+          <span
+            className={cn(
+              "grid size-[84px] shrink-0 place-items-center rounded-full p-1",
+              account ? statusRingClass(account.status) : "bg-quiet",
+            )}
+          >
+            <PlayerAvatar
+              username={username}
+              name={account?.personaName ?? null}
+              className="size-full border-4 border-background text-2xl"
+            />
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="truncate text-[32px] leading-[1.1] font-extrabold tracking-[-0.02em] sm:text-[44px]">
+              {account?.personaName ?? username}
+            </h1>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <HeroStatus account={account} />
+              <span className="truncate font-mono text-xs text-muted-foreground">{username}</span>
+            </div>
+          </div>
+        </div>
+        {actions}
+      </div>
+    </ViewTransition>
+  );
+}
+
+/** One item per fact the numbers below don't already repeat: what it plays, how it looks on Steam, when it sleeps. */
+function AccountFacts({ account }: { account: Account }): React.JSX.Element {
+  return (
+    <div className="-mt-1 flex animate-rise flex-wrap items-center gap-x-4 gap-y-1.5">
+      <Pill icon={<Gamepad2 />} title={`App ${account.appId}`}>
+        {account.gameName ?? `App ${account.appId}`}
+        {account.extraAppIds.length > 0 && (
+          <span className="text-muted-foreground">+{account.extraAppIds.length}</span>
+        )}
+      </Pill>
+      <PersonaPill state={account.personaState} />
+      <TokenPill account={account} />
+      <HealthPills health={account.health} />
+      {account.profile !== "Custom" ? (
+        <Pill tone="muted" icon={<Moon />}>
+          {account.profile} schedule
+        </Pill>
+      ) : (
+        account.humanizeHours > 0 && (
+          <Pill tone="muted" icon={<Moon />}>
+            {account.humanizeHours} h breaks/day
+          </Pill>
+        )
+      )}
+    </div>
+  );
+}
+
+/** Fades the tab strip's edges on a phone, where it scrolls sideways under the page margin. */
+const TAB_EDGE_FADE =
+  "max-sm:[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1.5rem),transparent)]";
+
 export default function AccountDashboard(): React.JSX.Element {
   const params = useParams<{ username: string }>();
   const username = decodeURIComponent(params.username);
@@ -207,16 +399,6 @@ export default function AccountDashboard(): React.JSX.Element {
     [username],
   );
 
-  async function run(action: () => Promise<void>): Promise<void> {
-    try {
-      await action();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Request failed");
-    }
-  }
-
-  const running = account !== null && account.status !== "Stopped" && account.status !== "Error";
-
   const steamMinutes = account?.steamPlaytimeMinutes ?? null;
   const emulatedShare =
     account && steamMinutes !== null && steamMinutes > 0
@@ -231,132 +413,28 @@ export default function AccountDashboard(): React.JSX.Element {
       <main className={`${PAGE_CONTAINER} flex flex-col gap-5 pt-7 pb-14`}>
         <ErrorBanner message={error} />
 
-        {account === null ? (
-          <p className="text-sm text-muted-foreground">{error ? "" : `Loading '${username}'…`}</p>
-        ) : (
-          <>
-            {/* Hero over the game's banner. Phone: avatar and name, then the
-                actions. From lg up the blocks sit on one row. */}
-            <div
-              className={cn(
-                "relative isolate flex min-h-[200px] flex-wrap items-end gap-x-5 gap-y-4 overflow-hidden rounded-tile p-5 sm:p-7",
-                account.status === "InGame" && "shadow-live",
-              )}
-            >
-              <span className="absolute inset-0 -z-10 *:size-full *:rounded-none *:object-cover">
-                <GameCapsule key={account.appId} appId={account.appId} variant="hero" />
-              </span>
-              <span
-                aria-hidden
-                className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgb(14_10_20/0.94)_25%,rgb(14_10_20/0.6)_60%,rgb(14_10_20/0.35))]"
+        <AccountHero
+          username={username}
+          account={account}
+          actions={
+            account && (
+              <HeroActions
+                account={account}
+                onError={setError}
+                onPickGames={() => {
+                  setCatalogOpen(true);
+                }}
+                onSettings={() => {
+                  setEditTarget((current) => (current ? null : account));
+                }}
               />
-              <div className="flex min-w-0 basis-full items-center gap-4 lg:flex-1 lg:basis-0">
-                <span
-                  className={cn(
-                    "grid size-[84px] shrink-0 place-items-center rounded-full p-1",
-                    statusRingClass(account.status),
-                  )}
-                >
-                  <PlayerAvatar
-                    username={account.username}
-                    name={account.personaName}
-                    className="size-full border-4 border-background text-2xl"
-                  />
-                </span>
-                <div className="min-w-0">
-                  <h1 className="truncate text-[32px] leading-[1.1] font-extrabold tracking-[-0.02em] sm:text-[44px]">
-                    {account.personaName ?? account.username}
-                  </h1>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {account.username}
-                  </p>
-                </div>
-              </div>
-              <div className="flex w-full items-center gap-2 sm:w-auto">
-                <Button
-                  size="icon"
-                  variant="outline"
-                  aria-label="Pick games"
-                  title="Pick games from the catalog"
-                  onClick={() => {
-                    setCatalogOpen(true);
-                  }}
-                >
-                  <Gamepad2 />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="outline"
-                  aria-label="Settings"
-                  title="Settings"
-                  onClick={() => {
-                    setEditTarget((current) => (current ? null : account));
-                  }}
-                >
-                  <Settings />
-                </Button>
-                {running &&
-                  (account.manuallyPaused ? (
-                    <Button
-                      className="flex-1 xs:flex-none"
-                      onClick={() => void run(() => resumeAccount(account.username))}
-                    >
-                      <Play /> Resume
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      className="flex-1 xs:flex-none"
-                      title="Lets you launch the real game without disconnecting"
-                      onClick={() => void run(() => pauseAccount(account.username))}
-                    >
-                      <Pause /> Pause
-                    </Button>
-                  ))}
-                {running ? (
-                  <Button
-                    variant="outline"
-                    className="flex-1 xs:flex-none"
-                    onClick={() => void run(() => stopAccount(account.username))}
-                  >
-                    <Square /> Stop
-                  </Button>
-                ) : (
-                  <Button
-                    className="flex-1 xs:flex-none"
-                    onClick={() => void run(() => startAccount(account.username))}
-                  >
-                    <Play /> Start
-                  </Button>
-                )}
-              </div>
-            </div>
+            )
+          }
+        />
 
-            {/* One item per fact, and only facts the numbers below don't already
-                repeat: what it plays, how it looks on Steam, when it sleeps. */}
-            <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              <StatusLabel status={account.status} />
-              <Pill icon={<Gamepad2 />} title={`App ${account.appId}`}>
-                {account.gameName ?? `App ${account.appId}`}
-                {account.extraAppIds.length > 0 && (
-                  <span className="text-muted-foreground">+{account.extraAppIds.length}</span>
-                )}
-              </Pill>
-              <PersonaPill state={account.personaState} />
-              <TokenPill account={account} />
-              <HealthPills health={account.health} />
-              {account.profile !== "Custom" ? (
-                <Pill tone="muted" icon={<Moon />}>
-                  {account.profile} schedule
-                </Pill>
-              ) : (
-                account.humanizeHours > 0 && (
-                  <Pill tone="muted" icon={<Moon />}>
-                    {account.humanizeHours} h breaks/day
-                  </Pill>
-                )
-              )}
-            </div>
+        {account && (
+          <>
+            <AccountFacts account={account} />
 
             {editTarget && (
               <AccountSettings
@@ -385,31 +463,38 @@ export default function AccountDashboard(): React.JSX.Element {
             <ErrorBanner message={account.lastError} />
             <TokenWarning account={account} />
 
-            <Tabs
-              idPrefix={TABS_ID}
-              items={[
-                { value: "overview", label: "Overview" },
-                {
-                  value: "achievements",
-                  label: "Achievements",
-                  hint: account.achievements
-                    ? `${account.achievements.unlocked}/${account.achievements.total}`
-                    : undefined,
-                },
-                {
-                  value: "games",
-                  label: "Games",
-                  hint: String(1 + account.extraAppIds.length),
-                },
-                { value: "session", label: "Session" },
-                { value: "steam", label: "Steam" },
-              ]}
-              value={tab}
-              onChange={setTab}
-            />
+            <div className="animate-rise" style={{ "--i": 1 }}>
+              <Tabs
+                idPrefix={TABS_ID}
+                className={TAB_EDGE_FADE}
+                items={[
+                  { value: "overview", label: "Overview" },
+                  {
+                    value: "achievements",
+                    label: "Achievements",
+                    hint: account.achievements
+                      ? `${account.achievements.unlocked}/${account.achievements.total}`
+                      : undefined,
+                  },
+                  {
+                    value: "games",
+                    label: "Games",
+                    hint: String(1 + account.extraAppIds.length),
+                  },
+                  { value: "session", label: "Session" },
+                  { value: "steam", label: "Steam" },
+                ]}
+                value={tab}
+                onChange={setTab}
+              />
+            </div>
 
             {tab === "overview" && (
-              <div {...tabPanelProps(TABS_ID, "overview")} className="flex flex-col gap-6">
+              <div
+                {...tabPanelProps(TABS_ID, "overview")}
+                className="flex animate-rise flex-col gap-6"
+                style={{ "--i": 2 }}
+              >
                 <StatStrip
                   className="grid-cols-1 sm:grid-cols-3"
                   stats={[
@@ -442,7 +527,11 @@ export default function AccountDashboard(): React.JSX.Element {
             )}
 
             {tab === "achievements" && (
-              <div {...tabPanelProps(TABS_ID, "achievements")}>
+              <div
+                {...tabPanelProps(TABS_ID, "achievements")}
+                className="animate-rise"
+                style={{ "--i": 2 }}
+              >
                 <Achievements
                   key={account.appId}
                   username={account.username}
@@ -455,7 +544,11 @@ export default function AccountDashboard(): React.JSX.Element {
             )}
 
             {tab === "games" && (
-              <div {...tabPanelProps(TABS_ID, "games")} className="flex flex-col gap-6">
+              <div
+                {...tabPanelProps(TABS_ID, "games")}
+                className="flex animate-rise flex-col gap-6"
+                style={{ "--i": 2 }}
+              >
                 <GameGoals
                   key={`${account.appId}-${account.extraAppIds.join(",")}`}
                   account={account}
@@ -481,7 +574,11 @@ export default function AccountDashboard(): React.JSX.Element {
             )}
 
             {tab === "session" && (
-              <div {...tabPanelProps(TABS_ID, "session")} className="flex flex-col gap-6">
+              <div
+                {...tabPanelProps(TABS_ID, "session")}
+                className="flex animate-rise flex-col gap-6"
+                style={{ "--i": 2 }}
+              >
                 <ProfileControl
                   key={`${account.username}-${account.profile}`}
                   username={account.username}
@@ -505,7 +602,11 @@ export default function AccountDashboard(): React.JSX.Element {
             )}
 
             {tab === "steam" && (
-              <div {...tabPanelProps(TABS_ID, "steam")}>
+              <div
+                {...tabPanelProps(TABS_ID, "steam")}
+                className="animate-rise"
+                style={{ "--i": 2 }}
+              >
                 {/* Remounts when the session goes live or drops, so a freshly started account loads its data. */}
                 <SteamTab
                   key={isLive(account.status) ? "live" : "off"}

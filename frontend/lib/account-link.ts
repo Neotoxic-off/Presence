@@ -12,6 +12,8 @@ export interface LinkView {
   qrImage: string | null;
   username: string | null;
   error: string | null;
+  /** When the sign-in expires (ISO date); null until the backend hands out the first code. */
+  expiresAt: string | null;
 }
 
 export interface LinkClient {
@@ -37,6 +39,7 @@ function nextView(view: LinkView, progress: LinkProgress): LinkView {
     qrImage: progress.qrImage ?? view.qrImage,
     username: progress.username ?? view.username,
     error: progress.error,
+    expiresAt: view.expiresAt,
   };
 }
 
@@ -103,6 +106,7 @@ export async function runLinkSession(options: LinkSessionOptions): Promise<void>
     qrImage: null,
     username: options.username,
     error: null,
+    expiresAt: null,
   };
   emit(starting);
 
@@ -114,7 +118,12 @@ export async function runLinkSession(options: LinkSessionOptions): Promise<void>
     return;
   }
 
-  const first: LinkView = { ...starting, phase: "pending", qrImage: started.qrImage };
+  const first: LinkView = {
+    ...starting,
+    phase: "pending",
+    qrImage: started.qrImage,
+    expiresAt: started.expiresAt,
+  };
   const status = await pollUntilSettled(started.id, first, options);
   if (status === "pending") {
     // Best effort: an unscanned sign-in also expires on the backend by itself.

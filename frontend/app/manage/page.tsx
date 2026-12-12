@@ -8,7 +8,6 @@ import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { AccountList } from "@/components/account-list";
 import { AccountSettings } from "@/components/account-settings";
-import { BackupPanel } from "@/components/backup-panel";
 import { ErrorBanner } from "@/components/error-banner";
 import { GameCatalog } from "@/components/game-catalog";
 import { LinkDialog } from "@/components/link-dialog";
@@ -85,6 +84,7 @@ export default function ManagePage(): React.JSX.Element {
             Manage
           </h1>
           <Button
+            variant="primary"
             onClick={() => {
               setLinkTarget({ username: null });
             }}
@@ -106,8 +106,6 @@ export default function ManagePage(): React.JSX.Element {
             setLinkTarget({ username: account.username });
           }}
         />
-
-        <BackupPanel onError={setError} />
       </main>
 
       {linkTarget && (

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Layers } from "lucide-react";
 
 import { updateAccount, type Account } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { GameCapsule } from "@/components/game-capsule";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -41,6 +42,7 @@ export function CardFarming({
     setSaving(true);
     try {
       await updateAccount(account.username, { farmCards: next });
+      toast(next ? "Card farming on." : "Card farming off.");
     } catch (err) {
       setEnabled(!next);
       onError(err instanceof Error ? err.message : "Could not save the setting");
@@ -64,7 +66,7 @@ export function CardFarming({
           <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
             <input
               type="checkbox"
-              className="size-4 accent-[var(--primary)]"
+              className="size-4 accent-foreground"
               checked={enabled}
               disabled={saving}
               onChange={(event) => void toggle(event.target.checked)}

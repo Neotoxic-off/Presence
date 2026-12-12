@@ -19,6 +19,7 @@ import {
   type FreePointsItem,
   type InventoryReport,
 } from "@/lib/steam-insights";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
 import { TileBadge } from "@/components/game-tile";
@@ -55,12 +56,10 @@ function PointsCard({ username }: { username: string }): React.JSX.Element {
   const [message, setMessage] = useState<string | null>(null);
 
   async function claim(): Promise<void> {
-    if (claiming) {
-      return;
-    }
     setClaiming(true);
     try {
-      setMessage((await claimPointsItems(username)).message);
+      setMessage(null);
+      toast((await claimPointsItems(username)).message);
       load.reload();
     } catch (error) {
       const failure = insightFailureOf(error);
@@ -100,13 +99,8 @@ function PointsCard({ username }: { username: string }): React.JSX.Element {
               ))}
             </ul>
           )}
-          <Button
-            size="sm"
-            aria-disabled={claiming}
-            className="self-start aria-disabled:opacity-50"
-            onClick={() => void claim()}
-          >
-            <Gift /> {claiming ? "Claiming…" : "Claim free items"}
+          <Button size="sm" className="self-start" pending={claiming} onClick={() => void claim()}>
+            {!claiming && <Gift />} Claim free items
           </Button>
           <p role="status" className="text-[13px] empty:hidden">
             {message}

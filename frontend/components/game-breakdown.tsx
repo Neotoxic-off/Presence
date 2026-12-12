@@ -1,6 +1,8 @@
 "use client";
 
 import { formatHours } from "@/lib/format";
+import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
+import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
 
 export interface GameSlice {
@@ -41,6 +43,7 @@ function rank(games: GameSlice[]): BreakdownRow[] {
  * names each row, so no per-game color is needed.
  */
 export function GameBreakdown({ games }: { games: GameSlice[] }): React.JSX.Element | null {
+  const entering = useEntrance(MOTION_SLOW_MS);
   const rows = rank(games);
   if (rows.length === 0) return null;
 
@@ -76,7 +79,7 @@ export function GameBreakdown({ games }: { games: GameSlice[] }): React.JSX.Elem
               </div>
               <div className="mt-1 h-1 rounded-sm bg-secondary">
                 <div
-                  className="h-1 rounded-sm bg-meter"
+                  className={cn("h-1 rounded-sm bg-meter", entering && "animate-fill")}
                   style={{ width: `${Math.max(2, (row.minutes / largest) * 100)}%` }}
                 />
               </div>

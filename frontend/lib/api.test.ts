@@ -82,6 +82,28 @@ const LINK_START: api.LinkStart = {
   expiresAt: "2026-12-12T10:00:00Z",
 };
 
+const WEBHOOK: api.Webhook = {
+  id: "w1",
+  name: "Main",
+  hint: "discord.com/…/1234",
+  createdAt: "2026-12-12T10:00:00Z",
+};
+
+const NOTIFICATIONS: api.NotificationPage = {
+  items: [
+    {
+      id: 2,
+      at: "2026-12-12T10:00:00Z",
+      username: "alice",
+      title: "New sign-in",
+      detail: "Pixel 9",
+      level: "warning",
+    },
+    { id: 1, at: "2026-12-12T09:00:00Z", username: null, title: "Free", detail: "", level: "info" },
+  ],
+  unread: 1,
+};
+
 const LINK_PROGRESS: api.LinkProgress = {
   status: "pending",
   qrImage: "data:image/png;base64,BBB",
@@ -111,6 +133,60 @@ describe("endpoints", () => {
       body: null,
       reply: [ACCOUNT],
       expected: [ACCOUNT],
+    },
+    {
+      name: "listWebhooks reads the webhook list",
+      call: () => api.listWebhooks(),
+      method: "GET",
+      url: "/api/settings/webhooks",
+      body: null,
+      reply: [WEBHOOK],
+      expected: [WEBHOOK],
+    },
+    {
+      name: "addWebhook posts the name and URL and reads the entry",
+      call: () => api.addWebhook("Main", "https://discord.com/api/webhooks/1/t"),
+      method: "POST",
+      url: "/api/settings/webhooks",
+      body: JSON.stringify({ name: "Main", url: "https://discord.com/api/webhooks/1/t" }),
+      reply: WEBHOOK,
+      expected: WEBHOOK,
+    },
+    {
+      name: "deleteWebhook deletes by escaped id",
+      call: () => api.deleteWebhook("a/b"),
+      method: "DELETE",
+      url: "/api/settings/webhooks/a%2Fb",
+      body: null,
+      reply: null,
+      expected: undefined,
+    },
+    {
+      name: "testWebhook posts to the webhook's test route",
+      call: () => api.testWebhook("w1"),
+      method: "POST",
+      url: "/api/settings/webhooks/w1/test",
+      body: null,
+      reply: null,
+      expected: undefined,
+    },
+    {
+      name: "listNotifications reads the items and the unread count",
+      call: () => api.listNotifications(),
+      method: "GET",
+      url: "/api/notifications",
+      body: null,
+      reply: NOTIFICATIONS,
+      expected: NOTIFICATIONS,
+    },
+    {
+      name: "markNotificationsRead posts the newest id seen",
+      call: () => api.markNotificationsRead(42),
+      method: "POST",
+      url: "/api/notifications/read",
+      body: '{"upTo":42}',
+      reply: null,
+      expected: undefined,
     },
     {
       name: "listEvents asks for the given number of events",
@@ -497,6 +573,16 @@ describe("failed responses", () => {
       "reject an unknown sign-in status",
       (): Promise<unknown> => api.getLink("s1"),
       { ...LINK_PROGRESS, status: "x" },
+    ],
+    [
+      "reject a notification of an unknown level",
+      (): Promise<unknown> => api.listNotifications(),
+      { ...NOTIFICATIONS, items: [{ ...NOTIFICATIONS.items[0], level: "debug" }] },
+    ],
+    [
+      "reject a webhook entry without its hint",
+      (): Promise<unknown> => api.listWebhooks(),
+      [{ ...WEBHOOK, hint: undefined }],
     ],
     [
       "reject an unknown online status",

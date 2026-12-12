@@ -5,6 +5,7 @@ import { Target } from "lucide-react";
 
 import { updateAccount, type Account } from "@/lib/api";
 import { formatHours } from "@/lib/format";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
             .filter(([, hours]) => hours > 0),
         ),
       });
+      toast("Saved the hour goals.");
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -83,8 +85,8 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
               A game that reaches its goal stops being announced. Empty = farm forever.
             </p>
           </div>
-          <Button size="sm" onClick={() => void save()} disabled={!dirty || saving}>
-            {saving ? "Saving…" : "Save goals"}
+          <Button size="sm" onClick={() => void save()} disabled={!dirty} pending={saving}>
+            Save goals
           </Button>
         </div>
 
@@ -107,14 +109,16 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
                       )}
                     </p>
                     <p className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
-                      {formatHours(minutes)}
+                      <span key={minutes} className="inline-block animate-tick">
+                        {formatHours(minutes)}
+                      </span>
                       {goal > 0 && ` / ${goal} h`}
                     </p>
                   </div>
                   <div className="mt-1 h-1 rounded-sm bg-secondary">
                     <div
                       className={cn(
-                        "h-1 rounded-sm transition-[width] duration-500 motion-reduce:transition-none",
+                        "h-1 animate-fill rounded-sm",
                         done ? "bg-foreground" : "bg-meter",
                       )}
                       style={{ width: `${goal > 0 ? Math.max(2, percent) : 0}%` }}

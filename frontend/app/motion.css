@@ -1,0 +1,144 @@
+/*
+ * Motion: one easing family, three durations, a few mount-only keyframes.
+ * Animations play when an element is inserted, never on a plain re-render
+ * (the dashboard re-renders on every stream push). Only transform, opacity
+ * and filter animate. Nothing loops except the live dot.
+ */
+@theme static {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --transition-duration-press: 80ms;
+  --transition-duration-fast: 120ms;
+  --transition-duration-base: 200ms;
+  --transition-duration-slow: 420ms;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes tick {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+
+/* Staggered entrance: set `--i` (0, 1, 2...) per item; the delay stops growing after 8. */
+@utility animate-rise {
+  animation: rise var(--transition-duration-slow) var(--ease-out-expo) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 45ms);
+}
+
+@utility animate-fade {
+  animation: fade var(--transition-duration-base) var(--ease-out-expo) both;
+}
+
+@utility animate-fade-out {
+  animation: fade var(--transition-duration-fast) var(--ease-in-out) reverse both;
+}
+
+@utility animate-pop {
+  animation: pop 180ms var(--ease-out-expo) both;
+}
+
+/* A bar that grows from its left edge, e.g. a progress meter. */
+@utility animate-fill {
+  transform-origin: left;
+  animation: fill var(--transition-duration-slow) var(--ease-out-expo) both;
+}
+
+/* A value that changed: remount it (`key={value}`) to replay. */
+@utility animate-tick {
+  animation: tick var(--transition-duration-base) var(--ease-out-expo) both;
+}
+
+@utility animate-menu {
+  transform-origin: top right;
+  animation: menu-in var(--transition-duration-fast) var(--ease-out-expo) both;
+}
+
+/* The live status: a pink dot whose ring breathes out. */
+@utility live-dot {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: var(--live);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: var(--live);
+    animation: breathe 2.4s var(--ease-out-expo) infinite;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease-in-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

@@ -11,6 +11,7 @@ import {
   type SignInSession,
   type SteamGuardState,
 } from "@/lib/steam-insights";
+import { toast } from "@/lib/toast";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { TileBadge } from "@/components/game-tile";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,7 @@ function SessionRow({
         <p className="truncate text-[13px] text-muted-foreground">{sessionDetails(session)}</p>
       </div>
       {session.isPresence ? (
-        <TileBadge tone="live" title="The session Presence runs on">
+        <TileBadge tone="lavender" title="The session Presence runs on">
           This app
         </TileBadge>
       ) : (
@@ -106,11 +107,12 @@ function RevokeDialog({
           </Button>
           <Button
             variant="destructive"
-            aria-disabled={busy}
+            pending={busy && !otherInFlight}
+            aria-disabled={otherInFlight}
             className="aria-disabled:opacity-50"
             onClick={onConfirm}
           >
-            {busy && !otherInFlight ? "Revoking…" : "Revoke"}
+            Revoke
           </Button>
         </div>
       </div>
@@ -144,7 +146,8 @@ export function SecurityCard({ username }: { username: string }): React.JSX.Elem
     try {
       await revokeSession(username, session.id);
       setRevoked((ids) => [...ids, session.id]);
-      setNotice(`${session.deviceName} was signed out of Steam.`);
+      setNotice(null);
+      toast(`${session.deviceName} was signed out of Steam.`);
       focusHeading.current = true;
     } catch (error) {
       const failure = insightFailureOf(error);

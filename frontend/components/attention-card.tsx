@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ShieldCheck, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 
 import type { Account } from "@/lib/api";
-import { needsAttention, tokenHint } from "@/components/token-pill";
+import { needsAttention } from "@/lib/dashboard-summary";
+import { tokenHint } from "@/components/token-pill";
 import { PlayerAvatar } from "@/components/player-avatar";
 
 /** Why this account is on the list — the worst reason wins. */
@@ -24,15 +25,6 @@ function reason(account: Account): string {
     return account.lastError ?? "Worker in error";
   }
   return "Family View on — parental controls limit this account";
-}
-
-function AllHealthy(): React.JSX.Element {
-  return (
-    <p className="flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-[13px] text-muted-foreground">
-      <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
-      All accounts healthy
-    </p>
-  );
 }
 
 function FlaggedAccount({ account }: { account: Account }): React.JSX.Element {
@@ -60,19 +52,20 @@ function FlaggedAccount({ account }: { account: Account }): React.JSX.Element {
 
 /**
  * Accounts that will stop working without a human: dead or dying tokens,
- * workers left in error and Family View locks. One quiet line when everything is healthy.
+ * workers left in error and Family View locks. Nothing at all when every account is healthy.
  */
-export function AttentionCard({ accounts }: { accounts: Account[] }): React.JSX.Element {
+export function AttentionCard({ accounts }: { accounts: Account[] }): React.JSX.Element | null {
   const flagged = accounts.filter(needsAttention);
 
   if (flagged.length === 0) {
-    return <AllHealthy />;
+    return null;
   }
 
   return (
     <section
+      id="attention"
       aria-labelledby="attention-heading"
-      className="rounded-lg border border-border bg-card"
+      className="scroll-mt-24 rounded-lg border border-border bg-card shadow-surface"
     >
       <h2
         id="attention-heading"
@@ -80,7 +73,7 @@ export function AttentionCard({ accounts }: { accounts: Account[] }): React.JSX.
       >
         <TriangleAlert className="size-3.5" aria-hidden />
         Needs attention
-        <span className="font-normal text-muted-foreground">{flagged.length}</span>
+        <span className="font-normal text-muted-foreground tabular-nums">{flagged.length}</span>
       </h2>
       <ul>
         {flagged.map((account) => (

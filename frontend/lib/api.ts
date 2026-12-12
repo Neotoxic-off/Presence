@@ -126,8 +126,6 @@ export interface Account {
   profile: BehaviorProfile;
   onlineStatus: OnlineStatus;
   richPresence: Record<string, string> | null;
-  /** True when this account posts to its own Discord webhook instead of the global one. */
-  hasDiscordWebhook: boolean;
   goalHours: number;
   /** Target emulated hours per announced app, keyed by app id. */
   goalHoursByApp: Record<string, number>;
@@ -188,8 +186,6 @@ export interface AccountInput {
   goalHours?: number;
   /** Replaces the whole per-app goal map; app id → hours, 0 removes the goal. */
   goalHoursByApp?: Record<string, number>;
-  /** Per-account Discord webhook; "" clears it back to the global one. */
-  discordWebhookUrl?: string | undefined;
   /** Profile "playing" text, max 64 chars; "" turns it off. */
   customGameTitle?: string;
   farmCards?: boolean;
@@ -204,6 +200,8 @@ export interface FreeLicenseResult {
    * no free package listed on the store.
    */
   storeOnly?: number[] | null;
+  /** Requested but already in the account's library, so never asked for. */
+  alreadyOwned?: number[] | null;
 }
 
 export interface FreeGame {
@@ -222,6 +220,8 @@ export interface FreeGamesResponse {
   lastRefresh: string | null;
   /** Claim the free games on every account (running now, or at its next start), unattended. */
   autoClaim: boolean;
+  /** Running account username → the listed games already in its library. */
+  owned?: Record<string, number[]>;
 }
 
 /** A giveaway on another launcher. Alert only: claim it on the store page. */
@@ -263,6 +263,39 @@ export interface ActivityEvent {
 
 export interface RestoreResult {
   restored: number;
+}
+
+/** A Discord webhook as the backend shows it: never its URL, only a hint. */
+export interface Webhook {
+  id: string;
+  name: string;
+  /** "discord.com/…/1234": the end of the webhook id, to tell webhooks apart. */
+  hint: string;
+  /** ISO date. */
+  createdAt: string;
+}
+
+/** Mirrors the levels of backend/Notifications/NotificationFeed.cs. */
+const NOTIFICATION_LEVELS = ["success", "info", "warning", "error"] as const;
+
+export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
+
+/** A copy of a Discord notification, shown under the header bell. */
+export interface AppNotification {
+  id: number;
+  /** ISO date. */
+  at: string;
+  /** The account it is about; null for app-wide events (free games, start/stop). */
+  username: string | null;
+  title: string;
+  detail: string;
+  level: NotificationLevel;
+}
+
+export interface NotificationPage {
+  /** Newest first. */
+  items: AppNotification[];
+  unread: number;
 }
 
 export const isBehaviorProfile: Guard<BehaviorProfile> = oneOf(BEHAVIOR_PROFILES);
@@ -316,7 +349,6 @@ const isAccount = objectOf<Account>({
   profile: isBehaviorProfile,
   onlineStatus: isOnlineStatus,
   richPresence: nullable(recordOf(isString)),
-  hasDiscordWebhook: isBoolean,
   goalHours: isNumber,
   goalHoursByApp: recordOf(isNumber),
   manuallyPaused: isBoolean,
@@ -393,6 +425,7 @@ const isFreeLicenseResult = objectOf<FreeLicenseResult>({
   granted: arrayOf(isNumber),
   message: isString,
   storeOnly: optional(nullable(arrayOf(isNumber))),
+  alreadyOwned: optional(nullable(arrayOf(isNumber))),
 });
 
 const isFreeGamesResponse = objectOf<FreeGamesResponse>({
@@ -407,6 +440,7 @@ const isFreeGamesResponse = objectOf<FreeGamesResponse>({
   ),
   lastRefresh: nullable(isString),
   autoClaim: isBoolean,
+  owned: optional(recordOf(arrayOf(isNumber))),
 });
 
 const isStoreGiveaways = arrayOf(
@@ -423,6 +457,29 @@ const isStoreGiveaways = arrayOf(
 );
 
 const isRestoreResult = objectOf<RestoreResult>({ restored: isNumber });
+
+const isWebhook = objectOf<Webhook>({
+  id: isString,
+  name: isString,
+  hint: isString,
+  createdAt: isString,
+});
+
+const isNotificationPage = objectOf<NotificationPage>({
+  items: arrayOf(
+    objectOf<AppNotification>({
+      id: isNumber,
+      at: isString,
+      username: nullable(isString),
+      title: isString,
+      detail: isString,
+      level: oneOf(NOTIFICATION_LEVELS),
+    }),
+  ),
+  unread: isNumber,
+});
+
+const WEBHOOK_BASE = "/api/settings/webhooks";
 
 const BASE = "/api/accounts";
 const LINK_BASE = "/api/links";
@@ -664,4 +721,46 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     }),
   );
   return readJson(response, isRestoreResult);
+}
+
+export async function listWebhooks(): Promise<Webhook[]> {
+  const response = await ensureOk(await fetch(WEBHOOK_BASE, { cache: "no-store" }));
+  return readJson(response, arrayOf(isWebhook));
+}
+
+/** Adds a webhook; the backend answers 400 for a bad name or URL and 409 past 10 webhooks. */
+export async function addWebhook(name: string, url: string): Promise<Webhook> {
+  const response = await ensureOk(
+    await fetch(WEBHOOK_BASE, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, url }),
+    }),
+  );
+  return readJson(response, isWebhook);
+}
+
+export async function deleteWebhook(id: string): Promise<void> {
+  await ensureOk(await fetch(`${WEBHOOK_BASE}/${encodeURIComponent(id)}`, { method: "DELETE" }));
+}
+
+/** Sends a test message to this webhook only; 502 when Discord refuses it. */
+export async function testWebhook(id: string): Promise<void> {
+  await ensureOk(await fetch(`${WEBHOOK_BASE}/${encodeURIComponent(id)}/test`, { method: "POST" }));
+}
+
+export async function listNotifications(): Promise<NotificationPage> {
+  const response = await ensureOk(await fetch("/api/notifications", { cache: "no-store" }));
+  return readJson(response, isNotificationPage);
+}
+
+/** Marks read up to the newest notification shown, so one that arrived since stays unread. */
+export async function markNotificationsRead(upTo: number): Promise<void> {
+  await ensureOk(
+    await fetch("/api/notifications/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ upTo }),
+    }),
+  );
 }

@@ -1,99 +1,142 @@
 import Link from "next/link";
+import { ViewTransition } from "react";
 
 import { cn } from "@/lib/utils";
 
 type TileSize = "large" | "medium" | "small";
 
-const TILE_SIZES: Record<TileSize, string> = {
-  large: "h-[min(258px,48vw)] w-[min(460px,85vw)]",
-  medium: "h-[min(180px,42vw)] w-[min(320px,75vw)]",
-  small: "h-[140px] w-[min(300px,75vw)]",
+const TILE_WIDTHS: Record<TileSize, string> = {
+  large: "w-[min(460px,85vw)]",
+  medium: "w-[min(320px,75vw)]",
+  small: "w-[min(300px,75vw)]",
+};
+
+const ART_HEIGHTS: Record<TileSize, string> = {
+  large: "h-[min(258px,48vw)]",
+  medium: "h-[min(180px,42vw)]",
+  small: "h-[140px]",
 };
 
 const NAME_SIZES: Record<TileSize, string> = {
-  large: "text-[26px] uppercase sm:text-[34px]",
-  medium: "text-xl uppercase sm:text-[22px]",
-  small: "text-lg",
+  large: "text-lg",
+  medium: "text-base",
+  small: "text-[15px]",
 };
 
 interface GameTileProps {
   /** Artwork filling the tile; decorative, the name says what it is. */
   art: React.ReactNode;
+  /** Shown under the art, which often already carries the game's logo. */
   name: React.ReactNode;
+  /** A second line under the name, e.g. the lead session's facts. */
+  caption?: React.ReactNode;
   size?: TileSize;
-  /** Pink ring and glow of a live session. */
+  /** A live session: breathing dot in the chip, pink glow on hover and focus. */
   live?: boolean;
-  /** Small chip over the top-left corner, e.g. "kestrel · 6.5 h today". */
+  /** Small dark chip over the bottom-left corner, e.g. "kestrel · 6.5 h today". */
   chip?: React.ReactNode;
   /** Pill over the top-right corner, e.g. FREE. */
   badge?: React.ReactNode;
   href?: string;
   /** Opens `href` in a new tab, as a store page. */
   external?: boolean;
+  /** Position in its shelf: the tile rises in on mount, staggered by it. */
+  index?: number;
+  /** View-transition name shared with the page this tile opens, so the art morphs into it. */
+  transitionName?: string;
 }
 
-const TILE_BASE =
-  "relative block shrink-0 overflow-hidden rounded-tile bg-secondary motion-safe:transition-transform motion-safe:duration-200";
+/*
+ * Hovered or focused, a tile lifts and its art lights up while its row-mates
+ * dim. Only transform, filter and opacity move.
+ */
+const TILE =
+  "game-tile group/tile flex shrink-0 flex-col gap-2 rounded-tile transition-[filter] duration-base ease-out-expo in-[.shelf-row:has(.game-tile:is(:hover,:focus-visible))]:[&:not(:hover,:focus-visible)]:brightness-60";
 
-const INTERACTIVE = "motion-safe:hover:-translate-y-1 motion-safe:focus-visible:-translate-y-1";
+const ART_BOX =
+  "relative block w-full rounded-tile transition-transform duration-[240ms] ease-out-expo motion-safe:group-hover/tile:-translate-y-1 motion-safe:group-hover/tile:scale-105 motion-safe:group-focus-visible/tile:-translate-y-1 motion-safe:group-focus-visible/tile:scale-105";
 
-/** A rounded game tile over its art, as on a TV shelf. */
+/* The glow sits on a pseudo-element whose opacity animates, not on box-shadow itself. */
+const LIVE_GLOW =
+  "after:pointer-events-none after:absolute after:inset-0 after:rounded-tile after:opacity-0 after:shadow-live after:transition-opacity after:duration-[240ms] group-hover/tile:after:opacity-100 group-focus-visible/tile:after:opacity-100";
+
+const ART =
+  "absolute inset-0 brightness-75 saturate-85 transition-[filter] duration-[240ms] ease-out-expo group-hover/tile:brightness-100 group-hover/tile:saturate-100 group-focus-visible/tile:brightness-100 group-focus-visible/tile:saturate-100 *:size-full *:rounded-none *:object-cover";
+
+/** A rounded game tile over its art, as on a TV shelf, with its name underneath. */
 export function GameTile({
   art,
   name,
+  caption,
   size = "medium",
   live = false,
   chip,
   badge,
   href,
   external = false,
+  index,
+  transitionName,
 }: GameTileProps): React.JSX.Element {
-  const className = cn(
-    TILE_BASE,
-    TILE_SIZES[size],
-    live && "shadow-live",
-    href !== undefined && INTERACTIVE,
+  const artBox = (
+    <span className={cn(ART_BOX, ART_HEIGHTS[size], live && LIVE_GLOW)}>
+      <span className="absolute inset-0 overflow-hidden rounded-tile bg-secondary">
+        <span className={ART}>{art}</span>
+        {chip && <span aria-hidden className="tile-scrim absolute inset-0" />}
+      </span>
+      {badge && <span className="absolute top-3 right-3">{badge}</span>}
+      {chip && (
+        <span className="absolute inset-x-3 bottom-3 flex">
+          <span
+            title={typeof chip === "string" ? chip : undefined}
+            className="inline-flex min-w-0 items-center gap-2 rounded-full bg-background/80 px-3 py-1 text-[13px] text-foreground backdrop-blur-sm"
+          >
+            {live && <span aria-hidden className="live-dot" />}
+            <span className="truncate">{chip}</span>
+          </span>
+        </span>
+      )}
+    </span>
   );
 
   const content = (
     <>
-      <span className="absolute inset-0 *:size-full *:rounded-none *:object-cover">{art}</span>
-      <span aria-hidden className="tile-scrim absolute inset-0" />
-      {/* Chip and badge share the top row, so a long chip truncates instead of running under the badge. */}
-      <span className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
-        {chip && (
-          <span
-            title={typeof chip === "string" ? chip : undefined}
-            className="min-w-0 truncate rounded-full bg-[rgb(20_12_28/0.78)] px-3 py-1 text-sm text-foreground backdrop-blur-sm"
-          >
-            {chip}
+      {transitionName === undefined ? (
+        artBox
+      ) : (
+        <ViewTransition name={transitionName} share="morph" default="none">
+          {artBox}
+        </ViewTransition>
+      )}
+      <span className="flex min-w-0 flex-col px-1 leading-tight">
+        <span className={cn("truncate font-semibold", NAME_SIZES[size])}>{name}</span>
+        {caption && (
+          <span className="mt-1 line-clamp-2 text-[13px] text-muted-foreground tabular-nums">
+            {caption}
           </span>
         )}
-        {badge && <span className="ml-auto shrink-0">{badge}</span>}
-      </span>
-      <span
-        className={cn(
-          "absolute right-4 bottom-3.5 left-4 line-clamp-2 leading-tight font-extrabold tracking-[0.03em] text-white [text-shadow:0_2px_14px_rgb(0_0_0/0.5)]",
-          NAME_SIZES[size],
-        )}
-      >
-        {name}
       </span>
     </>
   );
 
+  const className = cn(TILE, TILE_WIDTHS[size], index !== undefined && "animate-rise");
+  const style: React.CSSProperties | undefined = index === undefined ? undefined : { "--i": index };
+
   if (href === undefined) {
-    return <div className={className}>{content}</div>;
+    return (
+      <div className={className} style={style}>
+        {content}
+      </div>
+    );
   }
   if (external) {
     return (
-      <a href={href} target="_blank" rel="noreferrer" className={className}>
+      <a href={href} target="_blank" rel="noreferrer" className={className} style={style}>
         {content}
       </a>
     );
   }
   return (
-    <Link href={href} className={className}>
+    <Link href={href} className={className} style={style}>
       {content}
     </Link>
   );

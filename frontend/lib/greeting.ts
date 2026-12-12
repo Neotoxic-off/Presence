@@ -13,14 +13,3 @@ export function greeting(now: Date): string {
   }
   return "Good evening.";
 }
-
-/** The headline's second line: how many accounts are in-game right now. */
-export function inGameHeadline(inGame: number, total: number): string {
-  if (total === 0) {
-    return "No accounts yet.";
-  }
-  if (inGame === 0) {
-    return "No account is in-game.";
-  }
-  return inGame === 1 ? "1 account is in-game." : `${inGame} accounts are in-game.`;
-}

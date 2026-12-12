@@ -11,38 +11,55 @@ import {
   type Account,
   type FreeGame,
 } from "@/lib/api";
+import { claimableCount, freeGameKind, type FreeGameKind } from "@/lib/free-games";
+import { toast } from "@/lib/toast";
 import { GameCapsule } from "@/components/game-capsule";
 import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
 import { Button } from "@/components/ui/button";
 
-/** How a free game is claimed: the corner pill's words, tone and hint. */
-function claimKind(game: FreeGame): {
-  label: string;
-  tone: "live" | "mint" | "peach";
-  hint: string;
-} {
-  if (game.permanentlyFree) {
-    return { label: "Free-to-play", tone: "live", hint: "Can be claimed from here" };
-  }
-  if (game.packageId) {
-    return {
-      label: "Free to keep",
-      tone: "mint",
-      hint: "Giveaway — claimed through the store with its free package",
-    };
-  }
-  return {
-    label: "Store only",
+/** Each kind's corner pill: its words, tone and how it is claimed. */
+const KIND_BADGES: Record<
+  FreeGameKind,
+  { label: string; tone: "lavender" | "mint" | "peach"; hint: string }
+> = {
+  "free-to-play": {
+    label: "Free-to-play",
+    tone: "lavender",
+    hint: "Free-to-play: claimed from here over the Steam session",
+  },
+  giveaway: {
+    label: "Giveaway",
+    tone: "mint",
+    hint: "Free to keep for a while: claimed through the store with its free package",
+  },
+  "store-only": {
+    label: "Store page only",
     tone: "peach",
     hint: "Store-side giveaway with no free package listed — take it from the store page",
-  };
-}
+  },
+};
 
-function FreeGameTile({ game }: { game: FreeGame }): React.JSX.Element {
-  const kind = claimKind(game);
+/** Shown instead of the kind once the chosen account owns the game: nothing left to claim. */
+const IN_LIBRARY_BADGE = {
+  label: "In library",
+  tone: "live",
+  hint: "Already in this account's library",
+} as const;
+
+function FreeGameTile({
+  game,
+  index,
+  owned,
+}: {
+  game: FreeGame;
+  index: number;
+  owned: boolean;
+}): React.JSX.Element {
+  const kind = owned ? IN_LIBRARY_BADGE : KIND_BADGES[freeGameKind(game)];
   return (
     <GameTile
       size="small"
+      index={index}
       href={`https://store.steampowered.com/app/${game.appId}`}
       external
       art={<GameCapsule appId={game.appId} variant="hero" />}
@@ -56,6 +73,10 @@ function FreeGameTile({ game }: { game: FreeGame }): React.JSX.Element {
   );
 }
 
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
+
 /**
  * Games that cost nothing right now, found by the backend's store sweep, with
  * a one-click claim on a running account. Free-to-play licences come over the
@@ -65,19 +86,24 @@ function FreeGameTile({ game }: { game: FreeGame }): React.JSX.Element {
 export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.Element | null {
   const [games, setGames] = useState<FreeGame[] | null>(null);
   const [autoClaim, setAutoClaim] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  // Running account username → listed games already in its library.
+  const [owned, setOwned] = useState<Record<string, number[]>>({});
+  const [busy, setBusy] = useState<"claim" | "refresh" | null>(null);
   const [target, setTarget] = useState("");
 
   const running = accounts.filter(
     (account) => account.status !== "Stopped" && account.status !== "Error",
   );
+  // The chosen account may have stopped since: fall back to the first running one.
+  const targetAccount =
+    running.find((account) => account.username === target) ?? running[0] ?? null;
 
   useEffect(() => {
     listFreeGames().then(
       (response) => {
         setGames(response.games);
         setAutoClaim(response.autoClaim);
+        setOwned(response.owned ?? {});
       },
       () => {
         setGames([]);
@@ -85,27 +111,41 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
     );
   }, []);
 
-  async function run(action: () => Promise<void>): Promise<void> {
-    setBusy(true);
-    setMessage(null);
+  async function claim(username: string): Promise<void> {
+    setBusy("claim");
     try {
-      await action();
+      // The backend names the account, what landed, what it already owned and
+      // why the rest did not — a count here would imply store-only giveaways
+      // reached the account.
+      const result = await claimFreeGames(username);
+      toast(result.message);
+      // Only games seen in the library count: they stop being offered at once.
+      setOwned((current) => ({
+        ...current,
+        [username]: [
+          ...(current[username] ?? []),
+          ...result.granted,
+          ...(result.alreadyOwned ?? []),
+        ],
+      }));
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Request failed");
+      toast(`Claim failed: ${errorText(err, "request failed")}`);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  async function claim(): Promise<void> {
-    const username = target || running[0]?.username;
-    if (!username) {
-      return;
+  async function refresh(): Promise<void> {
+    setBusy("refresh");
+    try {
+      const response = await refreshFreeGames();
+      setGames(response.games);
+      setOwned(response.owned ?? {});
+    } catch (err) {
+      toast(`Store sweep failed: ${errorText(err, "request failed")}`);
+    } finally {
+      setBusy(null);
     }
-    // The backend names the account, what landed, and why the rest did not —
-    // a count here would imply store-only giveaways reached the account.
-    const result = await claimFreeGames(username);
-    setMessage(result.message);
   }
 
   async function toggleAutoClaim(enabled: boolean): Promise<void> {
@@ -115,7 +155,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
       setAutoClaim(response.autoClaim);
     } catch (err) {
       setAutoClaim(!enabled);
-      setMessage(err instanceof Error ? err.message : "Could not save the setting");
+      toast(errorText(err, "Could not save the setting"));
     }
   }
 
@@ -125,27 +165,32 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
     return null;
   }
 
+  const targetOwned = targetAccount ? (owned[targetAccount.username] ?? []) : [];
+  const claimable = claimableCount(games, targetOwned);
+  // The account picker stays while any account could still claim something.
+  const anyClaimable = claimableCount(games, []) > 0;
+
   return (
     <Shelf
       id="free-games-heading"
       title={
         <>
           Free right now
-          <span className="font-normal text-muted-foreground">{games.length}</span>
+          <span className="font-normal text-muted-foreground tabular-nums">{games.length}</span>
         </>
       }
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          {running.length > 0 && games.length > 0 && (
+          {targetAccount && anyClaimable && (
             <>
               <label className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
                 Claim on
                 <select
-                  value={target || (running[0]?.username ?? "")}
+                  value={targetAccount.username}
                   onChange={(event) => {
                     setTarget(event.target.value);
                   }}
-                  className="h-8 min-w-0 rounded-md border border-input bg-card px-2 text-[13px] text-foreground hover:border-meter"
+                  className="h-8 min-w-0 rounded-md border border-input bg-card px-2 text-[13px] text-foreground hover:border-foreground"
                 >
                   {running.map((account) => (
                     <option key={account.username} value={account.username}>
@@ -154,9 +199,20 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
                   ))}
                 </select>
               </label>
-              <Button size="sm" disabled={busy} onClick={() => void run(claim)}>
-                Claim all
-              </Button>
+              {claimable > 0 ? (
+                /* The dashboard's one primary action: there is something to claim. */
+                <Button
+                  size="sm"
+                  variant="primary"
+                  pending={busy === "claim"}
+                  disabled={busy !== null}
+                  onClick={() => void claim(targetAccount.username)}
+                >
+                  Claim all ({claimable} on {targetAccount.personaName ?? targetAccount.username})
+                </Button>
+              ) : (
+                <span className="text-[13px] text-muted-foreground">All in library</span>
+              )}
             </>
           )}
           <Button
@@ -164,14 +220,11 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
             variant="outline"
             aria-label="Sweep the store now"
             title="Sweep the store now (takes about a minute)"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                setGames((await refreshFreeGames()).games);
-              })
-            }
+            pending={busy === "refresh"}
+            disabled={busy !== null}
+            onClick={() => void refresh()}
           >
-            <RefreshCw />
+            {busy !== "refresh" && <RefreshCw />}
           </Button>
         </div>
       }
@@ -181,10 +234,10 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
           Nothing free at the moment. The store is swept a few times a day.
         </p>
       ) : (
-        <ul aria-label="Free games" className="shelf-row">
-          {games.map((game) => (
+        <ul aria-label="Free games" className="shelf-row items-start">
+          {games.map((game, index) => (
             <li key={game.appId}>
-              <FreeGameTile game={game} />
+              <FreeGameTile game={game} index={index} owned={targetOwned.includes(game.appId)} />
             </li>
           ))}
         </ul>
@@ -195,14 +248,10 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
           type="checkbox"
           checked={autoClaim}
           onChange={(event) => void toggleAutoClaim(event.target.checked)}
-          className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
+          className="mt-0.5 size-4 shrink-0 accent-[var(--foreground)]"
         />
         Auto-add free games and DLC to every account (stopped ones at their next start)
       </label>
-
-      <p role="status" className="text-[13px] text-muted-foreground empty:hidden">
-        {message}
-      </p>
     </Shelf>
   );
 }

@@ -3,12 +3,19 @@
 import Link from "next/link";
 import { EllipsisVertical, Gamepad2, Play, QrCode, Settings, Square, Trash2 } from "lucide-react";
 
-import { deleteAccount, startAccount, stopAccount, type Account } from "@/lib/api";
+import { deleteAccount, type Account } from "@/lib/api";
+import { toast } from "@/lib/toast";
+import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
+import { useAccountControl } from "@/lib/use-account-control";
 import { GameNames, StatusAvatar, sortAccounts } from "@/components/accounts-table";
 import { StatusLabel } from "@/components/status-label";
 import { TokenPill } from "@/components/token-pill";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
+import { cn } from "@/lib/utils";
+
+/** The rows' staggered entrance: slow duration plus the longest delay (motion.css). */
+const ENTRANCE_MS = MOTION_SLOW_MS + 8 * 45;
 
 interface AccountActions {
   onPickGames: (account: Account) => void;
@@ -25,11 +32,14 @@ function RowActions({
   onError,
 }: AccountActions & { account: Account }): React.JSX.Element {
   const running = account.status !== "Stopped" && account.status !== "Error";
+  const { pending, control } = useAccountControl(account, onError);
+  const name = account.personaName ?? account.username;
 
   // The SSE stream picks up the state change; nothing to refresh here.
-  async function run(action: () => Promise<void>): Promise<void> {
+  async function remove(): Promise<void> {
     try {
-      await action();
+      await deleteAccount(account.username);
+      toast(`Deleted ${name}.`);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Request failed");
     }
@@ -42,9 +52,12 @@ function RowActions({
           size="sm"
           variant="outline"
           aria-label={`Stop ${account.username}`}
-          onClick={() => void run(() => stopAccount(account.username))}
+          pending={pending === "stop"}
+          onClick={() => {
+            control("stop");
+          }}
         >
-          <Square /> Stop
+          {pending !== "stop" && <Square />} Stop
         </Button>
       ) : account.appId === 0 ? (
         <Button
@@ -60,9 +73,12 @@ function RowActions({
         <Button
           size="sm"
           aria-label={`Start ${account.username}`}
-          onClick={() => void run(() => startAccount(account.username))}
+          pending={pending === "start"}
+          onClick={() => {
+            control("start");
+          }}
         >
-          <Play /> Start
+          {pending !== "start" && <Play />} Start
         </Button>
       )}
       <Menu
@@ -103,7 +119,7 @@ function RowActions({
           destructive
           onClick={() => {
             if (window.confirm(`Delete '${account.username}'? Its stored token is removed too.`)) {
-              void run(() => deleteAccount(account.username));
+              void remove();
             }
           }}
         >
@@ -114,19 +130,30 @@ function RowActions({
   );
 }
 
+function accountHref(account: Account): string {
+  return `/accounts/${encodeURIComponent(account.username)}`;
+}
+
 function AccountRow({
   account,
+  entrance,
   ...actions
-}: AccountActions & { account: Account }): React.JSX.Element {
+}: AccountActions & { account: Account; entrance: number | null }): React.JSX.Element {
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-divider px-3.5 py-2.5 last:border-b-0">
+    <li
+      className={cn(
+        "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-divider px-3.5 py-2.5 transition-colors duration-fast last:border-b-0 hover:bg-row-hover",
+        entrance !== null && "animate-rise",
+      )}
+      style={entrance === null ? undefined : { "--i": entrance }}
+    >
       <div className="flex min-w-[12rem] flex-1 items-center gap-2.5">
-        <StatusAvatar account={account} />
+        {/* A bigger target for the mouse; keyboard and screen readers use the name's link. */}
+        <Link href={accountHref(account)} tabIndex={-1} aria-hidden className="shrink-0">
+          <StatusAvatar account={account} />
+        </Link>
         <div className="min-w-0">
-          <Link
-            href={`/accounts/${encodeURIComponent(account.username)}`}
-            className="block truncate font-medium hover:underline"
-          >
+          <Link href={accountHref(account)} className="block truncate font-medium hover:underline">
             {account.personaName ?? account.username}
           </Link>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -174,10 +201,28 @@ export function AccountList({ accounts, ...actions }: AccountListProps): React.J
     );
   }
 
+  return <AccountRows accounts={accounts} {...actions} />;
+}
+
+/**
+ * The rows rise in once, when the list first shows. A row the sort moves later is
+ * re-inserted in the DOM, which would replay its animation, so the class goes after.
+ */
+function AccountRows({
+  accounts,
+  ...actions
+}: AccountActions & { accounts: Account[] }): React.JSX.Element {
+  const entering = useEntrance(ENTRANCE_MS);
+
   return (
     <ul aria-label="Accounts" className="rounded-lg border border-border bg-card">
-      {sortAccounts(accounts).map((account) => (
-        <AccountRow key={account.username} account={account} {...actions} />
+      {sortAccounts(accounts).map((account, index) => (
+        <AccountRow
+          key={account.username}
+          account={account}
+          entrance={entering ? index : null}
+          {...actions}
+        />
       ))}
     </ul>
   );

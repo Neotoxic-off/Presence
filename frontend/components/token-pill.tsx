@@ -79,10 +79,3 @@ export function TokenPill({
     </Pill>
   );
 }
-
-/** True when the account needs a human: dead token, no way to log on, or Family View locking it. */
-export function needsAttention(account: Account): boolean {
-  return (
-    account.status === "Error" || account.tokenState !== "ok" || account.health?.familyView === true
-  );
-}

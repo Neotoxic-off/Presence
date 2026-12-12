@@ -1,49 +1,51 @@
 @import "tailwindcss";
+@import "./motion.css";
 
 /*
- * "Big Picture" theme: one dark theme, no light variant. Near-black violet
- * base under soft pastel glows. Pink is reserved for live status (--live)
- * and primary actions (--primary); lavender, mint and peach mark
- * secondary states. Contrast on --card: foreground 16:1, muted 10.7:1,
- * live 8.6:1, dark text on primary 8.4:1, input border on background 3.3:1,
- * focus ring 9:1.
+ * "Big Picture" theme: one dark theme, no light variant. Near-black neutral
+ * base. Pink is a rare signal: the live dot, one primary action per screen
+ * and the in-game number. Lavender, mint and peach mark secondary states.
+ * Contrast on --card: foreground 15.9:1, muted 7.7:1, shelf 5.3:1, live 8.9:1,
+ * destructive 6.8:1, dark text on primary 8.4:1, input border 3.4:1,
+ * white focus outline 19.2:1. On --popover: muted 7.3:1, shelf 5:1.
  */
 :root {
   color-scheme: dark;
-  --background: #0e0a14;
-  --foreground: #f3ecff;
-  --card: #17101f;
-  --card-foreground: #f3ecff;
-  --popover: #1c1428;
-  --popover-foreground: #f3ecff;
+  --background: #08070b;
+  --foreground: #ece8f2;
+  --card: #100e14;
+  --card-foreground: #ece8f2;
+  --popover: #17151c;
+  --popover-foreground: #ece8f2;
   --primary: #ff8cc0;
   --primary-foreground: #2a0b1c;
   /* Lighter on hover: the dark label only gains contrast. */
   --primary-hover: #ffa8d0;
-  --secondary: #241a33;
-  --secondary-foreground: #f3ecff;
-  --muted: #241a33;
-  --muted-foreground: #cbbfe6;
-  --accent: #241a33;
-  --accent-foreground: #f3ecff;
-  --destructive: #ff9b9b;
-  --destructive-foreground: #0e0a14;
-  --border: #2e2440;
-  --divider: #231a31;
-  --input: #6c5c8c;
-  --ring: #ff8cc0;
+  --secondary: #1b1821;
+  --secondary-foreground: #ece8f2;
+  --muted: #1b1821;
+  --muted-foreground: #a8a1b5;
+  --accent: #1b1821;
+  --accent-foreground: #ece8f2;
+  /* Red-orange, far enough from the pink signal to never read as "live". */
+  --destructive: #ff6b4a;
+  --destructive-foreground: #08070b;
+  --border: #25212c;
+  --divider: #18151d;
+  --input: #6b6575;
+  --ring: #ffffff;
   --live: #ff8cc0;
-  --row-hover: #1e1529;
+  --row-hover: #141218;
   --meter: #c5b3ff;
   /* Rings and dots only: under 4.5:1 as text. */
-  --quiet: #4a4060;
+  --quiet: #3f3a48;
   --lavender: #c5b3ff;
   --mint: #9ff0d0;
   --peach: #ffc9a8;
-  --shelf: #b7a8d6;
+  --shelf: #8a8399;
   /* Severity is weight + icon + words, never a hue of its own. */
-  --success: #f3ecff;
-  --warning: #f3ecff;
+  --success: #ece8f2;
+  --warning: #ece8f2;
   --radius: 1rem;
 }
 
@@ -88,8 +90,11 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-tile: 18px;
-  /* The live tile: a pink ring and its glow. */
-  --shadow-live: 0 0 0 4px var(--live), 0 0 32px rgb(255 122 181 / 0.55);
+  /* Elevation: a top highlight for flat surfaces, a soft drop for floating ones. */
+  --shadow-surface: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-raised: 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  /* Pink ring and glow: only on a hovered or focused live tile and the hero tile. */
+  --shadow-live: 0 0 0 3px var(--live), 0 0 28px rgb(255 140 192 / 0.4);
 }
 
 @layer base {
@@ -101,7 +106,7 @@
     line-height: 1.45;
   }
 
-  /* Soft pastel glows, fixed behind every page. */
+  /* Faint glows and a static grain against banding, fixed behind every page. */
   body::before {
     content: "";
     position: fixed;
@@ -109,27 +114,24 @@
     z-index: -1;
     pointer-events: none;
     background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.03'/%3E%3C/svg%3E"),
       radial-gradient(
         min(700px, 90vw) min(460px, 60vh) at 85% 8%,
-        rgb(255 122 181 / 0.35),
+        rgb(255 140 192 / 0.08),
         transparent 70%
       ),
       radial-gradient(
         min(620px, 90vw) min(440px, 60vh) at 10% 90%,
-        rgb(140 120 255 / 0.28),
-        transparent 70%
-      ),
-      radial-gradient(
-        min(480px, 80vw) min(340px, 50vh) at 45% 50%,
-        rgb(159 240 208 / 0.1),
+        rgb(140 120 255 / 0.06),
         transparent 70%
       );
   }
 
-  /* The one focus style, on every control. */
+  /* The one focus style, on every control: white outline, soft pink halo. */
   :focus-visible {
-    outline: 3px solid var(--ring);
-    outline-offset: 3px;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 6px rgb(255 140 192 / 0.25);
   }
 
   /* Browser autofill paints inputs light; keep them on the dark surface. */
@@ -169,28 +171,24 @@
   scroll-snap-align: start;
 }
 
-/* Dark scrim under text laid over game art: white text stays above 7:1. */
+/* Neutral scrim on the bottom 40 % of game art, under the tile's name. */
 .tile-scrim {
   background: linear-gradient(
     to top,
-    rgb(14 10 20 / 0.94) 0%,
-    rgb(14 10 20 / 0.55) 45%,
-    rgb(14 10 20 / 0) 80%
+    rgb(8 7 11 / 0.92) 0%,
+    rgb(8 7 11 / 0.6) 22%,
+    rgb(8 7 11 / 0) 42%
   );
 }
 
-/* Brand mark: a round pastel wheel. */
+/* Brand mark: the favicon, flat. */
 .brand-mark {
-  border-radius: 9999px;
-  background: conic-gradient(var(--live), var(--lavender), var(--mint), var(--peach), var(--live));
+  background: url("/icon.svg") center / contain no-repeat;
 }
 
-/* Gradient headline text, pink to lavender. */
+/* Deprecated alias of `text-live` (plain pink, no gradient): only the headline still uses it. */
 .gradient-text {
-  background: linear-gradient(90deg, var(--live), var(--lavender));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--live);
 }
 
 /* Edge-to-edge scrollers (tab strips, pill rows) without a visible bar. */
@@ -202,27 +200,4 @@
 
 .scroll-x::-webkit-scrollbar {
   display: none;
-}
-
-/* Quick pop for dropdown menus. */
-.menu-in {
-  transform-origin: top right;
-  animation: menu-in 0.12s ease-out both;
-}
-
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menu-in {
-    animation: none;
-  }
 }

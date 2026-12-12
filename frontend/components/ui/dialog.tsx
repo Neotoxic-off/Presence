@@ -53,7 +53,7 @@ export function Dialog({
       aria-describedby={description ? descriptionId : undefined}
       onClose={onClose}
       className={cn(
-        "m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-tile border border-border bg-popover p-0 text-popover-foreground shadow-[0_24px_64px_rgba(0,0,0,0.6)] backdrop:bg-background/80 backdrop:backdrop-blur-sm",
+        "open:animate-pop backdrop:animate-fade m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-tile border border-border bg-popover p-0 text-popover-foreground shadow-raised backdrop:bg-background/80 backdrop:backdrop-blur-sm",
         className,
       )}
     >

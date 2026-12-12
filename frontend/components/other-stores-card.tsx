@@ -39,10 +39,17 @@ function GiveawayImage({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Ele
   );
 }
 
-function GiveawayTile({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Element {
+function GiveawayTile({
+  giveaway,
+  index,
+}: {
+  giveaway: StoreGiveaway;
+  index: number;
+}): React.JSX.Element {
   return (
     <GameTile
       size="small"
+      index={index}
       href={giveaway.url}
       external
       art={<GiveawayImage key={giveaway.key} giveaway={giveaway} />}
@@ -89,14 +96,14 @@ export function OtherStoresCard(): React.JSX.Element | null {
       title={
         <>
           Free on other stores
-          <span className="font-normal text-muted-foreground">{giveaways.length}</span>
+          <span className="font-normal text-muted-foreground tabular-nums">{giveaways.length}</span>
         </>
       }
     >
-      <ul aria-label="Giveaways on other stores" className="shelf-row">
-        {giveaways.map((giveaway) => (
+      <ul aria-label="Giveaways on other stores" className="shelf-row items-start">
+        {giveaways.map((giveaway, index) => (
           <li key={giveaway.key}>
-            <GiveawayTile giveaway={giveaway} />
+            <GiveawayTile giveaway={giveaway} index={index} />
           </li>
         ))}
       </ul>

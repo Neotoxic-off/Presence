@@ -7,7 +7,8 @@ import { ApiError, type LinkProgress, type LinkStart } from "./api.ts";
 const QR_1 = "data:image/png;base64,AAA";
 const QR_2 = "data:image/png;base64,BBB";
 
-const STARTED: LinkStart = { id: "s1", qrImage: QR_1, expiresAt: "2026-12-12T10:00:00Z" };
+const EXPIRES_AT = "2026-12-12T10:00:00Z";
+const STARTED: LinkStart = { id: "s1", qrImage: QR_1, expiresAt: EXPIRES_AT };
 
 function progress(overrides: Partial<LinkProgress>): LinkProgress {
   return { status: "pending", qrImage: null, username: null, error: null, ...overrides };
@@ -86,10 +87,10 @@ describe("runLinkSession", () => {
       {
         calls: ["start new", "poll s1", "poll s1"],
         views: [
-          { phase: "starting", qrImage: null, username: null, error: null },
-          { phase: "pending", qrImage: QR_1, username: null, error: null },
-          { phase: "pending", qrImage: QR_2, username: null, error: null },
-          { phase: "linked", qrImage: QR_2, username: "bob", error: null },
+          { phase: "starting", qrImage: null, username: null, error: null, expiresAt: null },
+          { phase: "pending", qrImage: QR_1, username: null, error: null, expiresAt: EXPIRES_AT },
+          { phase: "pending", qrImage: QR_2, username: null, error: null, expiresAt: EXPIRES_AT },
+          { phase: "linked", qrImage: QR_2, username: "bob", error: null, expiresAt: EXPIRES_AT },
         ],
       },
     );
@@ -105,7 +106,13 @@ describe("runLinkSession", () => {
         { calls: test.calls, last: test.views.at(-1) },
         {
           calls: ["start alice", "poll s1"],
-          last: { phase: status, qrImage: QR_1, username: "alice", error: "Steam said no" },
+          last: {
+            phase: status,
+            qrImage: QR_1,
+            username: "alice",
+            error: "Steam said no",
+            expiresAt: EXPIRES_AT,
+          },
         },
       );
     });
@@ -131,7 +138,13 @@ describe("runLinkSession", () => {
         { calls: test.calls, last: test.views.at(-1) },
         {
           calls: ["start new"],
-          last: { phase: "failed", qrImage: null, username: null, error: expected },
+          last: {
+            phase: "failed",
+            qrImage: null,
+            username: null,
+            error: expected,
+            expiresAt: null,
+          },
         },
       );
     });
@@ -171,7 +184,13 @@ describe("runLinkSession", () => {
         { calls: test.calls, last: test.views.at(-1) },
         {
           calls: ["start new", "poll s1", "poll s1", "cancel s1"],
-          last: { phase: "failed", qrImage: QR_1, username: null, error: expected },
+          last: {
+            phase: "failed",
+            qrImage: QR_1,
+            username: null,
+            error: expected,
+            expiresAt: EXPIRES_AT,
+          },
         },
       );
     });

@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { type Account } from "@/lib/api";
 import { todayMinutes } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
-import { greeting, inGameHeadline } from "@/lib/greeting";
+import { needYouLabel, needsAttention, statusSummary } from "@/lib/dashboard-summary";
+import { greeting } from "@/lib/greeting";
+import { cn } from "@/lib/utils";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { AccountsTable } from "@/components/accounts-table";
 import { AttentionCard } from "@/components/attention-card";
-import { AccountsShelf, NowPlayingShelf } from "@/components/dashboard-shelves";
+import { NowPlayingShelf } from "@/components/dashboard-shelves";
 import { ErrorBanner } from "@/components/error-banner";
 import { FreeGamesCard } from "@/components/free-games-card";
 import { GoalsCard } from "@/components/goals-card";
@@ -104,25 +106,72 @@ function summaryLine(stats: Stats): string {
   return parts.join(" · ");
 }
 
+/** "3 in-game · 1 needs you": only the in-game number is pink, the call to action links to the list. */
+function LiveLine({ inGame, needYou }: { inGame: number; needYou: number }): React.JSX.Element {
+  return (
+    <>
+      <span className="whitespace-nowrap">
+        {/* Keyed on the count: it ticks in only when the number really changes. */}
+        <span
+          key={inGame}
+          className={cn("inline-block animate-tick tabular-nums", inGame > 0 && "text-live")}
+        >
+          {inGame}
+        </span>{" "}
+        in-game
+      </span>
+      {needYou > 0 && (
+        <>
+          {" "}
+          {/* The separator wraps with the phrase it introduces, never alone at a line end. */}
+          <span className="whitespace-nowrap">
+            <span aria-hidden className="text-muted-foreground">
+              ·
+            </span>{" "}
+            <a href="#attention" className="underline-offset-[6px] hover:underline">
+              <span key={needYou} className="inline-block animate-tick tabular-nums">
+                {needYouLabel(needYou)}
+              </span>
+            </a>
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
 /**
- * Greeting plus how many accounts are live. Rendered once the stream has
- * answered, so the local hour never differs between server and browser.
+ * Greeting plus how many accounts are live and how many need a human.
+ * Rendered once the stream has answered, so the local hour never differs
+ * between server and browser.
  */
 function Headline({
+  accounts,
   stats,
-  accountCount,
 }: {
+  accounts: Account[];
   stats: Stats | null;
-  accountCount: number;
 }): React.JSX.Element {
   return (
     <section className="flex flex-col gap-3">
-      <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] sm:text-[56px]">
+      <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] text-balance sm:text-[56px]">
         {greeting(new Date())}
         <br />
-        <span className="gradient-text">{inGameHeadline(stats?.inGame ?? 0, accountCount)}</span>
+        {stats === null ? (
+          "No accounts yet."
+        ) : (
+          <LiveLine inGame={stats.inGame} needYou={accounts.filter(needsAttention).length} />
+        )}
       </h1>
-      {stats && <p className="text-lg text-muted-foreground sm:text-xl">{summaryLine(stats)}</p>}
+      {stats && (
+        <p className="text-lg text-muted-foreground tabular-nums sm:text-xl">
+          {summaryLine(stats)}
+        </p>
+      )}
+      {/* Spoken only when the sentence changes, not on every stream push. */}
+      <p aria-live="polite" className="sr-only">
+        {statusSummary(accounts.map((account) => account.status))}
+      </p>
     </section>
   );
 }
@@ -144,29 +193,24 @@ export default function Dashboard(): React.JSX.Element {
         {accounts === null ? (
           <div aria-hidden className="h-[118px] rounded-tile bg-card motion-safe:animate-pulse" />
         ) : (
-          <Headline stats={stats} accountCount={accounts.length} />
-        )}
-
-        {hasAccounts && <NowPlayingShelf accounts={accounts} />}
-
-        {accounts !== null && (
-          <AccountsShelf
-            accounts={accounts}
-            onScan={() => {
-              setScanning(true);
-            }}
-          />
+          <Headline accounts={accounts} stats={stats} />
         )}
 
         {hasAccounts && (
           <>
+            <AttentionCard accounts={accounts} />
+            <NowPlayingShelf accounts={accounts} />
             <FreeGamesCard accounts={accounts} />
             <OtherStoresCard />
-            <AttentionCard accounts={accounts} />
           </>
         )}
 
-        <AccountsTable accounts={accounts} />
+        <AccountsTable
+          accounts={accounts}
+          onAdd={() => {
+            setScanning(true);
+          }}
+        />
 
         {hasAccounts && stats && (
           <>

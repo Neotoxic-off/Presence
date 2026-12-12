@@ -11,6 +11,7 @@ import {
   type BehaviorProfile,
   type OnlineStatus,
 } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { formatRichPresence, parseRichPresence } from "@/lib/rich-presence";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -53,7 +54,6 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
   const [humanizeHours, setHumanizeHours] = useState(String(account.humanizeHours));
   const [farmCards, setFarmCards] = useState(account.farmCards);
   const [richPresence, setRichPresence] = useState(formatRichPresence(account.richPresence));
-  const [webhook, setWebhook] = useState("");
   const [customTitle, setCustomTitle] = useState(account.customGameTitle ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -70,11 +70,10 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
         humanizeHours: Math.min(Math.max(Number(humanizeHours) || 0, 0), MAX_HUMANIZE_HOURS),
         farmCards,
         richPresence: parseRichPresence(richPresence),
-        // Only sent when touched: an empty field would clear the stored one.
-        discordWebhookUrl: webhook.trim() ? webhook.trim() : undefined,
         // Always sent: the field shows the stored title, so blank means "off".
         customGameTitle: customTitle.trim(),
       });
+      toast(`Saved the settings of ${account.personaName ?? account.username}.`);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -160,7 +159,7 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
-            className="size-4 accent-[var(--primary)]"
+            className="size-4 accent-foreground"
             checked={farmCards}
             onChange={(event) => {
               setFarmCards(event.target.checked);
@@ -210,29 +209,6 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
               />
               <p className={HINT_CLASS}>Optional game-specific key=value tokens, one per line.</p>
             </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="webhook" className={LABEL_CLASS}>
-                Discord webhook
-              </Label>
-              <Input
-                id="webhook"
-                type="url"
-                value={webhook}
-                onChange={(event) => {
-                  setWebhook(event.target.value);
-                }}
-                placeholder={
-                  account.hasDiscordWebhook
-                    ? "unchanged — set for this account"
-                    : "optional — defaults to the global webhook"
-                }
-                autoComplete="off"
-              />
-              <p className={HINT_CLASS}>
-                Sends this account&apos;s notifications to its own channel.
-              </p>
-            </div>
           </div>
         </details>
 
@@ -246,8 +222,8 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Saving…" : "Save"}
+          <Button type="submit" variant="primary" pending={saving}>
+            Save
           </Button>
         </div>
       </form>

@@ -25,7 +25,7 @@ interface MenuProps {
  * flat dark panel, tight rows, accent highlight on hover.
  *
  * The panel is portaled to <body>: rows in the accounts list animate in
- * (rise-in), which gives every row its own stacking context, so an absolutely
+ * (animate-rise), which gives every row its own stacking context, so an absolutely
  * positioned panel would be painted under the following rows no matter its
  * z-index.
  */
@@ -102,7 +102,7 @@ export function Menu({ trigger, children, className }: MenuProps): React.JSX.Ele
             role="menu"
             style={{ top: position.top, right: position.right }}
             className={cn(
-              "menu-in fixed z-50 min-w-44 rounded-md border border-border bg-popover p-1 shadow-[0_8px_24px_rgba(0,0,0,0.5)]",
+              "animate-menu fixed z-50 min-w-44 rounded-md border border-border bg-popover p-1 shadow-raised",
               className,
             )}
           >

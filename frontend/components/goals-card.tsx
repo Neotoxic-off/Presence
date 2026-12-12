@@ -6,6 +6,7 @@ import { Target } from "lucide-react";
 import type { Account } from "@/lib/api";
 import { formatHours } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
 import { GameCapsule } from "@/components/game-capsule";
 
 interface GoalRow {
@@ -43,6 +44,7 @@ function collect(accounts: Account[]): GoalRow[] {
 }
 
 function GoalLine({ row }: { row: GoalRow }): React.JSX.Element {
+  const entering = useEntrance(MOTION_SLOW_MS);
   const percent = Math.min(100, (row.minutes / (row.goalHours * 60)) * 100);
 
   return (
@@ -66,7 +68,8 @@ function GoalLine({ row }: { row: GoalRow }): React.JSX.Element {
         <div className="mt-1 h-1 rounded-sm bg-secondary">
           <div
             className={cn(
-              "h-1 rounded-sm transition-[width] duration-500 motion-reduce:transition-none",
+              "h-1 rounded-sm",
+              entering && "animate-fill",
               percent >= 100 ? "bg-foreground" : "bg-meter",
             )}
             style={{ width: `${Math.max(2, percent)}%` }}
@@ -93,7 +96,7 @@ export function GoalsCard({ accounts }: { accounts: Account[] }): React.JSX.Elem
       <h2 id="goals-heading" className="shelf-title flex items-center gap-2">
         <Target className="size-4 shrink-0" aria-hidden />
         Hour goals
-        <span className="font-normal text-muted-foreground">{rows.length}</span>
+        <span className="font-normal text-muted-foreground tabular-nums">{rows.length}</span>
       </h2>
       <ul className="rounded-lg border border-border bg-card">
         {rows.map((row) => (

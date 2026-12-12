@@ -56,7 +56,7 @@ function CounterBar({
     <div className={cn("flex items-center gap-2", className)}>
       <div className="h-1 flex-1 rounded-sm bg-secondary">
         <div
-          className="h-1 rounded-sm bg-meter transition-[width] duration-500 motion-reduce:transition-none"
+          className="h-1 animate-fill rounded-sm bg-meter"
           style={{ width: `${Math.max(2, counterPercent(counter))}%` }}
         />
       </div>
@@ -233,7 +233,9 @@ export function Achievements({
             Achievements
           </h2>
           <p className="font-semibold tabular-nums">
-            {unlockedCount}
+            <span key={unlockedCount} className="inline-block animate-tick">
+              {unlockedCount}
+            </span>
             <span className="font-normal text-muted-foreground">
               {" / "}
               {total}
@@ -272,7 +274,7 @@ export function Achievements({
       <div className="flex flex-col gap-4 p-3.5">
         <div className="h-1 rounded-sm bg-secondary">
           <div
-            className="h-1 rounded-sm bg-meter transition-[width] duration-500 motion-reduce:transition-none"
+            className="h-1 animate-fill rounded-sm bg-meter"
             style={{ width: `${Math.max(percent > 0 ? 2 : 0, percent)}%` }}
           />
         </div>
