@@ -7,7 +7,6 @@ namespace Presence.Steam;
 internal static class SessionRules
 {
     private static readonly TimeSpan ConflictEpisodeGap = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan ConnectNoticeGap = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan StableRecovery = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan ConflictBackoff = TimeSpan.FromMinutes(5);
     private const double MaxBackoffSeconds = 300;
@@ -23,10 +22,6 @@ internal static class SessionRules
     /// <summary>A stable session of 15+ minutes since the last logon starts a new conflict episode.</summary>
     public static bool StartsNewConflictEpisode(DateTimeOffset lastLogonAt, DateTimeOffset now) =>
         now - lastLogonAt > ConflictEpisodeGap;
-
-    /// <summary>Rate limit of the "connected" notice: a flapping connection would flood the webhook.</summary>
-    public static bool IsConnectNoticeDue(DateTimeOffset lastNotice, DateTimeOffset now) =>
-        now - lastNotice > ConnectNoticeGap;
 
     /// <summary>A conflict episode closes once the presence held in-game for 90 uninterrupted seconds.</summary>
     public static bool IsRecoveryStable(DateTimeOffset inGameSince, DateTimeOffset now) =>

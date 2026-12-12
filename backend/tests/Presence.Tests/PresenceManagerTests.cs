@@ -42,7 +42,7 @@ public sealed class PresenceManagerTests : IDisposable
             FreeGamesPath = Path.Combine(_directory, "free-games.json"),
             OtherStoresFreeGamesPath = Path.Combine(_directory, "free-games-other.json"),
         };
-        _accounts = new JsonFileAccountRepository(_options.AccountsPath, _cipher, Logger.None);
+        _accounts = new JsonFileAccountRepository(_options.AccountsPath, Logger.None);
 
         // Known names (empty = known to have none), so no lookup leaves for the store.
         File.WriteAllText(
@@ -53,7 +53,7 @@ public sealed class PresenceManagerTests : IDisposable
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     private PresenceManager NewManager() =>
-        new(_options, _accounts, _cipher, new StubHttp(), _clock, Logger.None);
+        new(_options, _accounts, _cipher, new StubHttp(), _clock, TestNotifier.Silent(_directory), Logger.None);
 
     private void AddAccount(string username = Alice, uint appId = 440, string? gameName = null, bool autoStart = false) =>
         _accounts.Upsert(new AccountRecord
@@ -265,6 +265,16 @@ public sealed class PresenceManagerTests : IDisposable
         Assert.Empty(result.Granted);
     }
 
+    [Fact]
+    public async Task OwnedAppsAsync_WithNoRunningAccount_IsEmpty()
+    {
+        using PresenceManager manager = NewManager();
+
+        IReadOnlyDictionary<string, IReadOnlyList<uint>> owned = await manager.OwnedAppsAsync([440], null);
+
+        Assert.Empty(owned);
+    }
+
     [Theory]
     [InlineData("nobody", 440)]
     [InlineData(Alice, 0)]
@@ -317,7 +327,8 @@ public sealed class PresenceManagerTests : IDisposable
     public void NotifyAppStopping_WithoutAWebhook_SendsNothing()
     {
         StubHttp http = new();
-        using PresenceManager manager = new(_options, _accounts, _cipher, http, _clock, Logger.None);
+        using PresenceManager manager = new(
+            _options, _accounts, _cipher, http, _clock, TestNotifier.Create(_directory, http, _clock), Logger.None);
 
         manager.NotifyAppStopping();
 
@@ -434,7 +445,8 @@ public sealed class PresenceManagerTests : IDisposable
         AddAccount();
         using CancellationTokenSource run = new();
         ImmediateClock clock = new(run, fires: 1);
-        using PresenceManager manager = new(_options, _accounts, _cipher, new StubHttp(), clock, Logger.None);
+        using PresenceManager manager = new(
+            _options, _accounts, _cipher, new StubHttp(), clock, TestNotifier.Silent(_directory), Logger.None);
 
         await manager.StartAndAnnounceAsync(run.Token);
 
@@ -442,12 +454,47 @@ public sealed class PresenceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task StartAndAnnounceAsync_KeepsOnlyTheRosterSummaryInTheFeed()
+    {
+        AddAccount();
+        AddAccount("bob");
+        using CancellationTokenSource run = new();
+        ImmediateClock clock = new(run, fires: 1);
+        using PresenceManager manager = new(
+            _options, _accounts, _cipher, new StubHttp(), clock, TestNotifier.Silent(_directory), Logger.None);
+
+        await manager.StartAndAnnounceAsync(run.Token);
+
+        Assert.Equal(["Presence started"], FeedTitles());
+    }
+
+    [Fact]
+    public async Task RunDailyRecapLoopAsync_KeepsOnlyTheTotalInTheFeed()
+    {
+        AddAccount();
+        AddAccount("bob");
+        using CancellationTokenSource run = new();
+        ImmediateClock clock = new(run, fires: 1);
+        using PresenceManager manager = new(
+            _options, _accounts, _cipher, new StubHttp(), clock, TestNotifier.Silent(_directory), Logger.None);
+
+        await manager.RunDailyRecapLoopAsync(run.Token);
+
+        Assert.Equal(["📊 Daily recap — total"], FeedTitles());
+    }
+
+    private List<string> FeedTitles() =>
+        new NotificationFeed(Path.Combine(_directory, "notifications.json"), _clock, Logger.None)
+            .Page().Items.Select(item => item.Title).ToList();
+
+    [Fact]
     public async Task RunDailyRecapLoopAsync_WaitsUntilTheNextEightOClockEachTime()
     {
         AddAccount();
         using CancellationTokenSource run = new();
         ImmediateClock clock = new(run, fires: 1);
-        using PresenceManager manager = new(_options, _accounts, _cipher, new StubHttp(), clock, Logger.None);
+        using PresenceManager manager = new(
+            _options, _accounts, _cipher, new StubHttp(), clock, TestNotifier.Silent(_directory), Logger.None);
 
         await manager.RunDailyRecapLoopAsync(run.Token);
 

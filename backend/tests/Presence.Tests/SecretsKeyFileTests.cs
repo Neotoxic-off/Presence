@@ -1,4 +1,3 @@
-using Presence.Accounts;
 using Presence.Security;
 using Serilog.Core;
 using Xunit;
@@ -39,20 +38,5 @@ public sealed class SecretsKeyFileTests : IDisposable
         File.WriteAllText(KeyPath, "  ");
 
         Assert.Throws<InvalidOperationException>(() => SecretsKeyFile.LoadOrCreate(KeyPath, Logger.None));
-    }
-
-    [Fact]
-    public void AccountStore_WrittenInPlaintext_IsEncryptedOnFirstLoadWithAKey()
-    {
-        string accountsPath = Path.Combine(_directory, "accounts.json");
-        new JsonFileAccountRepository(accountsPath, new SecretCipher(null, Logger.None), Logger.None)
-            .Upsert(new AccountRecord { Username = "alice", DiscordWebhookUrl = "https://discord.com/api/webhooks/1/plain" });
-
-        SecretCipher cipher = new(SecretsKeyFile.LoadOrCreate(KeyPath, Logger.None), Logger.None);
-        JsonFileAccountRepository migrated = new(accountsPath, cipher, Logger.None);
-
-        string stored = File.ReadAllText(accountsPath);
-        Assert.DoesNotContain("discord.com", stored, StringComparison.Ordinal);
-        Assert.Equal("https://discord.com/api/webhooks/1/plain", migrated.Find("alice")?.DiscordWebhookUrl);
     }
 }

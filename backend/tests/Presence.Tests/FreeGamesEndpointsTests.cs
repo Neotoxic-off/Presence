@@ -45,7 +45,8 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
     {
         JsonElement body = await Host.Client.GetFromJsonAsync<JsonElement>("/api/free-games");
 
-        Assert.Equal("""{"games":[],"lastRefresh":null,"autoClaim":false}""", body.GetRawText());
+        Assert.Equal("""{"games":[],"lastRefresh":null,"autoClaim":false,"owned":{}}""", body.GetRawText());
+        Assert.Empty(_claimer.OwnedCalls);
     }
 
     [Fact]
@@ -57,6 +58,20 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
         Assert.Equal([10u, 20u], listed?.Games.Select(game => game.AppId));
         Assert.NotNull(listed?.LastRefresh);
+    }
+
+    [Fact]
+    public async Task List_SaysWhichGamesEachRunningAccountAlreadyOwns()
+    {
+        await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
+        _claimer.Owned = new Dictionary<string, IReadOnlyList<uint>> { ["Alice"] = [10u] };
+
+        JsonElement body = await Host.Client.GetFromJsonAsync<JsonElement>("/api/free-games");
+
+        Assert.Equal("""{"Alice":[10]}""", body.GetProperty("owned").GetRawText());
+        (uint[] appIds, IReadOnlyDictionary<uint, uint>? packages) = _claimer.OwnedCalls[^1];
+        Assert.Equal([10u, 20u], appIds);
+        Assert.Equal(new Dictionary<uint, uint> { [20] = 200 }, packages);
     }
 
     [Theory]
@@ -126,12 +141,26 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
     public async Task Claim_WhenSteamGrantsNothing_ExplainsEachGame()
     {
         await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
-        _claimer.Result = new FreeLicenseResult(false, [], "Nothing added", Ungranted: [10u, 20u], Reasons: new Dictionary<uint, string> { [20] = "promotion ended" });
+        _claimer.Result = new FreeLicenseResult(false, [], "Nothing added", Ungranted: [20u], Reasons: new Dictionary<uint, string> { [20] = "promotion ended" }, AlreadyOwned: [10u]);
 
         HttpResponseMessage response = await Host.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest("alice"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Nothing added — Twenty — promotion ended; Ten — already on alice", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("Nothing added — Twenty — promotion ended; Ten — already in alice's library", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Claim_WhenEverythingIsAlreadyOwned_Returns200WithTheGamesInTheLibrary()
+    {
+        await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
+        _claimer.Result = new FreeLicenseResult(true, [], "Nothing added", Ungranted: [], AlreadyOwned: [10u, 20u]);
+
+        HttpResponseMessage response = await Host.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest("alice"));
+        JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Nothing added — Ten, Twenty — already in alice's library", body.GetProperty("message").GetString());
+        Assert.Equal("[10,20]", body.GetProperty("alreadyOwned").GetRawText());
     }
 
     [Fact]
@@ -207,6 +236,10 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
 
         public List<(string Username, uint[] AppIds, IReadOnlyDictionary<uint, uint>? Packages)> Calls { get; } = [];
 
+        public IReadOnlyDictionary<string, IReadOnlyList<uint>> Owned { get; set; } = new Dictionary<string, IReadOnlyList<uint>>();
+
+        public List<(uint[] AppIds, IReadOnlyDictionary<uint, uint>? Packages)> OwnedCalls { get; } = [];
+
         public Task<FreeLicenseResult> RequestFreeLicensesAsync(
             string username,
             IReadOnlyList<uint> appIds,
@@ -214,6 +247,14 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
         {
             Calls.Add((username, [.. appIds], freePackages));
             return Task.FromResult(Result);
+        }
+
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<uint>>> OwnedAppsAsync(
+            IReadOnlyList<uint> appIds,
+            IReadOnlyDictionary<uint, uint>? freePackages)
+        {
+            OwnedCalls.Add(([.. appIds], freePackages));
+            return Task.FromResult(Owned);
         }
     }
 }

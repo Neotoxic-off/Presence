@@ -14,7 +14,6 @@ internal sealed record AccountDto(
     double HumanizeHours,
     string Profile,
     IReadOnlyDictionary<string, string>? RichPresence,
-    bool HasDiscordWebhook,
     double GoalHours,
     IReadOnlyDictionary<uint, double> GoalHoursByApp,
     bool ManuallyPaused,
@@ -46,7 +45,6 @@ internal sealed record AccountDto(
         account.HumanizeHoursPerDay,
         account.Profile.ToString(),
         account.RichPresence,
-        !string.IsNullOrEmpty(account.DiscordWebhookUrl),
         account.GoalHours,
         account.GoalHoursByApp,
         snapshot.ManuallyPaused,
@@ -96,8 +94,6 @@ internal sealed record UpdateAccountRequest(
     double? GoalHours,
     // Per-app goals in hours (app id → hours); replaces the whole map when sent.
     Dictionary<uint, double>? GoalHoursByApp,
-    // Per-account Discord webhook; empty string clears it back to the global one.
-    string? DiscordWebhookUrl,
     // Shown on the profile as the game played; empty string turns it off.
     string? CustomGameTitle = null,
     // Card-drop farming on/off; absent keeps the stored value.

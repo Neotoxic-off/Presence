@@ -25,7 +25,20 @@ internal sealed record PresenceOptions
     /// <summary>Disk cache for the giveaways on other launchers (Epic Games Store).</summary>
     public required string OtherStoresFreeGamesPath { get; init; }
 
+    /// <summary>
+    /// The DISCORD_WEBHOOK_URL of older setups, imported once into the webhook
+    /// list (as "Default") when <see cref="WebhooksPath"/> does not exist yet; never posted to directly.
+    /// </summary>
     public string? DiscordWebhookUrl { get; init; }
+
+    /// <summary>The Discord webhooks every notification goes to, managed from the Settings page.</summary>
+    public string WebhooksPath => Path.Combine(DataDirectory, "webhooks.json");
+
+    /// <summary>The in-app notifications (the header bell).</summary>
+    public string NotificationsPath => Path.Combine(DataDirectory, "notifications.json");
+
+    /// <summary>Where the files without a path setting of their own live: next to the stats.</summary>
+    private string DataDirectory => Path.GetDirectoryName(StatsPath) ?? "/data";
 
     /// <summary>Key material for encrypting secrets at rest. Null = the generated key in <see cref="SecretsKeyPath"/>.</summary>
     public string? SecretsKey { get; init; }
@@ -65,7 +78,7 @@ internal sealed record PresenceOptions
             lookup("AUTO_CLAIM_FREE_GAMES") is "1" or "true" or "TRUE",
     };
 
-    /// <summary>Same rule as the per-account webhooks; a bad value stops the start-up instead of every notification.</summary>
+    /// <summary>Same rule as the webhook list; a bad value stops the start-up instead of being imported.</summary>
     private static string? WebhookUrl(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))

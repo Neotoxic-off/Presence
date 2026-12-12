@@ -33,24 +33,6 @@ public sealed class PresenceEmbedsTests
         Assert.Equal(expected, PresenceEmbeds.ProgressBar(percent));
 
     [Fact]
-    public void GameLinks_ListsFiveGamesThenHowManyMore()
-    {
-        string links = PresenceEmbeds.GameLinks([1, 2, 3, 4, 5, 6, 7], appId => $"G{appId}");
-
-        Assert.Equal(
-            "[G1](https://store.steampowered.com/app/1), [G2](https://store.steampowered.com/app/2), "
-            + "[G3](https://store.steampowered.com/app/3), [G4](https://store.steampowered.com/app/4), "
-            + "[G5](https://store.steampowered.com/app/5) *+2 more*",
-            links);
-    }
-
-    [Fact]
-    public void GameLinks_UpToFiveGames_AddsNoCount()
-    {
-        Assert.Equal("[G1](https://store.steampowered.com/app/1)", PresenceEmbeds.GameLinks([1], appId => $"G{appId}"));
-    }
-
-    [Fact]
     public void StatsFields_WithAGoalAndOtherApps_ShowsProgressAndTheCount()
     {
         List<(string Name, string Value)> fields =

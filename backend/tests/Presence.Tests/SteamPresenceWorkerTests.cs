@@ -17,7 +17,7 @@ namespace Presence.Tests;
 /// </summary>
 public sealed class SteamPresenceWorkerTests : IDisposable
 {
-    private const string Webhook = "https://discord.test/api/webhooks/1/abc";
+    private const string Webhook = "https://discord.com/api/webhooks/1/abc";
 
     private readonly string _directory = Directory.CreateTempSubdirectory("presence-worker-").FullName;
     private readonly ManualClock _clock = new();
@@ -54,7 +54,7 @@ public sealed class SteamPresenceWorkerTests : IDisposable
             new NoTokenStore(),
             _announcer,
             _stats,
-            new DiscordNotifier(webhook, _http.CreateClient(string.Empty), _clock, Logger.None),
+            webhook is null ? TestNotifier.Silent(_directory) : TestNotifier.Create(_directory, _http, _clock, webhook),
             new GameNameResolver(Path.Combine(_directory, "gamenames.json"), _http.CreateClient(string.Empty), Logger.None),
             _events,
             new AchievementRates(_http, _clock, Logger.None),
@@ -211,17 +211,18 @@ public sealed class SteamPresenceWorkerTests : IDisposable
     }
 
     [Fact]
-    public async Task OnFarming_WhenStarted_PostsTheStartAndLogsTheGames()
+    public async Task OnFarming_WhenStarted_LogsTheGamesWithoutPostingToDiscord()
     {
         ICardFarmSession session = NewWorker(Account(), Webhook);
         Task<string?> posted = WebhookPostAsync();
 
         session.OnFarming([730, 570], started: true);
+        session.OnFarmingDone(wasFarming: true);
 
+        // The first post is the end of the run: the start is no longer sent.
         string? body = await posted;
-        Assert.Contains("Card farming started", body, StringComparison.Ordinal);
-        Assert.Contains("[Counter-Strike 2](https://store.steampowered.com/app/730)", body, StringComparison.Ordinal);
-        Assert.Equal(["Card farming 2 game(s), 0 drop(s) left"], Events());
+        Assert.Contains("Card farming done", body, StringComparison.Ordinal);
+        Assert.Contains("Card farming 2 game(s), 0 drop(s) left", Events());
     }
 
     [Fact]

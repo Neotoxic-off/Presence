@@ -35,12 +35,6 @@ public sealed class SessionRulesTests
             SessionRules.StartsNewConflictEpisode(Now - TimeSpan.FromSeconds(secondsSinceLogon), Now));
 
     [Theory]
-    [InlineData(10 * 60, false)]
-    [InlineData((10 * 60) + 1, true)]
-    public void IsConnectNoticeDue_AfterMoreThanTenMinutes(int secondsSinceNotice, bool expected) =>
-        Assert.Equal(expected, SessionRules.IsConnectNoticeDue(Now - TimeSpan.FromSeconds(secondsSinceNotice), Now));
-
-    [Theory]
     [InlineData(89, false)]
     [InlineData(90, true)]
     public void IsRecoveryStable_AfterNinetySecondsInGame(int secondsInGame, bool expected) =>

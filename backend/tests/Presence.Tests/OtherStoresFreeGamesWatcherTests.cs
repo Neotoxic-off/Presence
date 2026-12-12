@@ -86,7 +86,7 @@ public sealed class OtherStoresFreeGamesWatcherTests : IDisposable
         new(
             new StubHttpClientFactory(() => _feed),
             Path.Combine(_directory, "free-games-other-stores.json"),
-            new DiscordNotifier(null, Logger.None),
+            TestNotifier.Silent(_directory),
             _clock,
             Logger.None);
 

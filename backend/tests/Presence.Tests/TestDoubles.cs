@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using Presence.Notifications;
+using Presence.Security;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -99,4 +101,31 @@ internal sealed class LogCapture : ILogEventSink
             FirstError.TrySetResult(logEvent);
         }
     }
+}
+
+/// <summary>A real notifier whose webhook list and in-app feed live in a test folder.</summary>
+internal static class TestNotifier
+{
+    /// <summary>Posts through <paramref name="http"/> to each of <paramref name="webhookUrls"/>.</summary>
+    public static DiscordNotifier Create(
+        string directory, IHttpClientFactory http, TimeProvider clock, params string[] webhookUrls)
+    {
+        WebhookStore webhooks = new(
+            Path.Combine(directory, "webhooks.json"), new SecretCipher("test-key", Logger.None), clock, Logger.None);
+
+        foreach (string url in webhookUrls)
+        {
+            _ = webhooks.Add("test", url);
+        }
+
+        return new DiscordNotifier(
+            webhooks,
+            new NotificationFeed(Path.Combine(directory, "notifications.json"), clock, Logger.None),
+            http.CreateClient(string.Empty),
+            clock,
+            Logger.None);
+    }
+
+    /// <summary>No webhook: notifications only reach the in-app feed.</summary>
+    public static DiscordNotifier Silent(string directory) => Create(directory, new StubHttp(), TimeProvider.System);
 }

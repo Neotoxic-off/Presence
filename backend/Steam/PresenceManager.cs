@@ -13,7 +13,8 @@ namespace Presence.Steam;
 internal sealed record GamePlaytime(uint AppId, long Minutes, string? Name);
 
 /// <summary>
-/// Outcome of a free-license request: which apps Steam actually granted, and
+/// Outcome of a free-license request: which apps Steam granted and the library
+/// then showed (<paramref name="Granted"/>), and
 /// which ones were never asked for because their giveaway only exists as a
 /// store-side button (<paramref name="StoreOnly"/>) — the client session cannot
 /// claim those, so silently counting them as added would be a lie.
@@ -23,13 +24,13 @@ internal sealed record FreeLicenseResult(
     IReadOnlyList<uint> Granted,
     string Message,
     IReadOnlyList<uint>? StoreOnly = null,
-    // Requested but not granted. Steam answers "OK, nothing granted" both for a
-    // game already on the account and for a giveaway it only hands out from the
-    // store page, so the caller — which knows whether the game is permanently
-    // free — is the one that can name the reason.
+    // Requested but not added: refused by Steam, or granted by Steam yet never
+    // seen in the library.
     IReadOnlyList<uint>? Ungranted = null,
-    // Why each ungranted app was not added, when the worker knows (store claims).
-    IReadOnlyDictionary<uint, string>? Reasons = null);
+    // Why each ungranted app was not added.
+    IReadOnlyDictionary<uint, string>? Reasons = null,
+    // Requested but already in the account's library, so never asked for.
+    IReadOnlyList<uint>? AlreadyOwned = null);
 
 internal sealed record DailyPlaytime(string Date, long Minutes);
 
@@ -114,6 +115,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         SecretCipher cipher,
         IHttpClientFactory httpClientFactory,
         TimeProvider clock,
+        DiscordNotifier notifier,
         ILogger logger)
     {
         _options = options;
@@ -123,7 +125,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         _logger = logger;
         _achievementRates = new AchievementRates(httpClientFactory, clock, logger);
         _stats = new PlaytimeStatsStore(options.StatsPath, clock, logger);
-        _notifier = new DiscordNotifier(options.DiscordWebhookUrl, logger);
+        _notifier = notifier;
         string dataDir = Path.GetDirectoryName(options.StatsPath) ?? "/data";
         _gameNames = new GameNameResolver(
             Path.Combine(dataDir, "gamenames.json"), httpClientFactory.CreateClient(), logger);
@@ -136,6 +138,10 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
     private readonly SecretCipher _cipher;
     private readonly TimeProvider _clock;
     private readonly AchievementRates _achievementRates;
+
+    /// <summary>Per account, so a worker restart does not report the same failed claims again.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ReportedClaimFailures> _claimFailures =
+        new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>username → (token file mtime, parsed expiry), so the JWT is parsed only on change.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<
@@ -192,7 +198,11 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
     }
 
-    private void NotifyAppStarted() => _notifier.NotifyBatch(ComposeRoster());
+    private void NotifyAppStarted()
+    {
+        IReadOnlyList<DiscordNotifier.Embed> roster = ComposeRoster();
+        _notifier.NotifyBatch(roster, feedSummary: roster[0]);
+    }
 
     /// <summary>The "Presence started" message: a summary, then one embed per account.</summary>
     public IReadOnlyList<DiscordNotifier.Embed> ComposeRoster()
@@ -237,7 +247,8 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
                 AuthorAvatarUrl: avatarUrl,
                 AuthorUrl: GetSteamId64(account.Username) is { } steamId
                     ? $"https://steamcommunity.com/profiles/{steamId}"
-                    : null));
+                    : null,
+                Username: account.Username));
         }
 
         return embeds;
@@ -504,6 +515,29 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             : await worker.RequestFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<uint>>> OwnedAppsAsync(
+        IReadOnlyList<uint> appIds,
+        IReadOnlyDictionary<uint, uint>? freePackages)
+    {
+        List<(string Username, SteamPresenceWorker Worker)> running;
+
+        lock (_gate)
+        {
+            running = _workers
+                .Where(entry => !entry.Value.RunTask.IsCompleted)
+                .Select(entry => (entry.Key, entry.Value.Worker))
+                .ToList();
+        }
+
+        // One Steam read per account, all at once: a slow account must not hold up the others.
+        IReadOnlyList<uint>[] owned = await Task.WhenAll(
+            running.Select(entry => entry.Worker.OwnedAmongAsync(appIds, freePackages))).ConfigureAwait(false);
+
+        return running
+            .Select((entry, index) => (entry.Username, Owned: owned[index]))
+            .ToDictionary(entry => entry.Username, entry => entry.Owned, StringComparer.OrdinalIgnoreCase);
+    }
+
     public ILiveAccount? FindLive(string username)
     {
         lock (_gate)
@@ -580,16 +614,11 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
                 wait => Task.Delay(wait),
                 accountLogger);
 
-            // An account can route its notifications to its own webhook; the
-            // global one stays the default.
-            DiscordNotifier notifier = string.IsNullOrWhiteSpace(account.DiscordWebhookUrl)
-                ? _notifier
-                : new DiscordNotifier(account.DiscordWebhookUrl, accountLogger);
-
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenStore, announcer, _stats, notifier, _gameNames, _events, _achievementRates, accountLogger)
+                account, _options.ReconnectDelay, tokenStore, announcer, _stats, _notifier, _gameNames, _events, _achievementRates, accountLogger)
             {
                 FirstLogon = () => FirstLogonHandler?.Invoke(username) ?? Task.CompletedTask,
+                ClaimFailures = _claimFailures.GetOrAdd(username, static _ => new ReportedClaimFailures()),
             };
 
             existing?.Dispose();
@@ -708,7 +737,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
 
         if (embeds.Count > 0)
         {
-            _notifier.NotifyBatch(embeds);
+            _notifier.NotifyBatch(embeds, feedSummary: embeds[^1]);
         }
     }
 
@@ -760,7 +789,8 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
                 AuthorAvatarUrl: avatarUrl,
                 AuthorUrl: GetSteamId64(account.Username) is { } steamId
                     ? $"https://steamcommunity.com/profiles/{steamId}"
-                    : null));
+                    : null,
+                Username: account.Username));
 
             if (snapshot.Health?.WalletCents is { } cents)
             {

@@ -333,5 +333,5 @@ public sealed class FreeGamesWatcherRefreshTests : IDisposable
     }
 
     private FreeGamesWatcher CreateWatcher(bool autoClaimDefault = false) =>
-        new(_http, CachePath, new DiscordNotifier(null, Logger.None), _clock, Logger.None, autoClaimDefault);
+        new(_http, CachePath, TestNotifier.Silent(_directory), _clock, Logger.None, autoClaimDefault);
 }

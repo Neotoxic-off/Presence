@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Presence.Accounts;
-using Presence.Notifications;
 using Presence.Steam;
 
 namespace Presence.Api;
@@ -138,10 +137,6 @@ internal static class AccountEndpoints
                 RichPresence = request.RichPresence is null
                     ? existing.RichPresence
                     : SanitizeRichPresence(request.RichPresence),
-                // Sent-but-empty clears the per-account webhook; absent keeps it.
-                DiscordWebhookUrl = request.DiscordWebhookUrl is null
-                    ? existing.DiscordWebhookUrl
-                    : ValidWebhook(request.DiscordWebhookUrl),
                 GoalHours = newGoals.GetValueOrDefault(newAppId),
                 GoalHoursByApp = newGoals,
                 // Absent keeps the title, sent-but-blank turns it off.
@@ -284,10 +279,6 @@ internal static class AccountEndpoints
 
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    /// <summary>Keeps only real Discord webhook URLs.</summary>
-    private static string? ValidWebhook(string? url) =>
-        NullIfEmpty(url) is { } trimmed && DiscordWebhook.IsValid(trimmed) ? trimmed : null;
 
     private static uint[] SanitizeExtraAppIds(uint[]? appIds, uint primaryAppId) =>
         (appIds ?? [])

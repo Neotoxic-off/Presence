@@ -3,13 +3,16 @@ using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Mvc;
 using Presence.Accounts;
 using Presence.Configuration;
+using Presence.Notifications;
+using Presence.Security;
 using Presence.Steam;
 
 namespace Presence.Api;
 
 /// <summary>
 /// Zip export/import of the state that can't be rebuilt: accounts, per-account
-/// goals, stats, activity log, resolved game names and the refresh tokens.
+/// goals, stats, activity log, resolved game names, the Discord webhooks (still
+/// encrypted), the in-app notifications and the refresh tokens.
 /// Artwork and the Steam app catalog are left out — they re-download on their
 /// own and would dwarf the archive.
 /// </summary>
@@ -35,6 +38,8 @@ internal static class BackupEndpoints
             ["stats.json"] = options.StatsPath,
             ["events.json"] = Path.Combine(dataDirectory, "events.json"),
             ["gamenames.json"] = Path.Combine(dataDirectory, "gamenames.json"),
+            ["webhooks.json"] = options.WebhooksPath,
+            ["notifications.json"] = options.NotificationsPath,
         };
     }
 
@@ -77,7 +82,10 @@ internal static class BackupEndpoints
             HttpRequest httpRequest,
             PresenceOptions options,
             IAccountRepository repository,
-            PresenceManager manager) =>
+            PresenceManager manager,
+            WebhookStore webhooks,
+            NotificationFeed notifications,
+            SecretCipher cipher) =>
         {
             // A form post or a no-cors fetch cannot send this type.
             if (!IsZip(httpRequest.ContentType))
@@ -119,8 +127,17 @@ internal static class BackupEndpoints
                 await File.WriteAllBytesAsync(path, content, CancellationToken.None).ConfigureAwait(false);
             }
 
+            // A backup from before the webhook list holds them per account: keep
+            // them before the account store drops that retired field.
+            if (!plan.Files.Any(file => file.Path == options.WebhooksPath))
+            {
+                webhooks.Merge(LegacyWebhooks.Read(null, options.AccountsPath, cipher, Serilog.Log.ForContext<WebhookStore>()));
+            }
+
             repository.Reload();
             manager.ReloadData();
+            webhooks.Reload();
+            notifications.Reload();
             await manager.StartAllAutoStartAsync(CancellationToken.None).ConfigureAwait(false);
 
             return Results.Ok(new { restored = plan.Files.Count });

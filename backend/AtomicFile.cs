@@ -29,4 +29,21 @@ internal static class AtomicFile
             throw;
         }
     }
+
+    /// <summary>The synchronous <see cref="WriteAsync"/>, for small files written under a lock.</summary>
+    public static void Write(string path, byte[] content)
+    {
+        string temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+
+        try
+        {
+            File.WriteAllBytes(temporaryPath, content);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporaryPath);
+            throw;
+        }
+    }
 }

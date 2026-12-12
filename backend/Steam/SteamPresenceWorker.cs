@@ -66,9 +66,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     /// <summary>Set when the session drops itself to log on again with a renewed refresh token.</summary>
     private bool _logOnAgain;
     private bool _sessionConflict;
-    private DateTimeOffset _lastConnectNotification = DateTimeOffset.MinValue;
     private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
-    private volatile bool _conflictNotified;
+    private volatile bool _conflictEpisodeOpen;
     private volatile bool _recoveryPending;
     private volatile bool _manualPaused;
     private volatile bool _playingElsewhere;
@@ -108,7 +107,6 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     private PlayerCard Card => new(PersonaName ?? _account.Username, AvatarHash, SteamId64);
 
     private DateTimeOffset _lastProfileRefresh = DateTimeOffset.MinValue;
-    private DateTimeOffset? _humanBreakStartedAt;
     private readonly TokenExpiryCheck _tokenExpiry = new();
     private static readonly TimeSpan TokenRenewalInterval = TimeSpan.FromHours(24);
     private DateTimeOffset _lastTokenRenewal = DateTimeOffset.MinValue;
@@ -158,6 +156,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             package => _web.PostFormAsync(StoreFreeLicense.UrlFor(package), StoreFreeLicense.Form, CancellationToken.None),
             wait => Task.Delay(wait),
             logger);
+        _library = new AccountLibrary(ReadOwnedAppsAsync);
+        _licenseClaimer = new VerifiedLicenseClaimer(_library, ClaimOneAsync, wait => Task.Delay(wait));
         _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
         _live = new LiveSteamAccount(_client, this, logger);
 
@@ -329,8 +329,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             _events.Add(_account.Username, "info", "Playing for real elsewhere — staying paused");
 
             // A conflict episode is still open: watch for the real session to end,
-            // so the recovery is announced whenever the presence comes back.
-            if (_conflictNotified)
+            // so the recovery is logged whenever the presence comes back.
+            if (_conflictEpisodeOpen)
             {
                 ConfirmRecoveryAsync().LogFailure(_logger, "Recovery watch failed");
             }
@@ -342,43 +342,26 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         Status = WorkerStatus.InGame;
         InGameSince = DateTimeOffset.UtcNow;
 
-        if (!_conflictNotified)
+        if (!_conflictEpisodeOpen)
         {
             // During a conflict episode the kick/relogon cycle would flood the log.
             _events.Add(_account.Username, "success", "Connected and shown in-game");
         }
 
-        AnnounceInGame("Connected", "Now shown in-game", rateLimited: true);
+        WatchRecoveryInConflict();
     }
 
     /// <summary>
-    /// Every return to the in-game state funnels here. During an open conflict
-    /// episode the regular notice is replaced by a recovery watcher, so the
-    /// account is never silently back in-game.
+    /// Every return to the in-game state funnels here: during an open conflict
+    /// episode it starts the recovery watcher that closes the episode.
     /// </summary>
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
-    private void AnnounceInGame(string title, string description, bool rateLimited)
+    private void WatchRecoveryInConflict()
     {
-        if (_conflictNotified)
+        if (_conflictEpisodeOpen)
         {
             ConfirmRecoveryAsync().LogFailure(_logger, "Recovery watch failed");
-            return;
         }
-
-        // Rate-limited on reconnects: a flapping connection would flood the webhook.
-        if (rateLimited && !SessionRules.IsConnectNoticeDue(_lastConnectNotification, DateTimeOffset.UtcNow))
-        {
-            return;
-        }
-
-        _lastConnectNotification = DateTimeOffset.UtcNow;
-        NotifyEvent(
-            title,
-            description,
-            DiscordNotifier.Green,
-            GameHeaderUrl,
-            StatsFields(),
-            titleUrl: StoreUrl);
     }
 
     public uint AppId => _account.AppId;
@@ -579,11 +562,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         string? imageUrl = null,
         IReadOnlyList<(string Name, string Value)>? fields = null,
         string? titleUrl = null) =>
-        Card.Embed(title, description, color, imageUrl, fields, titleUrl);
-
-    private string StoreUrl => PresenceEmbeds.StoreUrlOf(_account.AppId);
-
-    private string GameHeaderUrl => PresenceEmbeds.HeaderUrlOf(_account.AppId);
+        Card.Embed(title, description, color, imageUrl, fields, titleUrl) with { Username = _account.Username };
 
     /// <summary>Display name of one of the announced apps, app id as the fallback.</summary>
     public string NameOf(uint appId) =>
@@ -620,33 +599,10 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
                 if (shouldPause && Status == WorkerStatus.InGame)
                 {
                     _logger.Information("Humanized break starting");
-
-                    long sessionMinutes = InGameSince is { } sessionStart
-                        ? (long)(DateTimeOffset.UtcNow - sessionStart).TotalMinutes
-                        : 0;
-
                     CommitSession();
                     _announcer.ClearPresence(_client, _friends);
                     Status = WorkerStatus.Paused;
-                    _humanBreakStartedAt = now;
                     _events.Add(_account.Username, "muted", "Paused (human break)");
-
-                    List<(string, string)> fields = StatsFields();
-                    fields.Insert(1, ("Session", PresenceEmbeds.FormatMinutes(sessionMinutes)));
-
-                    if (!_manualPaused && BehaviorSchedule.ScheduledBreakEndUtc(_account, now) is { } breakEnd)
-                    {
-                        long breakMinutes = (long)(breakEnd - now).TotalMinutes;
-                        fields.Insert(
-                            2,
-                            ("Break", $"~{PresenceEmbeds.FormatMinutes(breakMinutes)} — back <t:{breakEnd.ToUnixTimeSeconds()}:t>"));
-                    }
-
-                    NotifyEvent(
-                        "Paused (human break)",
-                        "Presence paused to look human",
-                        DiscordNotifier.Gray,
-                        fields: fields);
                 }
                 else if (!shouldPause && Status == WorkerStatus.Paused)
                 {
@@ -655,20 +611,6 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
                     Status = WorkerStatus.InGame;
                     InGameSince = DateTimeOffset.UtcNow;
                     _events.Add(_account.Username, "success", "Break over — back in-game");
-
-                    List<(string, string)> fields = StatsFields();
-
-                    if (_humanBreakStartedAt is { } breakStart)
-                    {
-                        fields.Insert(1, ("Was away", PresenceEmbeds.FormatMinutes((long)(now - breakStart).TotalMinutes)));
-                        _humanBreakStartedAt = null;
-                    }
-
-                    NotifyEvent(
-                        "Break over",
-                        "Back in-game",
-                        DiscordNotifier.Green,
-                        fields: fields);
                 }
             }
         }
@@ -924,6 +866,55 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     }
 
     /// <summary>
+    /// Every app the account owns, free subscriptions and never-played
+    /// free-to-play titles included. Null when the session cannot tell.
+    /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task<IReadOnlySet<uint>?> ReadOwnedAppsAsync()
+    {
+        if (_client.SteamID is not { } steamId || _client.GetHandler<SteamUnifiedMessages>() is not { } unified)
+        {
+            return null;
+        }
+
+        CPlayer_GetOwnedGames_Request request = new()
+        {
+            steamid = steamId.ConvertToUInt64(),
+            include_appinfo = false,
+            include_played_free_games = true,
+            include_free_sub = true,
+        };
+
+        try
+        {
+            SteamUnifiedMessages.ServiceMethodResponse<CPlayer_GetOwnedGames_Response> response =
+                await unified.CreateService<Player>().GetOwnedGames(request);
+
+            if (response.Result != EResult.OK)
+            {
+                _logger.Warning("Owned games read failed: {Result}", response.Result);
+                return null;
+            }
+
+            return response.Body.games.Select(game => (uint)game.appid).ToHashSet();
+        }
+        catch (Exception exception) when (exception is AsyncJobFailedException or TaskCanceledException)
+        {
+            _logger.Warning(exception, "Could not read the owned games");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Which of <paramref name="appIds"/> this account owns, by app or by the
+    /// free package of <paramref name="freePackages"/> that grants it.
+    /// </summary>
+    public Task<IReadOnlyList<uint>> OwnedAmongAsync(
+        IReadOnlyList<uint> appIds,
+        IReadOnlyDictionary<uint, uint>? freePackages) =>
+        _library.OwnedAmongAsync(appIds, freePackages);
+
+    /// <summary>
     /// Re-reads the achievements every 2 minutes while the session is live, so
     /// anything unlocked in the real game shows up on the profile on its own.
     /// </summary>
@@ -1019,7 +1010,10 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
                 $"Achievement unlocked — {achievement.Name}");
         }
 
-        _notifier.NotifyBatch(PresenceEmbeds.Unlocks(report, Card, _account.AppId, NameOf(_account.AppId)));
+        _notifier.NotifyBatch([
+            .. PresenceEmbeds.Unlocks(report, Card, _account.AppId, NameOf(_account.AppId))
+                .Select(embed => embed with { Username = _account.Username }),
+        ]);
     }
 
     /// <summary>
@@ -1028,7 +1022,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     /// Nothing is enumerated: only these ids are requested, and Steam answers
     /// which ones it granted. A free-to-keep promotion the session refuses is
     /// claimed on the store when <paramref name="freePackages"/> names its free
-    /// package. Apps that aren't free simply come back ungranted.
+    /// package. Apps that aren't free simply come back ungranted. Apps already
+    /// in the library are skipped, and a grant counts only once the library
+    /// shows it.
     /// </summary>
     public async Task<FreeLicenseResult> RequestFreeLicensesAsync(
         IReadOnlyList<uint> appIds,
@@ -1052,72 +1048,51 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         IReadOnlyList<uint> appIds,
         IReadOnlyDictionary<uint, uint>? freePackages)
     {
-        SteamApps steamApps = _client.GetHandler<SteamApps>()!;
-        List<uint> granted = [];
-        List<uint> ungranted = [];
-        List<uint> grantedPackages = [];
-        List<string> failures = [];
-        Dictionary<uint, string> reasons = [];
-        bool first = true;
+        LicenseClaimReport report = await _licenseClaimer.ClaimAsync(appIds, freePackages).ConfigureAwait(false);
+        ReportClaim(report);
+        return FreeLicenseOutcome.Result(report, NameOf);
+    }
 
-        // One request per app: Steam answers a whole batch with a single result
-        // code, so one ungrantable id used to bury every other grant.
-        foreach (uint appId in appIds.Where(id => id > 0).Distinct().Take(50))
-        {
-            if (!first)
-            {
-                // Steam rate-limits license requests fired back to back.
-                await Task.Delay(TimeSpan.FromMilliseconds(400)).ConfigureAwait(false);
-            }
-
-            first = false;
-
-            uint? packageId = freePackages is not null && freePackages.TryGetValue(appId, out uint package)
-                ? package
-                : null;
-
-            (IReadOnlyList<uint> packages, string? failure) = await ClaimOneAsync(steamApps, appId, packageId).ConfigureAwait(false);
-
-            if (failure is null)
-            {
-                granted.Add(appId);
-                grantedPackages.AddRange(packages);
-            }
-            else
-            {
-                ungranted.Add(appId);
-                reasons[appId] = failure;
-                failures.Add($"{NameOf(appId)} — {failure}");
-            }
-        }
-
-        if (granted.Count > 0)
+    /// <summary>
+    /// Discord and the activity log hear about the apps that landed and about
+    /// each failing app once; apps already owned stay quiet.
+    /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void ReportClaim(LicenseClaimReport report)
+    {
+        if (report.Added.Count > 0)
         {
             _logger.Information(
-                "Free licenses granted for apps {AppIds} (packages {Packages})",
-                granted,
-                grantedPackages);
+                "Free licenses added for apps {AppIds} (packages {Packages})",
+                report.Added,
+                report.Packages);
             _events.Add(
                 _account.Username,
                 "success",
-                $"Free license added — {string.Join(", ", granted.Select(NameOf))}");
+                $"Free license added — {string.Join(", ", report.Added.Select(NameOf))}");
             NotifyEvent(
                 "🎁 Free license added",
-                string.Join(", ", granted.Select(NameOf)),
+                string.Join(", ", report.Added.Select(NameOf)),
                 DiscordNotifier.Green,
-                fields: grantedPackages.Count > 0
-                    ? [("Packages", $"`{string.Join(", ", grantedPackages.Distinct())}`")]
+                fields: report.Packages.Count > 0
+                    ? [("Packages", $"`{string.Join(", ", report.Packages)}`")]
                     : null);
         }
 
-        string message = FreeLicenseOutcome.Summary(granted.Count, failures);
+        IReadOnlyDictionary<uint, string> failures = ClaimFailures.Fresh(report);
 
-        return new FreeLicenseResult(
-            granted.Count > 0,
-            granted,
-            message,
-            Ungranted: ungranted,
-            Reasons: reasons);
+        if (failures.Count == 0)
+        {
+            return;
+        }
+
+        List<string> lines = [.. failures.Select(failure => $"{NameOf(failure.Key)} — {failure.Value}")];
+        _logger.Warning("Free licenses not added: {Failures}", lines);
+        _events.Add(_account.Username, "warning", $"Free license not added — {string.Join("; ", lines)}");
+        NotifyEvent(
+            "❌ Free license not added",
+            string.Join("\n", lines.Select(line => $"• {line}")),
+            DiscordNotifier.Red);
     }
 
     /// <summary>
@@ -1126,15 +1101,13 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     /// is null when Steam granted it.
     /// </summary>
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
-    private async Task<(IReadOnlyList<uint> Packages, string? Failure)> ClaimOneAsync(
-        SteamApps steamApps,
-        uint appId,
-        uint? packageId)
+    private async Task<(IReadOnlyList<uint> Packages, string? Failure)> ClaimOneAsync(uint appId, uint? packageId)
     {
         string failure;
 
         try
         {
+            SteamApps steamApps = _client.GetHandler<SteamApps>()!;
             SteamApps.FreeLicenseCallback callback = await steamApps.RequestFreeLicense([appId]);
 
             // A free-on-demand app is granted as the *package* that carries
@@ -1165,7 +1138,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
     /// <summary>
     /// Closes a conflict episode: waits for the presence to hold in-game for 90
-    /// uninterrupted seconds, then announces the recovery once. A human break or
+    /// uninterrupted seconds, then logs the recovery once. A human break or
     /// a real play session in between only postpones the confirmation — it never
     /// cancels it, which used to leave the account silent for good. Gives up only
     /// when the account is kicked again (a new logon starts a fresh watcher).
@@ -1185,7 +1158,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             DateTimeOffset loggedOnAt = _lastLogonAt;
             DateTimeOffset? inGameSince = null;
 
-            while (_running && !_stopping && _conflictNotified && _lastLogonAt == loggedOnAt)
+            while (_running && !_stopping && _conflictEpisodeOpen && _lastLogonAt == loggedOnAt)
             {
                 await Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
@@ -1202,16 +1175,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
                     continue;
                 }
 
-                _conflictNotified = false;
-                _lastConnectNotification = DateTimeOffset.UtcNow;
+                _conflictEpisodeOpen = false;
                 _events.Add(_account.Username, "success", "Reconnected — session stable");
-                NotifyEvent(
-                    "Reconnected",
-                    "Session stable, back in-game",
-                    DiscordNotifier.Green,
-                    GameHeaderUrl,
-                    StatsFields(),
-                    titleUrl: StoreUrl);
                 return;
             }
         }
@@ -1295,7 +1260,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             _announcer.Announce(_client, _friends);
             Status = WorkerStatus.InGame;
             InGameSince = DateTimeOffset.UtcNow;
-            AnnounceInGame("Back in-game", "Real game ended, emulation resumed", rateLimited: false);
+            WatchRecoveryInConflict();
         }
     }
 
@@ -1314,22 +1279,17 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         {
             _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterSessionConflicts);
 
-            // One notification per conflict episode: a 15+ minute stable
+            // One activity entry per conflict episode: a 15+ minute stable
             // session in between counts as a new episode.
             if (SessionRules.StartsNewConflictEpisode(_lastLogonAt, DateTimeOffset.UtcNow))
             {
-                _conflictNotified = false;
+                _conflictEpisodeOpen = false;
             }
 
-            if (!_conflictNotified)
+            if (!_conflictEpisodeOpen)
             {
-                _conflictNotified = true;
+                _conflictEpisodeOpen = true;
                 _events.Add(_account.Username, "warning", "Account in use elsewhere — backing off");
-                NotifyEvent(
-                    "Account in use elsewhere",
-                    "Backing off, retrying every 5 min",
-                    DiscordNotifier.Pink,
-                    fields: StatsFields());
             }
         }
         else if (callback.Result != EResult.OK)
@@ -1475,6 +1435,11 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
     private readonly StoreLicenseClaimer _storeClaimer;
 
+    /// <summary>What the account owns, checked before and after every claim.</summary>
+    private readonly AccountLibrary _library;
+
+    private readonly VerifiedLicenseClaimer _licenseClaimer;
+
     private bool _firstLicenseListSeen;
 
     /// <summary>
@@ -1482,6 +1447,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     /// claim licenses and knows what the account owns. Reconnects do not repeat it.
     /// </summary>
     public Func<Task>? FirstLogon { get; set; }
+
+    /// <summary>Free-license failures already reported for this account; the manager shares one across restarts.</summary>
+    public ReportedClaimFailures ClaimFailures { get; init; } = new();
 
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLicenseList(SteamApps.LicenseListCallback callback)
@@ -1491,7 +1459,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             return;
         }
 
-        _storeClaimer.SetOwnedPackages(callback.LicenseList.Select(license => license.PackageID));
+        uint[] packages = [.. callback.LicenseList.Select(license => license.PackageID)];
+        _storeClaimer.SetOwnedPackages(packages);
+        _library.SetOwnedPackages(packages);
 
         if (!_firstLicenseListSeen && FirstLogon is { } firstLogon)
         {
@@ -1608,17 +1578,6 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         int dropsLeft = CardDrops?.Sum(game => game.DropsRemaining) ?? 0;
         _logger.Information("Card farming {AppIds} ({Drops} drop(s) left)", apps, dropsLeft);
         _events.Add(_account.Username, "info", $"Card farming {apps.Count} game(s), {dropsLeft} drop(s) left");
-
-        if (started)
-        {
-            NotifyEvent(
-                "🃏 Card farming started",
-                $"Idling **{apps.Count}** game(s) for their trading cards",
-                DiscordNotifier.Pink,
-                PresenceEmbeds.HeaderUrlOf(apps[0]),
-                [("Drops left", $"**{dropsLeft}**"), ("Games", PresenceEmbeds.GameLinks(apps, NameOf))],
-                titleUrl: SteamId64 is { } steamId ? BadgePage.UrlFor(steamId, 1) : null);
-        }
     }
 
     /// <summary>No drop left: says so and hands the announced set back to the configured games.</summary>

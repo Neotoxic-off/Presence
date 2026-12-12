@@ -94,22 +94,6 @@ public class BehaviorScheduleTests
     }
 
     [Fact]
-    public void Scheduled_end_never_goes_backwards()
-    {
-        AccountRecord account = Account(BehaviorProfile.Nerd);
-        DateTime day = new(2026, 3, 12);
-        (double start, _) = BehaviorSchedule.WindowsFor(account, day).First();
-
-        DateTimeOffset inBed = new DateTimeOffset(day, TimeSpan.Zero).AddHours(start + 0.5);
-
-        DateTimeOffset? end = BehaviorSchedule.BreakEndUtc(account, inBed);
-        DateTimeOffset? chained = BehaviorSchedule.ScheduledBreakEndUtc(account, inBed);
-
-        Assert.NotNull(chained);
-        Assert.True(chained >= end);
-    }
-
-    [Fact]
     public void Shared_profile_keeps_the_account_online_most_of_the_day()
     {
         AccountRecord account = Account(BehaviorProfile.Shared);

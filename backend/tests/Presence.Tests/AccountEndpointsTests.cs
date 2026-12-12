@@ -15,8 +15,6 @@ namespace Presence.Tests;
 /// </summary>
 public sealed class AccountEndpointsTests : ApiTest
 {
-    private const string Webhook = "https://discord.com/api/webhooks/1/token";
-
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
@@ -30,7 +28,6 @@ public sealed class AccountEndpointsTests : ApiTest
             HumanizeHoursPerDay = 3,
             Profile = BehaviorProfile.Human,
             RichPresence = new Dictionary<string, string> { ["status"] = "idle" },
-            DiscordWebhookUrl = Webhook,
             GoalHours = 10,
             GoalHoursByApp = new Dictionary<uint, double> { [730] = 10, [570] = 5 },
         });
@@ -58,9 +55,8 @@ public sealed class AccountEndpointsTests : ApiTest
         JsonElement alice = JsonDocument.Parse(body).RootElement[0];
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
-            ("alice", true, "Human", "Stopped", "missing", "CS2", "auto"),
+            ("alice", "Human", "Stopped", "missing", "CS2", "auto"),
             (alice.GetProperty("username").GetString(),
-                alice.GetProperty("hasDiscordWebhook").GetBoolean(),
                 alice.GetProperty("profile").GetString(),
                 alice.GetProperty("status").GetString(),
                 alice.GetProperty("tokenState").GetString(),
@@ -68,6 +64,7 @@ public sealed class AccountEndpointsTests : ApiTest
                 alice.GetProperty("onlineStatus").GetString()));
         Assert.False(alice.TryGetProperty("hasPassword", out _));
         Assert.False(alice.TryGetProperty("hasSharedSecret", out _));
+        Assert.False(alice.TryGetProperty("hasDiscordWebhook", out _));
         Assert.DoesNotContain("webhooks", body, StringComparison.Ordinal);
     }
 
@@ -166,19 +163,6 @@ public sealed class AccountEndpointsTests : ApiTest
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(extras.Take(30), Stored("alice").ExtraAppIds);
-    }
-
-    [Theory]
-    [InlineData("{}", Webhook)]
-    [InlineData("""{"discordWebhookUrl":""}""", null)]
-    [InlineData("""{"discordWebhookUrl":"https://evil.example/api/webhooks/1"}""", null)]
-    [InlineData("""{"discordWebhookUrl":"https://discord.com/api/webhooks/2/b"}""", "https://discord.com/api/webhooks/2/b")]
-    public async Task Update_Webhook_AbsentKeepsEmptyOrInvalidClears(string json, string? expected)
-    {
-        using HttpResponseMessage response = await UpdateAsync("alice", json);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(expected, Host.Accounts.Find("alice")?.DiscordWebhookUrl);
     }
 
     [Theory]

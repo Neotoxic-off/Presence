@@ -45,7 +45,6 @@ internal sealed record PlaytimeSummary(
 internal static class PresenceEmbeds
 {
     private const int ProgressBarCells = 5;
-    private const int MaxListedGames = 5;
     private const int MaxListedBurstNames = 10;
 
     public static string StoreUrlOf(uint appId) => $"https://store.steampowered.com/app/{appId}";
@@ -67,11 +66,6 @@ internal static class PresenceEmbeds
         int filled = (int)Math.Round(Math.Clamp(percent, 0, 100) / (100 / ProgressBarCells));
         return new string('▰', filled) + new string('▱', ProgressBarCells - filled);
     }
-
-    /// <summary>The first five games as store links, then how many more.</summary>
-    public static string GameLinks(IReadOnlyList<uint> apps, Func<uint, string> nameOf) =>
-        string.Join(", ", apps.Take(MaxListedGames).Select(appId => $"[{nameOf(appId)}]({StoreUrlOf(appId)})"))
-        + (apps.Count > MaxListedGames ? $" *+{apps.Count - MaxListedGames} more*" : string.Empty);
 
     /// <summary>Game, emulated time, Steam's own playtime and, with a goal, its progress.</summary>
     public static List<(string Name, string Value)> StatsFields(PlaytimeSummary summary)

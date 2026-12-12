@@ -1,5 +1,7 @@
 using System.Net;
 using Presence.Notifications;
+using Presence.Security;
+using Serilog;
 using Serilog.Events;
 using Serilog.Core;
 using Xunit;
@@ -8,20 +10,38 @@ namespace Presence.Tests;
 
 /// <summary>
 /// The webhook body is Discord's contract: every field name and the omission
-/// of unset ones must stay exactly as Discord expects.
+/// of unset ones must stay exactly as Discord expects. Every notification also
+/// reaches the in-app feed, and every webhook, whatever the others do.
 /// </summary>
-public sealed class DiscordNotifierTests
+public sealed class DiscordNotifierTests : IDisposable
 {
-    private const string WebhookUrl = "https://discord.test/api/webhooks/1/abc";
+    private const string WebhookUrl = "https://discord.com/api/webhooks/1/abc";
+    private const string SecondUrl = "https://discord.com/api/webhooks/2/def";
 
     // System.Text.Json's default encoder escapes these; Discord decodes them.
     private const string EscapedPlus = "\\u002B";
     private const string EscapedMiddleDot = "\\u00B7";
 
     private readonly StubHttp _discord = new(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+    private readonly string _directory = Directory.CreateTempSubdirectory("presence-notifier-").FullName;
 
-    private DiscordNotifier Notifier(string? webhookUrl = WebhookUrl) =>
-        new(webhookUrl, _discord.CreateClient(string.Empty), new ManualClock(), Logger.None);
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    private DiscordNotifier Notifier() => NotifierFor(WebhookUrl);
+
+    private DiscordNotifier NotifierFor(params string[] webhookUrls) =>
+        TestNotifier.Create(_directory, _discord, new ManualClock(), webhookUrls);
+
+    /// <summary>A notifier over the webhooks of <see cref="_directory"/>, read with <paramref name="secretsKey"/>.</summary>
+    private DiscordNotifier NotifierWith(ILogger logger, string secretsKey = "test-key") => new(
+        new WebhookStore(
+            Path.Combine(_directory, "webhooks.json"), new SecretCipher(secretsKey, Logger.None), new ManualClock(), logger),
+        Feed(),
+        _discord.CreateClient(string.Empty),
+        new ManualClock(),
+        logger);
+
+    private NotificationFeed Feed() => new(Path.Combine(_directory, "notifications.json"), new ManualClock(), Logger.None);
 
     [Fact]
     public async Task SendAsync_WithEveryField_PostsTheFullEmbed()
@@ -94,15 +114,126 @@ public sealed class DiscordNotifierTests
         Assert.DoesNotContain("fields", Assert.Single(_discord.Requests).Body, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    public async Task SendAsync_WithoutWebhookUrl_SendsNothing(string? webhookUrl)
+    [Fact]
+    public async Task SendAsync_WithoutWebhook_PostsNothingButKeepsTheNotification()
     {
-        await Notifier(webhookUrl).SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Orange)]);
+        await NotifierFor().SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Orange)]);
 
         Assert.Empty(_discord.Requests);
+        Assert.Equal("T", Assert.Single(Feed().Page().Items).Title);
+    }
+
+    [Fact]
+    public async Task NotifyBatch_WithAFeedSummary_KeepsOnlyItInTheFeedButPostsEveryEmbed()
+    {
+        TaskCompletionSource posted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _discord.Respond = _ =>
+        {
+            posted.TrySetResult();
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        };
+        DiscordNotifier.Embed summary = new("Summary", "D", DiscordNotifier.Green);
+
+        Notifier().NotifyBatch([new DiscordNotifier.Embed("Alice", "D", DiscordNotifier.Gray), summary], feedSummary: summary);
+
+        Assert.Equal(["Summary"], Feed().Page().Items.Select(item => item.Title));
+        await posted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        string? body = Assert.Single(_discord.Requests).Body;
+        Assert.Contains("\"Alice\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"Summary\"", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SendAsync_ToSeveralWebhooks_PostsTheSameMessageToEach()
+    {
+        await NotifierFor(WebhookUrl, SecondUrl).SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Gray)]);
+
+        Assert.Equal(
+            [WebhookUrl, SecondUrl],
+            _discord.Requests.Select(request => request.Uri?.ToString()).Order());
+        Assert.Single(_discord.Requests.Select(request => request.Body).Distinct());
+    }
+
+    [Fact]
+    public async Task SendAsync_WhenOneWebhookFails_StillPostsToTheOthers()
+    {
+        _discord.Respond = request => request.RequestUri?.ToString() == WebhookUrl
+            ? throw new HttpRequestException("connection refused")
+            : new HttpResponseMessage(HttpStatusCode.NoContent);
+        DiscordNotifier.Embed[] embeds = Enumerable.Range(0, 11)
+            .Select(index => new DiscordNotifier.Embed($"T{index}", "D", DiscordNotifier.Gray))
+            .ToArray();
+
+        await NotifierFor(WebhookUrl, SecondUrl).SendAsync(embeds);
+
+        Assert.Equal(2, _discord.Requests.Count(request => request.Uri?.ToString() == SecondUrl));
+    }
+
+    [Fact]
+    public async Task SendAsync_WithAWebhookItCannotDecrypt_SkipsItAndWarns()
+    {
+        _ = NotifierFor(WebhookUrl);
+        LogCapture log = new();
+
+        await NotifierWith(log.Logger, secretsKey: "another-key").SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Red)]);
+
+        Assert.Empty(_discord.Requests);
+        Assert.Equal(
+            ["Discord webhook \"test\" cannot be decrypted with the secrets key; it is skipped"],
+            log.Messages(LogEventLevel.Warning));
+    }
+
+    [Theory]
+    [InlineData(DiscordNotifier.Red, "error")]
+    [InlineData(DiscordNotifier.Orange, "warning")]
+    [InlineData(DiscordNotifier.Green, "success")]
+    [InlineData(DiscordNotifier.Pink, "info")]
+    [InlineData(DiscordNotifier.Gray, "info")]
+    public async Task SendAsync_KeepsEachEmbedInTheFeedWithTheLevelOfItsColor(uint color, string level)
+    {
+        await Notifier().SendAsync([new DiscordNotifier.Embed("T", "D", color, Username: "alice")]);
+
+        AppNotification item = Assert.Single(Feed().Page().Items);
+        Assert.Equal(("alice", "T", "D", level), (item.Username, item.Title, item.Detail, item.Level));
+    }
+
+    [Theory]
+    [InlineData("Free on **[Epic](https://store.epicgames.com/p/x)**.", false, "Free on Epic.")]
+    [InlineData("", false, "")]
+    [InlineData("", true, "Game: Portal · Yesterday: 2 h")]
+    public async Task SendAsync_KeepsThePlainTextOfTheDescriptionElseOfTheFields(
+        string description, bool withFields, string expected)
+    {
+        IReadOnlyList<(string, string)>? fields = withFields
+            ? [("Game", "[Portal](https://store.test/app/400)"), ("Yesterday", "**2 h**")]
+            : null;
+
+        await Notifier().SendAsync([new DiscordNotifier.Embed("T", description, DiscordNotifier.Pink, Fields: fields)]);
+
+        Assert.Equal(expected, Assert.Single(Feed().Page().Items).Detail);
+    }
+
+    [Fact]
+    public async Task SendAsync_ShortensALongDetail()
+    {
+        await Notifier().SendAsync([new DiscordNotifier.Embed("T", new string('x', 500), DiscordNotifier.Pink)]);
+
+        string detail = Assert.Single(Feed().Page().Items).Detail;
+        Assert.Equal((DiscordNotifier.MaxDetailLength, '…'), (detail.Length, detail[^1]));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public async Task SendTestAsync_PostsToThatWebhookOnlyAndTellsWhetherDiscordAccepted(HttpStatusCode status, bool expected)
+    {
+        _discord.Respond = _ => new HttpResponseMessage(status);
+
+        bool accepted = await NotifierFor().SendTestAsync(new WebhookTarget("Main", new Uri(SecondUrl)));
+
+        Assert.Equal(expected, accepted);
+        Assert.Equal(SecondUrl, Assert.Single(_discord.Requests).Uri?.ToString());
+        Assert.Empty(Feed().Page().Items);
     }
 
     [Fact]
@@ -165,21 +296,8 @@ public sealed class DiscordNotifierTests
 
         Notifier().NotifyBatch([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Red)]);
 
+        Assert.Single(Feed().Page().Items);
         Assert.Equal(WebhookUrl, await posted.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-    }
-
-    [Fact]
-    public async Task SendAsync_WithAWebhookThatIsNotAnAbsoluteUrl_SendsNothingAndWarnsOnce()
-    {
-        LogCapture log = new();
-        DiscordNotifier notifier = new("not a url", _discord.CreateClient(string.Empty), new ManualClock(), log.Logger);
-
-        await notifier.SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Red)]);
-
-        Assert.Empty(_discord.Requests);
-        Assert.Equal(
-            ["Discord webhook URL is not an absolute http(s) URL; notifications are off"],
-            log.Messages(LogEventLevel.Warning));
     }
 
     [Fact]
@@ -187,7 +305,8 @@ public sealed class DiscordNotifierTests
     {
         LogCapture log = new();
         _discord.Respond = _ => throw new InvalidOperationException("broken pipe");
-        DiscordNotifier notifier = new(WebhookUrl, _discord.CreateClient(string.Empty), new ManualClock(), log.Logger);
+        _ = NotifierFor(WebhookUrl);
+        DiscordNotifier notifier = NotifierWith(log.Logger);
 
         notifier.NotifyBatch([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Red)]);
 

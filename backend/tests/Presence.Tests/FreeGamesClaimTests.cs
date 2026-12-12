@@ -114,13 +114,13 @@ public sealed class FreeGamesClaimTests
             [],
             "Nothing added",
             Ungranted: [1, 2, 3],
-            Reasons: new Dictionary<uint, string> { [1] = "already on the account" });
+            Reasons: new Dictionary<uint, string> { [1] = "the store refused it", [3] = VerifiedLicenseClaimer.NotInLibraryReason });
 
         FreeLicenseResult summary = FreeGamesEndpoints.Summarize("alice", games, [1, 2, 3], result);
 
         Assert.Equal(
             "Nothing added — Game 2 — free-to-keep promotion with no free package listed, take it from the store page; "
-            + "Game 1 — already on the account; F2P — already on alice",
+            + "Game 1 — the store refused it; F2P — Steam said granted but it is not in the library",
             summary.Message);
         Assert.Equal([2u], summary.StoreOnly);
     }

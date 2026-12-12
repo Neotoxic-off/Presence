@@ -68,7 +68,7 @@ public sealed class OtherStoresFreeGamesWatcherRunTests : IDisposable
         OtherStoresFreeGamesWatcher watcher = new(
             _http,
             Path.Combine(blocker, "cache.json"),
-            new DiscordNotifier(null, Logger.None),
+            TestNotifier.Silent(_directory),
             _clock,
             Logger.None);
 
@@ -85,5 +85,5 @@ public sealed class OtherStoresFreeGamesWatcherRunTests : IDisposable
     }
 
     private OtherStoresFreeGamesWatcher CreateWatcher() =>
-        new(_http, CachePath, new DiscordNotifier(null, Logger.None), _clock, Logger.None);
+        new(_http, CachePath, TestNotifier.Silent(_directory), _clock, Logger.None);
 }

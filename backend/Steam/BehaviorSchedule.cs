@@ -44,32 +44,6 @@ internal static class BehaviorSchedule
         return null;
     }
 
-    /// <summary>
-    /// End of the current pause as announced: chains contiguous windows (e.g. a
-    /// break running into the sleep window) so the announced resume time matches
-    /// when the presence will actually come back.
-    /// </summary>
-    public static DateTimeOffset? ScheduledBreakEndUtc(AccountRecord account, DateTimeOffset nowUtc)
-    {
-        DateTimeOffset? end = BreakEndUtc(account, nowUtc);
-
-        // The caller re-checks every minute, so a window starting within a
-        // minute of the previous one is one long pause, not two.
-        for (int guard = 0; guard < 8 && end is { } current; guard++)
-        {
-            DateTimeOffset? next = BreakEndUtc(account, current.AddMinutes(1));
-
-            if (next is null || next <= current)
-            {
-                break;
-            }
-
-            end = next;
-        }
-
-        return end;
-    }
-
     public static IEnumerable<(double Start, double Duration)> WindowsFor(
         AccountRecord account,
         DateTime day) =>

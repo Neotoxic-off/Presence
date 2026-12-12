@@ -53,13 +53,6 @@ internal sealed record AccountRecord
     public OnlineStatus OnlineStatus { get; init; }
 
     /// <summary>
-    /// Discord webhook for this account only; null falls back to the global
-    /// DISCORD_WEBHOOK_URL. Encrypted at rest like the other secrets — the URL
-    /// is a bearer credential.
-    /// </summary>
-    public string? DiscordWebhookUrl { get; init; }
-
-    /// <summary>
     /// Target emulated hours on the primary app. Kept as the legacy single-goal
     /// field; <see cref="GoalHoursByApp"/> is the source of truth when it holds
     /// an entry for the app.

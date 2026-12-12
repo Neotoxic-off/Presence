@@ -28,6 +28,8 @@ internal static class PresenceApi
         services.Configure<HostFilteringOptions>(
             hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
         services.AddHttpClient();
+        // The default client logging writes each URL, and a webhook URL holds its token in the path.
+        services.AddHttpClient(DiscordNotifier.HttpClientName).RemoveAllLoggers();
         // Giveaway artwork: a redirect could point anywhere, so none is followed.
         services.AddHttpClient(GiveawayImageCache.HttpClientName, client => client.Timeout = GiveawayImageCache.Timeout)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -37,9 +39,24 @@ internal static class PresenceApi
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(cipher);
+
+        // Before the account store loads: it drops the per-account webhooks imported here.
+        WebhookStore webhooks = new(options.WebhooksPath, cipher, TimeProvider.System, Log.ForContext<WebhookStore>());
+        webhooks.ImportOnce(LegacyWebhooks.Read(
+            options.DiscordWebhookUrl, options.AccountsPath, cipher, Log.ForContext<WebhookStore>()));
+        services.AddSingleton(webhooks);
+        services.AddSingleton(serviceProvider => new NotificationFeed(
+            options.NotificationsPath,
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<NotificationFeed>()));
+        services.AddSingleton(serviceProvider => new DiscordNotifier(
+            webhooks,
+            serviceProvider.GetRequiredService<NotificationFeed>(),
+            serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(DiscordNotifier.HttpClientName),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<DiscordNotifier>()));
         services.AddSingleton<IAccountRepository>(
-            new JsonFileAccountRepository(
-                options.AccountsPath, cipher, Log.ForContext<JsonFileAccountRepository>()));
+            new JsonFileAccountRepository(options.AccountsPath, Log.ForContext<JsonFileAccountRepository>()));
         services.AddSingleton(serviceProvider => new SteamAppCatalog(
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             options.CatalogPath,
@@ -48,14 +65,14 @@ internal static class PresenceApi
         services.AddSingleton(serviceProvider => new FreeGamesWatcher(
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             options.FreeGamesPath,
-            new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<FreeGamesWatcher>()),
+            serviceProvider.GetRequiredService<DiscordNotifier>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<FreeGamesWatcher>(),
             options.AutoClaimFreeGames));
         services.AddSingleton(serviceProvider => new OtherStoresFreeGamesWatcher(
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             options.OtherStoresFreeGamesPath,
-            new DiscordNotifier(options.DiscordWebhookUrl, Log.ForContext<OtherStoresFreeGamesWatcher>()),
+            serviceProvider.GetRequiredService<DiscordNotifier>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<OtherStoresFreeGamesWatcher>()));
         services.AddSingleton(serviceProvider => new PresenceManager(
@@ -64,6 +81,7 @@ internal static class PresenceApi
             cipher,
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
+            serviceProvider.GetRequiredService<DiscordNotifier>(),
             Log.ForContext<PresenceManager>()));
         services.AddSingleton<IFreeLicenseClaimer>(
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
@@ -114,5 +132,7 @@ internal static class PresenceApi
         app.MapBackupEndpoints();
         app.MapFreeGamesEndpoints();
         app.MapOtherStoresFreeGamesEndpoints();
+        app.MapWebhookEndpoints();
+        app.MapNotificationEndpoints();
     }
 }

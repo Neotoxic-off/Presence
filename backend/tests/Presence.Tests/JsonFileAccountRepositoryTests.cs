@@ -1,5 +1,4 @@
 using Presence.Accounts;
-using Presence.Security;
 using Serilog.Core;
 using Serilog.Events;
 using Xunit;
@@ -7,8 +6,8 @@ using Xunit;
 namespace Presence.Tests;
 
 /// <summary>
-/// The account store on a real temp folder: what is written comes back, secrets
-/// never hit the disk in clear, and a damaged or racing store loses nothing.
+/// The account store on a real temp folder: what is written comes back, retired
+/// secrets leave the disk, and a damaged or racing store loses nothing.
 /// </summary>
 public sealed class JsonFileAccountRepositoryTests : IDisposable
 {
@@ -17,7 +16,6 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
     private static readonly AccountRecord Alice = new()
     {
         Username = "alice",
-        DiscordWebhookUrl = "https://discord.com/api/webhooks/1/token",
         AppId = 730,
         ExtraAppIds = [570],
         Profile = BehaviorProfile.Nerd,
@@ -42,48 +40,19 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         Assert.Equivalent(Alice, loaded, strict: true);
     }
 
-    [Fact]
-    public void Upsert_WithAKey_WritesNoSecretInClear()
-    {
-        Open().Upsert(Alice);
-
-        string json = File.ReadAllText(StorePath);
-        Assert.DoesNotContain("discord.com", json, StringComparison.Ordinal);
-        Assert.Equal(1, json.Split("enc:v1:").Length - 1);
-    }
-
-    [Fact]
-    public void Upsert_WithoutAKey_StoresPlaintextThatReadsBack()
-    {
-        Open(key: null).Upsert(Alice);
-
-        Assert.Contains("discord.com", File.ReadAllText(StorePath), StringComparison.Ordinal);
-        Assert.Equal(Alice.DiscordWebhookUrl, Open(key: null).Find("alice")?.DiscordWebhookUrl);
-    }
-
-    [Fact]
-    public void Load_WithAKey_EncryptsAWebhookStillInPlaintext()
-    {
-        File.WriteAllText(StorePath, """[{"username":"alice","discordWebhookUrl":"plain-value"}]""");
-
-        Open();
-
-        string json = File.ReadAllText(StorePath);
-        Assert.DoesNotContain("plain-value", json, StringComparison.Ordinal);
-        Assert.Contains("enc:v1:", json, StringComparison.Ordinal);
-    }
-
     [Theory]
     [InlineData("password", "enc:v1:abc")]
     [InlineData("Password", "plain-pw")]
     [InlineData("guardCode", "AB12C")]
     [InlineData("SharedSecret", "enc:v1:def")]
-    public void Load_OfAStoreWithAPasswordLoginSecret_DropsItAndRewritesTheFile(string field, string value)
+    [InlineData("discordWebhookUrl", "enc:v1:hook")]
+    [InlineData("DiscordWebhookUrl", "https://discord.com/api/webhooks/1/plain")]
+    public void Load_OfAStoreWithARetiredSecret_DropsItAndRewritesTheFile(string field, string value)
     {
         File.WriteAllText(StorePath, $$"""[{"username":"alice","appId":730,"{{field}}":"{{value}}"}]""");
         LogCapture logs = new();
 
-        JsonFileAccountRepository repository = new(StorePath, Cipher("test-key"), logs.Logger);
+        JsonFileAccountRepository repository = new(StorePath, logs.Logger);
 
         string json = File.ReadAllText(StorePath);
         Assert.Equal(730u, repository.Find("alice")?.AppId);
@@ -118,7 +87,7 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
     }
 
     [Fact]
-    public void Load_OfAnEncryptedStore_DoesNotRewriteIt()
+    public void Load_OfAStoreWithoutRetiredSecrets_DoesNotRewriteIt()
     {
         Open().Upsert(Alice);
         DateTime written = File.GetLastWriteTimeUtc(StorePath);
@@ -127,17 +96,6 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         Open();
 
         Assert.Equal(written.AddHours(-1), File.GetLastWriteTimeUtc(StorePath));
-    }
-
-    [Fact]
-    public void Load_WithAnotherKey_CannotReadTheSecrets()
-    {
-        Open().Upsert(Alice);
-
-        AccountRecord? loaded = Open(key: "another-key").Find("alice");
-
-        Assert.NotNull(loaded);
-        Assert.Null(loaded.DiscordWebhookUrl);
     }
 
     [Fact]
@@ -194,7 +152,7 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         File.WriteAllText(aside, """[{"username":"alice","password":"hunter2"},""");
         LogCapture logs = new();
 
-        _ = new JsonFileAccountRepository(StorePath, Cipher("test-key"), logs.Logger);
+        _ = new JsonFileAccountRepository(StorePath, logs.Logger);
 
         Assert.False(File.Exists(aside));
         Assert.Contains(
@@ -247,7 +205,7 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
     {
         string nested = Path.Combine(_directory, "a", "b", "accounts.json");
 
-        new JsonFileAccountRepository(nested, Cipher("test-key"), Logger.None).Upsert(Alice);
+        new JsonFileAccountRepository(nested, Logger.None).Upsert(Alice);
 
         Assert.True(File.Exists(nested));
     }
@@ -255,7 +213,7 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
     [Fact]
     public void Upsert_WhenTheFileCannotBeWritten_KeepsTheRecordInMemory()
     {
-        JsonFileAccountRepository repository = new(_directory, Cipher("test-key"), Logger.None);
+        JsonFileAccountRepository repository = new(_directory, Logger.None);
 
         repository.Upsert(Alice);
 
@@ -342,7 +300,5 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         Assert.Equal(40, Open().GetAll().Count);
     }
 
-    private JsonFileAccountRepository Open(string? key = "test-key") => new(StorePath, Cipher(key), Logger.None);
-
-    private static SecretCipher Cipher(string? key) => new(key, Logger.None);
+    private JsonFileAccountRepository Open() => new(StorePath, Logger.None);
 }

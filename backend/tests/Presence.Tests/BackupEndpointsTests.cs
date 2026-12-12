@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
+using Presence.Notifications;
 using Presence.Steam;
 using Xunit;
 
@@ -36,17 +37,17 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
         Assert.Matches(@"^presence-backup-\d{8}-\d{4}\.zip$", response.Content.Headers.ContentDisposition?.FileName);
         Assert.Equal(
-            ["accounts.json", "events.json", "gamenames.json", "stats.json", "tokens/alice.token"],
+            ["accounts.json", "events.json", "gamenames.json", "stats.json", "tokens/alice.token", "webhooks.json"],
             archive.Entries.Select(entry => entry.FullName).Order());
     }
 
     [Fact]
-    public async Task Backup_OfAnEmptyDataFolder_IsAnEmptyZip()
+    public async Task Backup_OfAFreshDataFolder_HoldsOnlyTheEmptyWebhookList()
     {
         byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
 
         using ZipArchive archive = new(new MemoryStream(zip));
-        Assert.Empty(archive.Entries);
+        Assert.Equal("webhooks.json", Assert.Single(archive.Entries).FullName);
     }
 
     [Fact]
@@ -61,7 +62,8 @@ public sealed class BackupEndpointsTests : ApiTest
         using HttpResponseMessage response = await RestoreAsync(zip);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(2, (await JsonOf(response)).GetProperty("restored").GetInt32());
+        // accounts.json, webhooks.json and the token
+        Assert.Equal(3, (await JsonOf(response)).GetProperty("restored").GetInt32());
         Assert.Equal("CS2", Host.Accounts.Find("alice")?.GameName);
         Assert.Equal("refresh", await File.ReadAllTextAsync(Path.Combine(TokenDirectory, "alice.token")));
     }
@@ -238,6 +240,44 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal(2, snapshot.EmulatedMinutes);
         Assert.Equal("Team Fortress 2", snapshot.ResolvedGameName);
         Assert.Equal("restored", Assert.Single(manager.GetRecentEvents(10)).Message);
+    }
+
+    [Fact]
+    public async Task Restore_OfABackupWithoutWebhookList_ImportsItsAccountWebhooks()
+    {
+        WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
+        _ = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept");
+        byte[] zip = ZipWithContent((
+            "accounts.json",
+            """
+            [{"Username":"alice","DiscordWebhookUrl":"https://discord.com/api/webhooks/2/alice"},
+             {"Username":"bob","DiscordWebhookUrl":"https://discord.com/api/webhooks/1/kept"}]
+            """));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["Kept", "alice"], webhooks.GetAll().Select(webhook => webhook.Name));
+        Assert.DoesNotContain("Webhook", await ReadIfAnyAsync("accounts.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_ReplacesTheWebhooksAndNotificationsHeldInMemory()
+    {
+        WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
+        Webhook kept = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept").Webhook ?? throw new InvalidOperationException("list full");
+        Host.Services.GetRequiredService<NotificationFeed>().Add([new NotificationDraft("alice", "Backed up", "", NotificationFeed.Info)]);
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        webhooks.Remove(kept.Id);
+        Host.Services.GetRequiredService<NotificationFeed>().Add([new NotificationDraft(null, "After", "", NotificationFeed.Info)]);
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(kept, Assert.Single(webhooks.GetAll()));
+        Assert.Equal(
+            ["Backed up"],
+            Host.Services.GetRequiredService<NotificationFeed>().Page().Items.Select(item => item.Title));
     }
 
     private async Task WriteDataAsync(string relativePath, string content)

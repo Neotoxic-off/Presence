@@ -30,6 +30,32 @@ public sealed class FreeGamesClaimSummaryTests
     }
 
     [Fact]
+    public async Task ClaimAsync_LeavesStoreOnlyPromotionsOutOfTheRequest()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u, 3u], "Added", Ungranted: []));
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(
+            claimer, "alice", [Promo(1, 501), Promo(2, null), new FreeGame(3, "F2P", true, "x")]);
+
+        Assert.Equal([1u, 3u], claimer.LastAppIds);
+        Assert.Equal([2u], result.StoreOnly);
+        Assert.Contains("Game 2 — free-to-keep promotion with no free package listed", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_WithOnlyStoreOnlyPromotions_AsksSteamNothingAndPointsToTheStore()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "unused"));
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Promo(2, null)]);
+
+        Assert.Equal(0, claimer.Calls);
+        Assert.False(result.Ok);
+        Assert.Equal([2u], result.StoreOnly);
+        Assert.StartsWith("Nothing added — Game 2 — free-to-keep", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ClaimAsync_WhenSteamWasNeverAsked_KeepsTheAccountReason()
     {
         RecordingClaimer claimer = new(new FreeLicenseResult(false, [], "Account is not logged on"));
@@ -67,9 +93,9 @@ public sealed class FreeGamesClaimSummaryTests
             "alice",
             [Promo(1, 501), new FreeGame(2, "F2P", true, "x")],
             [1, 2],
-            new FreeLicenseResult(true, [1u], "Added 1 game(s)", Ungranted: [2u]));
+            new FreeLicenseResult(true, [1u], "Added 1 game(s)", Ungranted: [], AlreadyOwned: [2u]));
 
-        Assert.Equal("added 1 game(s) to alice; F2P — already on alice", summary.Message);
+        Assert.Equal("added 1 game(s) to alice; F2P — already in alice's library", summary.Message);
     }
 
     [Fact]
@@ -101,5 +127,10 @@ public sealed class FreeGamesClaimSummaryTests
             LastPackages = freePackages;
             return Task.FromResult(result);
         }
+
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<uint>>> OwnedAppsAsync(
+            IReadOnlyList<uint> appIds,
+            IReadOnlyDictionary<uint, uint>? freePackages) =>
+            Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<uint>>>(new Dictionary<string, IReadOnlyList<uint>>());
     }
 }

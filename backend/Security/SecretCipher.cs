@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using Serilog;
@@ -40,6 +41,7 @@ internal sealed class SecretCipher
     public static bool IsProtected(string? stored) =>
         stored is not null && stored.StartsWith(Prefix, StringComparison.Ordinal);
 
+    [return: NotNullIfNotNull(nameof(plaintext))]
     public string? Protect(string? plaintext)
     {
         if (plaintext is null || _key is null || IsProtected(plaintext))

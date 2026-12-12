@@ -2,10 +2,12 @@ using Presence.Steam;
 
 namespace Presence.Api;
 
+/// <param name="Owned">Running account → the listed games already in its library.</param>
 internal sealed record FreeGamesResponse(
     IReadOnlyList<FreeGame> Games,
     string? LastRefresh,
-    bool AutoClaim);
+    bool AutoClaim,
+    IReadOnlyDictionary<string, IReadOnlyList<uint>> Owned);
 
 /// <summary>Account that should claim the listed games.</summary>
 internal sealed record ClaimFreeGamesRequest(string? Username);
@@ -20,30 +22,26 @@ internal static class FreeGamesEndpoints
 {
     public static void MapFreeGamesEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/free-games", (FreeGamesWatcher watcher) =>
-            Results.Ok(new FreeGamesResponse(
-                watcher.Current,
-                watcher.LastRefresh?.ToString("O"),
-                watcher.AutoClaim)));
+        app.MapGet("/api/free-games", async (FreeGamesWatcher watcher, IFreeLicenseClaimer manager) =>
+            Results.Ok(await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false)));
 
         // Manual sweep, for when you don't want to wait for the next cycle.
         app.MapPost("/api/free-games/refresh", async (
             FreeGamesWatcher watcher,
+            IFreeLicenseClaimer manager,
             CancellationToken cancellationToken) =>
-            Results.Ok(new FreeGamesResponse(
-                await watcher.RefreshAsync(cancellationToken).ConfigureAwait(false),
-                watcher.LastRefresh?.ToString("O"),
-                watcher.AutoClaim)));
+            Results.Ok(await ResponseAsync(
+                watcher,
+                manager,
+                await watcher.RefreshAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)));
 
-        app.MapPost("/api/free-games/auto-claim", (
+        app.MapPost("/api/free-games/auto-claim", async (
             AutoClaimRequest request,
-            FreeGamesWatcher watcher) =>
+            FreeGamesWatcher watcher,
+            IFreeLicenseClaimer manager) =>
         {
             watcher.SetAutoClaim(request.Enabled);
-            return Results.Ok(new FreeGamesResponse(
-                watcher.Current,
-                watcher.LastRefresh?.ToString("O"),
-                watcher.AutoClaim));
+            return Results.Ok(await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false));
         });
 
         app.MapPost("/api/free-games/claim", async (
@@ -71,12 +69,26 @@ internal static class FreeGamesEndpoints
         });
     }
 
+    /// <summary>The listed games, plus which of them each running account already owns.</summary>
+    private static async Task<FreeGamesResponse> ResponseAsync(
+        FreeGamesWatcher watcher,
+        IFreeLicenseClaimer manager,
+        IReadOnlyList<FreeGame> games)
+    {
+        IReadOnlyDictionary<string, IReadOnlyList<uint>> owned = games.Count == 0
+            ? new Dictionary<string, IReadOnlyList<uint>>()
+            : await manager.OwnedAppsAsync([.. games.Select(game => game.AppId)], FreePackages(games)).ConfigureAwait(false);
+
+        return new FreeGamesResponse(games, watcher.LastRefresh?.ToString("O"), watcher.AutoClaim, owned);
+    }
+
     /// <summary>
     /// Asks Steam for the free licenses of <paramref name="games"/> on one
-    /// account. Every game is offered: the client session grants free-to-play
-    /// titles, and a free-to-keep promotion it refuses is claimed through the
-    /// store with its free package. Only what Steam confirms counts as added; a
-    /// promotion with no free package comes back as <c>StoreOnly</c>.
+    /// account: the client session grants free-to-play titles, and a
+    /// free-to-keep promotion it refuses is claimed through the store with its
+    /// free package. Only what the library shows counts as added, games already
+    /// owned are skipped. A promotion with no free package is never requested,
+    /// Steam always refuses it: it comes back as <c>StoreOnly</c>.
     /// </summary>
     public static async Task<FreeLicenseResult> ClaimAsync(
         IFreeLicenseClaimer manager,
@@ -84,6 +96,7 @@ internal static class FreeGamesEndpoints
         IReadOnlyList<FreeGame> games)
     {
         uint[] requested = games
+            .Where(game => !IsStoreOnly(game))
             .Select(game => game.AppId)
             .Where(appId => appId > 0)
             .Distinct()
@@ -91,7 +104,10 @@ internal static class FreeGamesEndpoints
 
         if (requested.Length == 0)
         {
-            return new FreeLicenseResult(false, [], "Nothing to claim", []);
+            FreeLicenseResult nothing = new(false, [], "Nothing to claim", []);
+            return games.Any(game => game.AppId > 0 && IsStoreOnly(game))
+                ? Summarize(username, games, requested, nothing with { Ungranted = [] })
+                : nothing;
         }
 
         FreeLicenseResult result =
@@ -128,9 +144,9 @@ internal static class FreeGamesEndpoints
             .ToDictionary(game => game.AppId, game => game.PackageId ?? 0);
 
     /// <summary>
-    /// Names what landed and why the rest did not. Steam's "OK, nothing granted"
-    /// means both "already owned" and "promotion", so the reason is spelled out
-    /// here where the free/promo distinction is known.
+    /// Names what landed, what was already owned and why the rest did not. A
+    /// promotion with no free package is named apart: it can only be taken
+    /// from the store page.
     /// </summary>
     public static FreeLicenseResult Summarize(
         string username,
@@ -138,16 +154,17 @@ internal static class FreeGamesEndpoints
         IReadOnlyList<uint> requested,
         FreeLicenseResult result)
     {
-        HashSet<uint> ungranted = [.. result.Ungranted ?? requested.Except(result.Granted).ToArray()];
+        HashSet<uint> alreadyOwned = [.. result.AlreadyOwned ?? []];
+        HashSet<uint> ungranted = [.. result.Ungranted ?? requested.Except(result.Granted).Except(alreadyOwned).ToArray()];
+        FreeGame[] listed = games.Where(game => game.AppId > 0).DistinctBy(game => game.AppId).ToArray();
+        FreeGame[] missed = listed.Where(game => ungranted.Contains(game.AppId)).ToArray();
 
-        FreeGame[] missed = games
-            .Where(game => ungranted.Contains(game.AppId))
-            .DistinctBy(game => game.AppId)
+        // Never requested, so named from the listing; one Steam counted as owned is not store-only.
+        FreeGame[] storeOnly = listed
+            .Where(game => IsStoreOnly(game) && !alreadyOwned.Contains(game.AppId) && !result.Granted.Contains(game.AppId))
             .ToArray();
-
-        FreeGame[] storeOnly = missed.Where(game => !game.PermanentlyFree && game.PackageId is null).ToArray();
-        FreeGame[] refused = missed.Where(game => !game.PermanentlyFree && game.PackageId is not null).ToArray();
-        FreeGame[] owned = missed.Where(game => game.PermanentlyFree).ToArray();
+        FreeGame[] refused = missed.Except(storeOnly).ToArray();
+        FreeGame[] owned = listed.Where(game => alreadyOwned.Contains(game.AppId)).ToArray();
 
         List<string> parts = [];
 
@@ -168,7 +185,7 @@ internal static class FreeGamesEndpoints
 
         if (owned.Length > 0)
         {
-            parts.Add($"{Names(owned)} — already on {username}");
+            parts.Add($"{Names(owned)} — already in {username}'s library");
         }
 
         string message = parts.Count == 0
@@ -182,6 +199,9 @@ internal static class FreeGamesEndpoints
             StoreOnly = storeOnly.Select(game => game.AppId).ToArray(),
         };
     }
+
+    /// <summary>A free-to-keep promotion with no free package: only the store page can claim it.</summary>
+    private static bool IsStoreOnly(FreeGame game) => !game.PermanentlyFree && game.PackageId is null;
 
     private static string Names(FreeGame[] games) =>
         string.Join(", ", games.Take(5).Select(game => game.Name))

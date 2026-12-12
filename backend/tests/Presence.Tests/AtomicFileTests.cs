@@ -51,6 +51,26 @@ public sealed class AtomicFileTests : IDisposable
         Assert.Single(Directory.GetFiles(_directory));
     }
 
+    [Fact]
+    public void Write_ReplacesAnExistingFileAndLeavesNoTemporaryFile()
+    {
+        File.WriteAllBytes(FinalPath, [9, 9, 9, 9]);
+
+        AtomicFile.Write(FinalPath, [1, 2]);
+
+        Assert.Equal([1, 2], File.ReadAllBytes(FinalPath));
+        Assert.Single(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public void Write_IntoAMissingFolder_ThrowsAndLeavesNothing()
+    {
+        string path = Path.Combine(_directory, "missing", "file.json");
+
+        Assert.Throws<DirectoryNotFoundException>(() => AtomicFile.Write(path, [1]));
+        Assert.Empty(Directory.GetFileSystemEntries(_directory));
+    }
+
     /// <summary>Hands out one chunk of bytes, then fails like a dropped connection.</summary>
     private sealed class FailingAfterOneChunkStream : Stream
     {

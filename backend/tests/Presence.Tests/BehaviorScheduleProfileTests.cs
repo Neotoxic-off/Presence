@@ -59,25 +59,6 @@ public sealed class BehaviorScheduleProfileTests
         Assert.Contains(windows, window => window.Duration >= 1.5);
     }
 
-    [Fact]
-    public void ScheduledBreakEndUtc_WhenAnotherWindowStartsBeforeTheEnd_ChainsToItsEnd()
-    {
-        AccountRecord account = Account(BehaviorProfile.Shared, username: "user4");
-        DateTimeOffset now = new(2026, 3, 12, 3, 5, 0, TimeSpan.Zero);
-
-        DateTimeOffset? end = BehaviorSchedule.BreakEndUtc(account, now);
-        DateTimeOffset? chained = BehaviorSchedule.ScheduledBreakEndUtc(account, now);
-
-        Assert.NotNull(end);
-        Assert.True(chained > end);
-    }
-
-    [Fact]
-    public void ScheduledBreakEndUtc_OutsideAnyWindow_IsNull()
-    {
-        Assert.Null(BehaviorSchedule.ScheduledBreakEndUtc(Account(BehaviorProfile.Custom), new DateTimeOffset(Thursday, TimeSpan.Zero)));
-    }
-
     [Theory]
     [InlineData("", 0.017)]
     [InlineData("Farmer_One", 0.165)]
