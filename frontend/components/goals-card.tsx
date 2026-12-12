@@ -90,8 +90,8 @@ export function GoalsCard({ accounts }: { accounts: Account[] }): React.JSX.Elem
 
   return (
     <section aria-labelledby="goals-heading" className="flex flex-col gap-2.5">
-      <h2 id="goals-heading" className="flex items-center gap-2 text-base font-semibold">
-        <Target className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <h2 id="goals-heading" className="shelf-title flex items-center gap-2">
+        <Target className="size-4 shrink-0" aria-hidden />
         Hour goals
         <span className="font-normal text-muted-foreground">{rows.length}</span>
       </h2>

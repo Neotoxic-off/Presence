@@ -1,4 +1,5 @@
 using System.Globalization;
+using SteamKit2.Internal;
 
 namespace Presence.Steam;
 
@@ -10,16 +11,19 @@ internal sealed record AccountHealth(
     long? WalletCents = null,
     string? WalletCurrency = null,
     IReadOnlyList<uint>? VacBannedApps = null,
-    bool? IsLimited = null);
+    bool? IsLimited = null,
+    // Family View (parental controls) on; null until read.
+    bool? FamilyView = null);
 
-/// <summary>Changes between two health readings that deserve a Discord alert.</summary>
-internal sealed record HealthAlerts(IReadOnlyList<uint> NewVacBans, bool BecameLimited);
+/// <summary>Changes between two health readings that deserve an alert.</summary>
+internal sealed record HealthAlerts(IReadOnlyList<uint> NewVacBans, bool BecameLimited, bool FamilyViewOn = false);
 
 internal static class HealthChanges
 {
     /// <summary>
     /// New VAC bans and a switch to limited alert; the first reading of a run
     /// is only the baseline, and wallet moves are left to the daily recap.
+    /// Family View alerts once per run, on its first reading as on.
     /// </summary>
     public static HealthAlerts Detect(AccountHealth previous, AccountHealth current)
     {
@@ -28,9 +32,14 @@ internal static class HealthChanges
             : [];
 
         bool becameLimited = previous.IsLimited == false && current.IsLimited == true;
+        bool familyViewOn = previous.FamilyView != true && current.FamilyView == true;
 
-        return new HealthAlerts(newBans, becameLimited);
+        return new HealthAlerts(newBans, becameLimited, familyViewOn);
     }
+
+    /// <summary>Family View from the parental settings Steam returns; null when it did not answer.</summary>
+    public static bool? FamilyViewOf(CParental_GetParentalSettings_Response? response) =>
+        response is null ? null : response.settings?.is_enabled == true;
 
     /// <summary>
     /// Wallet line of the daily recap, with the change since the previous

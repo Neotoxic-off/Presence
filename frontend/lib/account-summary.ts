@@ -1,4 +1,16 @@
-import type { Account } from "@/lib/api";
+import type { Account, AccountStatus } from "@/lib/api";
+
+const LIVE_STATUSES: readonly AccountStatus[] = [
+  "InGame",
+  "Paused",
+  "PlayingElsewhere",
+  "InUseElsewhere",
+];
+
+/** True while the account holds a logged-on Steam session, whatever it plays. */
+export function isLive(status: AccountStatus): boolean {
+  return LIVE_STATUSES.includes(status);
+}
 
 /** The backend buckets playtime per UTC day, keyed "yyyy-MM-dd". */
 function utcDay(now: Date): string {

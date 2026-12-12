@@ -9,6 +9,8 @@ internal static class AccountEndpoints
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
 
+    public const string OnlineStatusError = "onlineStatus must be auto, online, away, invisible or offline";
+
     public static void MapAccountEndpoints(this WebApplication app)
     {
         RouteGroupBuilder group = app.MapGroup("/api/accounts");
@@ -65,64 +67,6 @@ internal static class AccountEndpoints
             return Results.Ok(accounts);
         });
 
-        group.MapPost("/", (CreateAccountRequest request, IAccountRepository repository, PresenceManager manager) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.Username))
-            {
-                return Results.BadRequest(new { error = "username is required" });
-            }
-
-            string username = request.Username.Trim();
-
-            if (!AccountRecord.IsValidUsername(username))
-            {
-                return Results.BadRequest(new { error = AccountRecord.UsernameError });
-            }
-
-            if (!CustomGameTitle.TryNormalize(request.CustomGameTitle, out string? customTitle))
-            {
-                return Results.BadRequest(new { error = CustomGameTitle.Error });
-            }
-
-            if (repository.Find(username) is not null)
-            {
-                return Results.Conflict(new { error = $"account '{username}' already exists" });
-            }
-
-            // Accounts are created bare (credentials only); games are picked
-            // afterwards from the catalog. AppId 0 = not configured yet.
-            uint appId = request.AppId is > 0 ? request.AppId.Value : 0;
-
-            uint[] extraAppIds = SanitizeExtraAppIds(request.ExtraAppIds, appId);
-            Dictionary<uint, double> goals = GoalSanitizer.Sanitize(
-                request.GoalHoursByApp, request.GoalHours, appId, extraAppIds);
-
-            AccountRecord account = new()
-            {
-                Username = username,
-                Password = NullIfEmpty(request.Password),
-                GuardCode = NullIfEmpty(request.GuardCode),
-                AppId = appId,
-                ExtraAppIds = extraAppIds,
-                GameName = NullIfEmpty(request.GameName),
-                AutoStart = request.AutoStart ?? true,
-                HumanizeHoursPerDay = Math.Clamp(request.HumanizeHours ?? 0, 0, 20),
-                Profile = ParseProfile(request.Profile) ?? BehaviorProfile.Custom,
-                RichPresence = SanitizeRichPresence(request.RichPresence),
-                SharedSecret = NullIfEmpty(request.SharedSecret),
-                DiscordWebhookUrl = ValidWebhook(request.DiscordWebhookUrl),
-                GoalHours = goals.GetValueOrDefault(appId),
-                GoalHoursByApp = goals,
-                CustomGameTitle = customTitle,
-            };
-
-            repository.Upsert(account);
-
-            return Results.Created(
-                $"/api/accounts/{Uri.EscapeDataString(username)}",
-                AccountDto.From(account, manager.GetSnapshot(account)));
-        });
-
         group.MapPut("/{username}", async (
             string username,
             UpdateAccountRequest request,
@@ -139,6 +83,13 @@ internal static class AccountEndpoints
             if (!CustomGameTitle.TryNormalize(request.CustomGameTitle, out string? customTitle))
             {
                 return Results.BadRequest(new { error = CustomGameTitle.Error });
+            }
+
+            OnlineStatus? onlineStatus = ParseOnlineStatus(request.OnlineStatus);
+
+            if (request.OnlineStatus is not null && onlineStatus is null)
+            {
+                return Results.BadRequest(new { error = OnlineStatusError });
             }
 
             // An explicit appId of 0 removes the announced game. The first extra
@@ -176,8 +127,6 @@ internal static class AccountEndpoints
 
             AccountRecord updated = existing with
             {
-                Password = NullIfEmpty(request.Password) ?? existing.Password,
-                GuardCode = request.GuardCode is null ? existing.GuardCode : NullIfEmpty(request.GuardCode),
                 AppId = newAppId,
                 ExtraAppIds = newExtraAppIds,
                 GameName = newGameName,
@@ -189,7 +138,6 @@ internal static class AccountEndpoints
                 RichPresence = request.RichPresence is null
                     ? existing.RichPresence
                     : SanitizeRichPresence(request.RichPresence),
-                SharedSecret = NullIfEmpty(request.SharedSecret) ?? existing.SharedSecret,
                 // Sent-but-empty clears the per-account webhook; absent keeps it.
                 DiscordWebhookUrl = request.DiscordWebhookUrl is null
                     ? existing.DiscordWebhookUrl
@@ -199,6 +147,7 @@ internal static class AccountEndpoints
                 // Absent keeps the title, sent-but-blank turns it off.
                 CustomGameTitle = request.CustomGameTitle is null ? existing.CustomGameTitle : customTitle,
                 FarmCards = request.FarmCards ?? existing.FarmCards,
+                OnlineStatus = onlineStatus ?? existing.OnlineStatus,
             };
 
             repository.Upsert(updated);
@@ -352,6 +301,13 @@ internal static class AccountEndpoints
         Enum.GetValues<BehaviorProfile>()
             .Where(value => string.Equals(value.ToString(), profile?.Trim(), StringComparison.OrdinalIgnoreCase))
             .Select(value => (BehaviorProfile?)value)
+            .FirstOrDefault();
+
+    /// <summary>By name only, like <see cref="ParseProfile"/>.</summary>
+    private static OnlineStatus? ParseOnlineStatus(string? status) =>
+        Enum.GetValues<OnlineStatus>()
+            .Where(value => string.Equals(value.ToString(), status?.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Select(value => (OnlineStatus?)value)
             .FirstOrDefault();
 
     private static Dictionary<string, string>? SanitizeRichPresence(Dictionary<string, string>? pairs)

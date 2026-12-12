@@ -8,21 +8,16 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
-  { href: "/", label: "Dashboard" },
+  { href: "/", label: "Home" },
   { href: "/manage", label: "Manage" },
 ];
 
 /** Page width shared by the header and every page body. */
-export const PAGE_CONTAINER = "mx-auto w-full max-w-[1200px] px-4 sm:px-6";
+export const PAGE_CONTAINER = "mx-auto w-full max-w-[1320px] px-4 sm:px-8 lg:px-14";
 
-/** The Presence mark: a quiet ring around the live dot. */
+/** The Presence mark: a round pastel wheel. */
 export function LogoMark({ className }: { className?: string }): React.JSX.Element {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className={cn("size-5 shrink-0", className)}>
-      <circle cx="12" cy="12" r="10" fill="var(--border)" />
-      <circle cx="12" cy="12" r="4" fill="var(--live-dot)" />
-    </svg>
-  );
+  return <span aria-hidden className={cn("brand-mark size-9 shrink-0", className)} />;
 }
 
 function isActive(href: string, pathname: string): boolean {
@@ -37,7 +32,7 @@ function NavLinks(): React.JSX.Element {
   const pathname = usePathname();
 
   return (
-    <nav aria-label="Main" className="scroll-x flex items-center gap-5">
+    <nav aria-label="Main" className="scroll-x flex min-w-0 items-center gap-1.5 p-1">
       {NAV.map((item) => {
         const active = isActive(item.href, pathname);
 
@@ -47,10 +42,10 @@ function NavLinks(): React.JSX.Element {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "-mb-px shrink-0 border-b-2 py-2.5 text-sm transition-colors",
+              "shrink-0 rounded-full px-4 py-2 text-[15px] transition-colors sm:px-[18px]",
               active
-                ? "border-foreground font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
+                ? "bg-foreground font-bold text-background"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
             {item.label}
@@ -62,7 +57,7 @@ function NavLinks(): React.JSX.Element {
 }
 
 interface SiteHeaderProps {
-  /** Shown after the brand, e.g. "6 accounts" or the account's name. */
+  /** Shown before Sign out on wide screens, e.g. "6 accounts" or the account's name. */
   crumb?: string | undefined;
 }
 
@@ -70,36 +65,36 @@ export function SiteHeader({ crumb }: SiteHeaderProps): React.JSX.Element {
   const router = useRouter();
 
   return (
-    <header className="sticky top-0 z-10 border-b border-border bg-background">
-      <div className={PAGE_CONTAINER}>
-        <div className="flex h-14 items-center gap-3">
-          <Link href="/" className="flex shrink-0 items-center gap-2.5 font-semibold">
-            <LogoMark />
-            Presence
-          </Link>
-          {crumb && (
-            <>
-              <span className="text-muted-foreground" aria-hidden>
-                /
-              </span>
-              <span className="min-w-0 truncate text-muted-foreground">{crumb}</span>
-            </>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            className="ml-auto shrink-0"
-            onClick={() => {
-              void fetch("/auth/logout", { method: "POST" }).then(() => {
-                router.replace("/login");
-                router.refresh();
-              });
-            }}
-          >
-            <LogOut aria-hidden /> Sign out
-          </Button>
-        </div>
+    <header className="sticky top-0 z-10 bg-background/70 backdrop-blur-md">
+      <div className={cn(PAGE_CONTAINER, "flex h-[72px] items-center gap-3 sm:gap-5")}>
+        <Link
+          href="/"
+          className="flex shrink-0 items-center gap-3 rounded-full text-xl font-bold"
+          aria-label="Presence home"
+        >
+          <LogoMark />
+          <span className="hidden xs:inline">Presence</span>
+        </Link>
         <NavLinks />
+        {crumb && (
+          <span className="ml-auto hidden min-w-0 truncate text-muted-foreground md:block">
+            {crumb}
+          </span>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Sign out"
+          className={cn("shrink-0", !crumb && "ml-auto", "max-md:ml-auto")}
+          onClick={() => {
+            void fetch("/auth/logout", { method: "POST" }).then(() => {
+              router.replace("/login");
+              router.refresh();
+            });
+          }}
+        >
+          <LogOut aria-hidden /> <span className="hidden sm:inline">Sign out</span>
+        </Button>
       </div>
     </header>
   );

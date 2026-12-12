@@ -51,7 +51,6 @@ public sealed class SteamPresenceWorkerTests : IDisposable
         return new SteamPresenceWorker(
             account,
             TimeSpan.FromSeconds(15),
-            new NoTokenProvider(),
             new NoTokenStore(),
             _announcer,
             _stats,
@@ -107,6 +106,26 @@ public sealed class SteamPresenceWorkerTests : IDisposable
         Assert.Equal([570u], Assert.Single(_announcer.SetAppsCalls));
         Assert.Contains("Now emulating Dota 2", Events());
         Assert.Equal(570u, worker.AppId);
+    }
+
+    [Fact]
+    public void NewWorker_HandsTheAccountsOnlineStatusToTheAnnouncer()
+    {
+        NewWorker(Account() with { OnlineStatus = OnlineStatus.Invisible });
+
+        Assert.Equal(OnlineStatus.Invisible, _announcer.OnlineStatus);
+    }
+
+    [Fact]
+    public void ApplyAccountUpdate_WithANewOnlineStatus_KeepsTheGamesAndPassesTheStatusOn()
+    {
+        SteamPresenceWorker worker = NewWorker(Account());
+
+        bool running = worker.ApplyAccountUpdate(Account() with { OnlineStatus = OnlineStatus.Away });
+
+        Assert.True(running);
+        Assert.Empty(_announcer.SetAppsCalls);
+        Assert.Equal(OnlineStatus.Away, _announcer.OnlineStatus);
     }
 
     [Fact]
@@ -267,6 +286,10 @@ public sealed class SteamPresenceWorkerTests : IDisposable
 
         public void SetCustomTitle(string? customTitle) => CustomTitle = customTitle;
 
+        public OnlineStatus OnlineStatus { get; private set; }
+
+        public void SetOnlineStatus(OnlineStatus status) => OnlineStatus = status;
+
         public void Announce(SteamClient client, SteamFriends friends) =>
             throw new InvalidOperationException("a logged-off worker must not announce");
 
@@ -274,18 +297,11 @@ public sealed class SteamPresenceWorkerTests : IDisposable
             throw new InvalidOperationException("a logged-off worker must not clear the presence");
     }
 
-    private sealed class NoTokenProvider : IRefreshTokenProvider
-    {
-        public Task<string?> GetTokenAsync(SteamClient client) => Task.FromResult<string?>(null);
-    }
-
     private sealed class NoTokenStore : ITokenStore
     {
         public string? Load() => null;
 
-        public void Save(string token)
-        {
-        }
+        public bool Save(string token) => true;
 
         public void Delete()
         {

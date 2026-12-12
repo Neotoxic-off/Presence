@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Gamepad2, Moon, Pause, Pencil, Play, Square, TriangleAlert } from "lucide-react";
+import { Gamepad2, Moon, Pause, Play, Settings, Square, TriangleAlert } from "lucide-react";
 
 import {
   isBehaviorProfile,
@@ -15,10 +15,10 @@ import {
   type BehaviorProfile,
 } from "@/lib/api";
 import { subscribeToAccounts } from "@/lib/accounts-stream";
-import { goalPercent } from "@/lib/account-summary";
+import { goalPercent, isLive } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { AccountForm } from "@/components/account-form";
+import { AccountSettings } from "@/components/account-settings";
 import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
@@ -30,19 +30,21 @@ import { HealthPills } from "@/components/health-pills";
 import { GameCapsule } from "@/components/game-capsule";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
-import { StatusLabel, statusDotClass } from "@/components/status-label";
+import { StatusLabel, statusRingClass } from "@/components/status-label";
 import { TrendChart } from "@/components/trend-chart";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
 import { Tabs, tabPanelProps } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
+import { StatStrip } from "@/components/stat-strip";
+import { SteamTab } from "@/components/steam-tab";
 
-type Tab = "overview" | "achievements" | "games" | "session";
+type Tab = "overview" | "achievements" | "games" | "session" | "steam";
 
 const TABS_ID = "account-sections";
 
 const PROFILE_HINTS: Record<BehaviorProfile, string> = {
-  Custom: "Downtime driven by the hours set on the edit form. 0 = always on.",
+  Custom: "Downtime driven by the daily breaks set in Settings. 0 = always on.",
   Human: "Sleeps 8 h, works weekdays — plays ~4-7 h/day.",
   Nerd: "Sleeps late and short, meal breaks only — 8 h+ per day.",
   Shared: "Several people trading off — near 24/7 with short gaps.",
@@ -106,32 +108,6 @@ function ProfileControl({
   );
 }
 
-interface Stat {
-  label: string;
-  value: string;
-  hint?: string;
-}
-
-/** One bordered strip of numbers, cells split by dividers. */
-function StatStrip({ stats, className }: { stats: Stat[]; className: string }): React.JSX.Element {
-  return (
-    <dl
-      className={cn(
-        "grid gap-px overflow-hidden rounded-lg border border-border bg-divider",
-        className,
-      )}
-    >
-      {stats.map((stat) => (
-        <div key={stat.label} className="flex flex-col gap-1 bg-card p-4">
-          <dt className="text-[13px] text-muted-foreground">{stat.label}</dt>
-          <dd className="text-2xl font-semibold tabular-nums">{stat.value}</dd>
-          {stat.hint && <dd className="text-[13px] text-muted-foreground">{stat.hint}</dd>}
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
   if (account.emulatedByGame.length === 0) {
     return (
@@ -145,7 +121,7 @@ function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
 
   return (
     <section aria-labelledby="per-game-heading" className="flex flex-col gap-2.5">
-      <h2 id="per-game-heading" className="text-base font-semibold">
+      <h2 id="per-game-heading" className="shelf-title">
         Emulated per game
       </h2>
       <ul className="rounded-lg border border-border bg-card">
@@ -179,11 +155,7 @@ function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
 }
 
 function TokenWarning({ account }: { account: Account }): React.JSX.Element | null {
-  const warn =
-    account.tokenState === "expired" ||
-    account.tokenState === "expiring" ||
-    (account.tokenState === "missing" && !account.hasPassword);
-  if (!warn) {
+  if (account.tokenState === "ok") {
     return null;
   }
 
@@ -195,7 +167,7 @@ function TokenWarning({ account }: { account: Account }): React.JSX.Element | nu
           {account.tokenState === "expired"
             ? "The stored refresh token has expired — this account can't log on until it re-authenticates. "
             : account.tokenState === "missing"
-              ? "No refresh token and no password stored. "
+              ? "No refresh token stored — this account can't log on. "
               : `The refresh token expires ${
                   account.tokenExpiresAt
                     ? new Date(account.tokenExpiresAt * 1000).toLocaleDateString()
@@ -263,26 +235,36 @@ export default function AccountDashboard(): React.JSX.Element {
           <p className="text-sm text-muted-foreground">{error ? "" : `Loading '${username}'…`}</p>
         ) : (
           <>
-            {/* Phone: avatar and name, then the capsule, then the actions.
-                From lg up the blocks sit on one row. */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+            {/* Hero over the game's banner. Phone: avatar and name, then the
+                actions. From lg up the blocks sit on one row. */}
+            <div
+              className={cn(
+                "relative isolate flex min-h-[200px] flex-wrap items-end gap-x-5 gap-y-4 overflow-hidden rounded-tile p-5 sm:p-7",
+                account.status === "InGame" && "shadow-live",
+              )}
+            >
+              <span className="absolute inset-0 -z-10 *:size-full *:rounded-none *:object-cover">
+                <GameCapsule key={account.appId} appId={account.appId} variant="hero" />
+              </span>
+              <span
+                aria-hidden
+                className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgb(14_10_20/0.94)_25%,rgb(14_10_20/0.6)_60%,rgb(14_10_20/0.35))]"
+              />
               <div className="flex min-w-0 basis-full items-center gap-4 lg:flex-1 lg:basis-0">
-                <span className="relative shrink-0">
+                <span
+                  className={cn(
+                    "grid size-[84px] shrink-0 place-items-center rounded-full p-1",
+                    statusRingClass(account.status),
+                  )}
+                >
                   <PlayerAvatar
                     username={account.username}
                     name={account.personaName}
-                    className="size-14 text-lg"
-                  />
-                  <span
-                    className={cn(
-                      "absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full ring-2 ring-background",
-                      statusDotClass(account.status),
-                    )}
-                    aria-hidden
+                    className="size-full border-4 border-background text-2xl"
                   />
                 </span>
                 <div className="min-w-0">
-                  <h1 className="truncate text-[28px] leading-[1.15] font-semibold tracking-[-0.02em]">
+                  <h1 className="truncate text-[32px] leading-[1.1] font-extrabold tracking-[-0.02em] sm:text-[44px]">
                     {account.personaName ?? account.username}
                   </h1>
                   <p className="truncate font-mono text-xs text-muted-foreground">
@@ -290,11 +272,6 @@ export default function AccountDashboard(): React.JSX.Element {
                   </p>
                 </div>
               </div>
-              <GameCapsule
-                key={account.appId}
-                appId={account.appId}
-                className="h-[69px] w-[184px] shrink-0"
-              />
               <div className="flex w-full items-center gap-2 sm:w-auto">
                 <Button
                   size="icon"
@@ -310,13 +287,13 @@ export default function AccountDashboard(): React.JSX.Element {
                 <Button
                   size="icon"
                   variant="outline"
-                  aria-label="Edit account"
-                  title="Edit account"
+                  aria-label="Settings"
+                  title="Settings"
                   onClick={() => {
                     setEditTarget((current) => (current ? null : account));
                   }}
                 >
-                  <Pencil />
+                  <Settings />
                 </Button>
                 {running &&
                   (account.manuallyPaused ? (
@@ -382,12 +359,9 @@ export default function AccountDashboard(): React.JSX.Element {
             </div>
 
             {editTarget && (
-              <AccountForm
-                editing={editTarget}
-                onSaved={() => {
-                  setEditTarget(null);
-                }}
-                onCancelEdit={() => {
+              <AccountSettings
+                account={editTarget}
+                onClose={() => {
                   setEditTarget(null);
                 }}
               />
@@ -428,6 +402,7 @@ export default function AccountDashboard(): React.JSX.Element {
                   hint: String(1 + account.extraAppIds.length),
                 },
                 { value: "session", label: "Session" },
+                { value: "steam", label: "Steam" },
               ]}
               value={tab}
               onChange={setTab}
@@ -525,6 +500,19 @@ export default function AccountDashboard(): React.JSX.Element {
                       value: String(account.counters.sessionConflicts),
                     },
                   ]}
+                />
+              </div>
+            )}
+
+            {tab === "steam" && (
+              <div {...tabPanelProps(TABS_ID, "steam")}>
+                {/* Remounts when the session goes live or drops, so a freshly started account loads its data. */}
+                <SteamTab
+                  key={isLive(account.status) ? "live" : "off"}
+                  account={account}
+                  onPickGames={() => {
+                    setCatalogOpen(true);
+                  }}
                 />
               </div>
             )}

@@ -91,16 +91,4 @@ public sealed class TokenExpiryCheckTests
     {
         Assert.Null(CheckAt(Now, token));
     }
-
-    [Theory]
-    [InlineData("pw", "secret", "Password + shared secret are stored — re-auth will happen automatically.")]
-    [InlineData("pw", null, "Set a password (and ideally a shared secret) so re-auth can happen without you.")]
-    [InlineData(null, "secret", "Set a password (and ideally a shared secret) so re-auth can happen without you.")]
-    [InlineData("", "", "Set a password (and ideally a shared secret) so re-auth can happen without you.")]
-    public void ActionFor_SaysWhetherReAuthRunsAlone(string? password, string? sharedSecret, string expected)
-    {
-        AccountRecord account = new() { Username = "alice", Password = password, SharedSecret = sharedSecret };
-
-        Assert.Equal(expected, TokenExpiryCheck.ActionFor(account));
-    }
 }

@@ -26,6 +26,14 @@ public sealed class FileTokenStoreTests : IDisposable
     }
 
     [Fact]
+    public void Save_WhenTheFileCannotBeWritten_ReturnsFalse()
+    {
+        Directory.CreateDirectory(TokenPath);
+
+        Assert.False(Open(_cipher).Save("refresh-token"));
+    }
+
+    [Fact]
     public void Save_WritesTheTokenEncrypted()
     {
         Open(_cipher).Save("refresh-token");

@@ -7,7 +7,8 @@ internal interface ITokenStore
 {
     string? Load();
 
-    void Save(string token);
+    /// <summary>False when the token could not be written.</summary>
+    bool Save(string token);
 
     void Delete();
 }

@@ -1,3 +1,4 @@
+using Presence.Accounts;
 using SteamKit2;
 
 namespace Presence.Steam;
@@ -46,11 +47,28 @@ internal static class SessionRules
         return TimeSpan.FromSeconds(Math.Min(baseDelay.TotalSeconds * Math.Pow(2, attempt - 1), MaxBackoffSeconds));
     }
 
+    /// <summary>
+    /// A disconnect ends the worker when it is stopping, or when the app asked
+    /// for it, unless only to log on again with a renewed refresh token.
+    /// </summary>
+    public static bool EndsSession(bool userInitiated, bool stopping, bool logOnAgain) =>
+        stopping || (userInitiated && !logOnAgain);
+
     /// <summary>Online state for a roll in 0..99: mostly Online, sometimes Away, rarely Snooze.</summary>
     public static EPersonaState PersonaForRoll(int roll) => roll switch
     {
         < 68 => EPersonaState.Online,
         < 90 => EPersonaState.Away,
         _ => EPersonaState.Snooze,
+    };
+
+    /// <summary>The state an online status pins; null for Auto, which the schedule varies.</summary>
+    public static EPersonaState? PinnedPersona(OnlineStatus status) => status switch
+    {
+        OnlineStatus.Online => EPersonaState.Online,
+        OnlineStatus.Away => EPersonaState.Away,
+        OnlineStatus.Invisible => EPersonaState.Invisible,
+        OnlineStatus.Offline => EPersonaState.Offline,
+        _ => null,
     };
 }

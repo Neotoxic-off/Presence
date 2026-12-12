@@ -1,13 +1,13 @@
 "use client";
 
-import { Lock, ShieldX, Wallet } from "lucide-react";
+import { Eye, Lock, ShieldX, Wallet } from "lucide-react";
 
 import type { AccountHealth } from "@/lib/api";
 import { Pill } from "@/components/ui/pill";
 
 /**
  * What the Steam session reports about the account's standing. Only the wallet
- * shows when all is well; a VAC ban or a limited account is a warning.
+ * shows when all is well; a VAC ban, a limited account or Family View is a warning.
  */
 export function HealthPills({
   health,
@@ -39,6 +39,15 @@ export function HealthPills({
           title="Limited account: no friend invites, market or trading until $5 is spent"
         >
           Limited
+        </Pill>
+      )}
+      {health.familyView === true && (
+        <Pill
+          tone="warning"
+          icon={<Eye />}
+          title="Family View (parental controls) is on: unlock it with the PIN in the Steam client"
+        >
+          Family View on
         </Pill>
       )}
     </>

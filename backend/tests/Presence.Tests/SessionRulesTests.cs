@@ -1,3 +1,4 @@
+using Presence.Accounts;
 using Presence.Steam;
 using SteamKit2;
 using Xunit;
@@ -57,6 +58,16 @@ public sealed class SessionRulesTests
             SessionRules.ReconnectDelay(TimeSpan.FromSeconds(baseSeconds), sessionConflict: false, attempt));
 
     [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, true, true, true)]
+    public void EndsSession_UnlessSteamDroppedItOrItLogsOnAgainWithARenewedToken(
+        bool userInitiated, bool stopping, bool logOnAgain, bool expected) =>
+        Assert.Equal(expected, SessionRules.EndsSession(userInitiated, stopping, logOnAgain));
+
+    [Theory]
     [InlineData(15, 300)]
     [InlineData(600, 600)]
     public void ReconnectDelay_SessionConflict_WaitsAtLeastFiveMinutes(int baseSeconds, int expectedSeconds) =>
@@ -73,4 +84,13 @@ public sealed class SessionRulesTests
     [InlineData(99, EPersonaState.Snooze)]
     public void PersonaForRoll_IsMostlyOnlineSometimesAwayRarelySnooze(int roll, EPersonaState expected) =>
         Assert.Equal(expected, SessionRules.PersonaForRoll(roll));
+
+    [Theory]
+    [InlineData(nameof(OnlineStatus.Auto), null)]
+    [InlineData(nameof(OnlineStatus.Online), EPersonaState.Online)]
+    [InlineData(nameof(OnlineStatus.Away), EPersonaState.Away)]
+    [InlineData(nameof(OnlineStatus.Invisible), EPersonaState.Invisible)]
+    [InlineData(nameof(OnlineStatus.Offline), EPersonaState.Offline)]
+    public void PinnedPersona_PinsEveryStatusButAuto(string status, EPersonaState? expected) =>
+        Assert.Equal(expected, SessionRules.PinnedPersona(Enum.Parse<OnlineStatus>(status)));
 }

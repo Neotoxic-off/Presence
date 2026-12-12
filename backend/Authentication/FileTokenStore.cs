@@ -43,7 +43,7 @@ internal sealed class FileTokenStore : ITokenStore
         }
     }
 
-    public void Save(string token)
+    public bool Save(string token)
     {
         try
         {
@@ -56,10 +56,12 @@ internal sealed class FileTokenStore : ITokenStore
 
             File.WriteAllText(_path, _cipher.Protect(token));
             _logger.Information("Refresh token stored at {Path}", _path);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.Warning(exception, "Could not persist token, login will be required on next run");
+            return false;
         }
     }
 

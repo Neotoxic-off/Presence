@@ -1,4 +1,5 @@
 using Presence.Steam;
+using SteamKit2.Internal;
 using Xunit;
 
 namespace Presence.Tests;
@@ -10,6 +11,7 @@ namespace Presence.Tests;
 public sealed class HealthChangesTests
 {
     private static readonly AccountHealth Unknown = new();
+    private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
 
     [Fact]
     public void First_reading_is_a_baseline_even_with_bans_and_limits()
@@ -63,6 +65,46 @@ public sealed class HealthChangesTests
             new AccountHealth(IsLimited: after));
 
         Assert.Equal(alerts, result.BecameLimited);
+    }
+
+    [Theory]
+    [InlineData(null, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(null, false, false)]
+    [InlineData(null, null, false)]
+    public void Family_view_alerts_once_when_first_seen_on(bool? before, bool? after, bool alerts)
+    {
+        HealthAlerts result = HealthChanges.Detect(
+            new AccountHealth(FamilyView: before),
+            new AccountHealth(FamilyView: after));
+
+        Assert.Equal(alerts, result.FamilyViewOn);
+    }
+
+    [Fact]
+    public void Family_view_is_unknown_when_steam_does_not_answer() =>
+        Assert.Null(HealthChanges.FamilyViewOf(null));
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Family_view_follows_the_parental_settings(bool enabled, bool expected) =>
+        Assert.Equal(expected, HealthChanges.FamilyViewOf(new CParental_GetParentalSettings_Response
+        {
+            settings = new ParentalSettings { is_enabled = enabled },
+        }));
+
+    [Fact]
+    public void Family_view_without_settings_is_off() =>
+        Assert.False(HealthChanges.FamilyViewOf(new CParental_GetParentalSettings_Response()));
+
+    [Fact]
+    public void Family_view_reaches_the_dashboard_as_camel_case()
+    {
+        string json = System.Text.Json.JsonSerializer.Serialize(new AccountHealth(FamilyView: true), WebJson);
+
+        Assert.Contains("\"familyView\":true", json, StringComparison.Ordinal);
     }
 
     [Fact]

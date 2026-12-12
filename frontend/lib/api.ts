@@ -51,6 +51,32 @@ const BEHAVIOR_PROFILES = ["Custom", "Human", "Nerd", "Shared"] as const;
 
 export type BehaviorProfile = (typeof BEHAVIOR_PROFILES)[number];
 
+/** "auto" switches between Online and Away like a human; the others are fixed. */
+const ONLINE_STATUSES = ["auto", "online", "away", "invisible", "offline"] as const;
+
+export type OnlineStatus = (typeof ONLINE_STATUSES)[number];
+
+const LINK_STATUSES = ["pending", "linked", "expired", "failed"] as const;
+
+export type LinkStatus = (typeof LINK_STATUSES)[number];
+
+/** A QR sign-in waiting for the Steam mobile app to scan it. */
+export interface LinkStart {
+  id: string;
+  /** data:image/png;base64 URL. */
+  qrImage: string;
+  /** ISO date. */
+  expiresAt: string;
+}
+
+/** Where a QR sign-in stands. Steam rotates the code, so qrImage can change between polls. */
+export interface LinkProgress {
+  status: LinkStatus;
+  qrImage: string | null;
+  username: string | null;
+  error: string | null;
+}
+
 /** Progress of a "do X n times" achievement; null when it is a one-shot flag. */
 export interface AchievementCounter {
   current: number;
@@ -95,12 +121,11 @@ export interface Account {
   appId: number;
   extraAppIds: number[];
   gameName: string | null;
-  hasPassword: boolean;
   autoStart: boolean;
   humanizeHours: number;
   profile: BehaviorProfile;
+  onlineStatus: OnlineStatus;
   richPresence: Record<string, string> | null;
-  hasSharedSecret: boolean;
   /** True when this account posts to its own Discord webhook instead of the global one. */
   hasDiscordWebhook: boolean;
   goalHours: number;
@@ -137,6 +162,8 @@ export interface AccountHealth {
   walletCurrency: string | null;
   vacBannedApps: number[] | null;
   isLimited: boolean | null;
+  /** Family View (parental controls) is on. */
+  familyView: boolean | null;
 }
 
 export interface CardDropGame {
@@ -150,17 +177,14 @@ export type TokenState = (typeof TOKEN_STATES)[number];
 
 /** Request body: JSON.stringify leaves out the fields set to undefined. */
 export interface AccountInput {
-  username?: string | undefined;
-  password?: string | undefined;
-  guardCode?: string | undefined;
   appId?: number;
   extraAppIds?: number[];
   gameName?: string | undefined;
   autoStart?: boolean;
   humanizeHours?: number;
   profile?: BehaviorProfile;
+  onlineStatus?: OnlineStatus;
   richPresence?: Record<string, string>;
-  sharedSecret?: string | undefined;
   goalHours?: number;
   /** Replaces the whole per-app goal map; app id → hours, 0 removes the goal. */
   goalHoursByApp?: Record<string, number>;
@@ -213,18 +237,6 @@ export interface StoreGiveaway {
   upcoming: boolean;
 }
 
-export interface ImportOutcome {
-  username: string;
-  status: "created" | "skipped";
-  detail: string | null;
-}
-
-export interface ImportResponse {
-  created: number;
-  skipped: number;
-  results: ImportOutcome[];
-}
-
 export interface AppSearchResult {
   appId: number;
   name: string;
@@ -255,6 +267,28 @@ export interface RestoreResult {
 
 export const isBehaviorProfile: Guard<BehaviorProfile> = oneOf(BEHAVIOR_PROFILES);
 
+export const isOnlineStatus: Guard<OnlineStatus> = oneOf(ONLINE_STATUSES);
+
+const QR_IMAGE_PREFIX = "data:image/png;base64,";
+
+/** Only an inline PNG reaches an <img src>: never a remote or script URL. */
+function isQrImage(value: unknown): value is string {
+  return isString(value) && value.startsWith(QR_IMAGE_PREFIX);
+}
+
+const isLinkStart = objectOf<LinkStart>({
+  id: isString,
+  qrImage: isQrImage,
+  expiresAt: isString,
+});
+
+const isLinkProgress = objectOf<LinkProgress>({
+  status: oneOf(LINK_STATUSES),
+  qrImage: nullable(isQrImage),
+  username: nullable(isString),
+  error: nullable(isString),
+});
+
 const isAchievement = objectOf<Achievement>({
   apiName: isString,
   name: isString,
@@ -277,12 +311,11 @@ const isAccount = objectOf<Account>({
   appId: isNumber,
   extraAppIds: arrayOf(isNumber),
   gameName: nullable(isString),
-  hasPassword: isBoolean,
   autoStart: isBoolean,
   humanizeHours: isNumber,
   profile: isBehaviorProfile,
+  onlineStatus: isOnlineStatus,
   richPresence: nullable(recordOf(isString)),
-  hasSharedSecret: isBoolean,
   hasDiscordWebhook: isBoolean,
   goalHours: isNumber,
   goalHoursByApp: recordOf(isNumber),
@@ -318,6 +351,7 @@ const isAccount = objectOf<Account>({
       walletCurrency: nullable(isString),
       vacBannedApps: nullable(arrayOf(isNumber)),
       isLimited: nullable(isBoolean),
+      familyView: nullable(isBoolean),
     }),
   ),
   farmCards: isBoolean,
@@ -388,27 +422,28 @@ const isStoreGiveaways = arrayOf(
   }),
 );
 
-const isImportResponse = objectOf<ImportResponse>({
-  created: isNumber,
-  skipped: isNumber,
-  results: arrayOf(
-    objectOf<ImportOutcome>({
-      username: isString,
-      status: oneOf(["created", "skipped"]),
-      detail: nullable(isString),
-    }),
-  ),
-});
-
 const isRestoreResult = objectOf<RestoreResult>({ restored: isNumber });
 
 const BASE = "/api/accounts";
+const LINK_BASE = "/api/links";
+
+/** A backend answer outside 2xx; `backendMessage` is its own `{"error"}` text when it sent one. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly backendMessage: string | null;
+
+  constructor(status: number, statusText: string, backendMessage: string | null) {
+    super(backendMessage ?? `${status} ${statusText}`);
+    this.status = status;
+    this.backendMessage = backendMessage;
+  }
+}
 
 function errorMessageOf(body: unknown): string | null {
   return isRecord(body) && isString(body["error"]) && body["error"] !== "" ? body["error"] : null;
 }
 
-async function ensureOk(response: Response): Promise<Response> {
+export async function ensureOk(response: Response): Promise<Response> {
   if (response.status === 401 && typeof window !== "undefined") {
     // Missing, expired or revoked session: clear the cookie so the login page is reachable
     // (proxy.ts redirects cookie-holders away from /login), then go there.
@@ -420,12 +455,12 @@ async function ensureOk(response: Response): Promise<Response> {
   if (!response.ok) {
     // A non-JSON error page keeps the status line as the message.
     const body: unknown = await response.json().catch(() => null);
-    throw new Error(errorMessageOf(body) ?? `${response.status} ${response.statusText}`);
+    throw new ApiError(response.status, response.statusText, errorMessageOf(body));
   }
   return response;
 }
 
-async function readJson<T>(response: Response, guard: Guard<T>): Promise<T> {
+export async function readJson<T>(response: Response, guard: Guard<T>): Promise<T> {
   const body: unknown = await response.json();
   if (!guard(body)) {
     throw new Error(`Unexpected response shape from ${response.url}`);
@@ -464,14 +499,27 @@ export async function browseCatalog(query: string, page = 0, pageSize = 60): Pro
   return readJson(response, isCatalogPage);
 }
 
-export async function createAccount(input: AccountInput): Promise<void> {
-  await ensureOk(
-    await fetch(BASE, {
+/** Starts a QR sign-in: null adds a new account, a username re-links that one. */
+export async function startLink(username: string | null): Promise<LinkStart> {
+  const response = await ensureOk(
+    await fetch(LINK_BASE, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify({ username }),
     }),
   );
+  return readJson(response, isLinkStart);
+}
+
+export async function getLink(id: string): Promise<LinkProgress> {
+  const response = await ensureOk(
+    await fetch(`${LINK_BASE}/${encodeURIComponent(id)}`, { cache: "no-store" }),
+  );
+  return readJson(response, isLinkProgress);
+}
+
+export async function cancelLink(id: string): Promise<void> {
+  await ensureOk(await fetch(`${LINK_BASE}/${encodeURIComponent(id)}`, { method: "DELETE" }));
 }
 
 export async function updateAccount(username: string, input: AccountInput): Promise<void> {
@@ -604,18 +652,6 @@ export async function claimFreeGames(username: string): Promise<FreeLicenseResul
     }),
   );
   return readJson(response, isFreeLicenseResult);
-}
-
-/** Bulk creation from pasted CSV lines and/or maFiles. */
-export async function importAccounts(text: string, autoStart: boolean): Promise<ImportResponse> {
-  const response = await ensureOk(
-    await fetch(`${BASE}/import`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, autoStart }),
-    }),
-  );
-  return readJson(response, isImportResponse);
 }
 
 /** Uploads a backup zip; the backend stops the workers, restores and restarts. */

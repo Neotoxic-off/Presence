@@ -49,9 +49,11 @@ export function GameBreakdown({ games }: { games: GameSlice[] }): React.JSX.Elem
 
   return (
     <section aria-labelledby="breakdown-heading" className="flex flex-col gap-2.5">
-      <h2 id="breakdown-heading" className="text-base font-semibold">
+      <h2 id="breakdown-heading" className="shelf-title">
         Emulated by game
-        <span className="ml-1.5 font-normal text-muted-foreground">{formatHours(total)} total</span>
+        <span className="ml-1.5 font-normal tracking-normal text-muted-foreground normal-case">
+          {formatHours(total)} total
+        </span>
       </h2>
       <ul className="rounded-lg border border-border bg-card">
         {rows.map((row) => (

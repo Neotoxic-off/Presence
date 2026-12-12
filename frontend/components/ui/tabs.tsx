@@ -59,7 +59,7 @@ export function Tabs<T extends string>({
       aria-label="Account sections"
       className={cn(
         // Edge-to-edge scroller on a phone so a long strip never widens the page.
-        "scroll-x -mx-4 flex items-center gap-5 border-b border-border px-4 sm:mx-0 sm:px-0",
+        "scroll-x -mx-4 flex items-center gap-1.5 px-4 py-1 sm:mx-0 sm:px-0",
         className,
       )}
     >
@@ -87,15 +87,20 @@ export function Tabs<T extends string>({
               }
             }}
             className={cn(
-              "-mb-px shrink-0 border-b-2 py-2.5 text-sm transition-colors",
+              "shrink-0 rounded-full px-4 py-2 text-sm transition-colors",
               active
-                ? "border-foreground font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
+                ? "bg-foreground font-bold text-background"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
             {item.label}
             {item.hint && (
-              <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
+              <span
+                className={cn(
+                  "ml-1.5 font-normal tabular-nums",
+                  active ? "text-background/75" : "text-muted-foreground",
+                )}
+              >
                 {item.hint}
               </span>
             )}

@@ -52,7 +52,7 @@ public sealed class BackupEndpointsTests : ApiTest
     [Fact]
     public async Task Restore_OfADownloadedBackup_BringsBackTheAccountsAndTokens()
     {
-        Host.Accounts.Upsert(new AccountRecord { Username = "alice", Password = "pw", AutoStart = false });
+        Host.Accounts.Upsert(new AccountRecord { Username = "alice", GameName = "CS2", AutoStart = false });
         await WriteDataAsync("tokens/alice.token", "refresh");
         byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
         Host.Accounts.Delete("alice");
@@ -62,7 +62,7 @@ public sealed class BackupEndpointsTests : ApiTest
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(2, (await JsonOf(response)).GetProperty("restored").GetInt32());
-        Assert.Equal("pw", Host.Accounts.Find("alice")?.Password);
+        Assert.Equal("CS2", Host.Accounts.Find("alice")?.GameName);
         Assert.Equal("refresh", await File.ReadAllTextAsync(Path.Combine(TokenDirectory, "alice.token")));
     }
 
@@ -87,6 +87,23 @@ public sealed class BackupEndpointsTests : ApiTest
             Directory.GetFiles(Host.DataDirectory).Select(Path.GetFileName),
             name => name is "other.json" or "secrets.key" or "escape.token" or "evil.json");
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(Host.DataDirectory) ?? "/", "evil.json")));
+    }
+
+    [Fact]
+    public async Task Restore_OfAnOldBackupWithPasswordLoginSecrets_KeepsTheAccountWithoutThem()
+    {
+        byte[] zip = ZipWithContent(
+            ("accounts.json", """[{"Username":"bob","Password":"enc:v1:pw","GuardCode":"AB12C","SharedSecret":"enc:v1:s","AppId":440}]"""),
+            ("tokens/bob.token", "refresh"));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        string stored = await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "accounts.json"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(440u, Host.Accounts.Find("bob")?.AppId);
+        Assert.DoesNotContain("Password", stored, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("GuardCode", stored, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SharedSecret", stored, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

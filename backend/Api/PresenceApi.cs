@@ -1,11 +1,13 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HostFiltering;
 using Presence.Accounts;
+using Presence.Authentication;
 using Presence.Configuration;
 using Presence.FreeGames;
 using Presence.Notifications;
 using Presence.Security;
 using Presence.Steam;
+using Presence.Steam.Insights;
 using Serilog;
 
 namespace Presence.Api;
@@ -67,6 +69,27 @@ internal static class PresenceApi
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
         services.AddSingleton<IAvatarHashSource>(
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        services.AddSingleton<ILiveAccounts>(
+            serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        string dataDirectory = Path.GetDirectoryName(options.StatsPath) ?? "/data";
+        services.AddSingleton(serviceProvider => new InventoryValuation(
+            serviceProvider.GetRequiredService<IHttpClientFactory>(),
+            Path.Combine(dataDirectory, "market-prices.json"),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<InventoryValuation>()));
+        services.AddSingleton(serviceProvider => new InsightsWatcher(
+            serviceProvider.GetRequiredService<ILiveAccounts>(),
+            new KnownSignInStore(Path.Combine(dataDirectory, "known-sessions.json"), Log.ForContext<KnownSignInStore>()),
+            () => serviceProvider.GetRequiredService<FreeGamesWatcher>().AutoClaim,
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<InsightsWatcher>()));
+        services.AddSingleton<ISteamQrLogin, SteamQrLogin>();
+        services.AddSingleton(serviceProvider => new QrLinkSessions(
+            serviceProvider.GetRequiredService<ISteamQrLogin>(),
+            serviceProvider.GetRequiredService<IAccountRepository>(),
+            serviceProvider.GetRequiredService<PresenceManager>(),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<QrLinkSessions>()));
         return services;
     }
 
@@ -83,10 +106,11 @@ internal static class PresenceApi
 
         app.MapAuthEndpoints(adminKey, failedLogins, sessions);
         app.MapAccountEndpoints();
+        app.MapInsightsEndpoints();
         app.MapAppSearchEndpoints();
         app.MapAppCatalogEndpoints();
         app.MapAppImageEndpoints();
-        app.MapImportEndpoints();
+        app.MapLinkEndpoints();
         app.MapBackupEndpoints();
         app.MapFreeGamesEndpoints();
         app.MapOtherStoresFreeGamesEndpoints();

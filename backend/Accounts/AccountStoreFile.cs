@@ -2,8 +2,13 @@ using System.Text.Json;
 
 namespace Presence.Accounts;
 
-/// <summary>The accounts in an accounts.json text, or why the text is not a usable account list.</summary>
-internal sealed record AccountListParse(IReadOnlyList<AccountRecord> Accounts, string? Error);
+/// <summary>
+/// The accounts in an accounts.json text, or why the text is not a usable account list.
+/// <paramref name="AccountsWithRetiredSecrets"/> counts accounts still holding a
+/// secret of the removed password login, which deserializing drops.
+/// </summary>
+internal sealed record AccountListParse(
+    IReadOnlyList<AccountRecord> Accounts, string? Error, int AccountsWithRetiredSecrets = 0);
 
 /// <summary>
 /// The accounts.json format, shared by the store and the backup restore: a JSON
@@ -18,6 +23,8 @@ internal static class AccountStoreFile
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
     };
+
+    private static readonly string[] RetiredSecretFields = ["password", "guardCode", "sharedSecret"];
 
     public static AccountListParse Parse(string json)
     {
@@ -48,8 +55,23 @@ internal static class AccountStoreFile
             }
         }
 
-        return new AccountListParse([.. accounts.OfType<AccountRecord>()], null);
+        return new AccountListParse([.. accounts.OfType<AccountRecord>()], null, CountRetiredSecrets(json));
     }
+
+    /// <summary>Accounts whose JSON still carries a password, Steam Guard code or shared secret.</summary>
+    private static int CountRetiredSecrets(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        return document.RootElement.ValueKind == JsonValueKind.Array
+            ? document.RootElement.EnumerateArray().Count(HasRetiredSecret)
+            : 0;
+    }
+
+    private static bool HasRetiredSecret(JsonElement account) =>
+        account.EnumerateObject().Any(property =>
+            property.Value.ValueKind != JsonValueKind.Null
+            && RetiredSecretFields.Contains(property.Name, StringComparer.OrdinalIgnoreCase));
 
     private static string? Problem(AccountRecord? account, HashSet<string> usernames)
     {

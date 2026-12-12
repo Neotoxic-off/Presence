@@ -1,8 +1,9 @@
 namespace Presence.Accounts;
 
 /// <summary>
-/// One managed Steam account: credentials, the single app it announces,
-/// and whether it starts automatically with the application.
+/// One managed Steam account: the apps it announces and how it plays them.
+/// Its refresh token lives in the token store, linked by QR code; no password
+/// is ever stored.
 /// </summary>
 internal sealed record AccountRecord
 {
@@ -17,10 +18,6 @@ internal sealed record AccountRecord
     public static bool IsValidUsername(string value) =>
         value.Length is >= 3 and <= 64
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
-
-    public string? Password { get; init; }
-
-    public string? GuardCode { get; init; }
 
     /// <summary>Announced app. 0 = not configured yet; the worker refuses to start.</summary>
     public uint AppId { get; init; }
@@ -52,8 +49,8 @@ internal sealed record AccountRecord
     /// </summary>
     public IReadOnlyDictionary<string, string>? RichPresence { get; init; }
 
-    /// <summary>Steam Guard TOTP shared secret (base64, from a maFile). Null = manual codes.</summary>
-    public string? SharedSecret { get; init; }
+    /// <summary>Online state shown while playing; Auto lets the behaviour schedule vary it.</summary>
+    public OnlineStatus OnlineStatus { get; init; }
 
     /// <summary>
     /// Discord webhook for this account only; null falls back to the global

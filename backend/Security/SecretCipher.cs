@@ -5,8 +5,8 @@ using Serilog;
 namespace Presence.Security;
 
 /// <summary>
-/// AES-256-GCM protection for secrets at rest (passwords, TOTP secrets,
-/// refresh tokens). The key is any non-empty string from the
+/// AES-256-GCM protection for secrets at rest (refresh tokens, Discord
+/// webhook URLs). The key is any non-empty string from the
 /// PRESENCE_SECRETS_KEY environment variable, stretched with SHA-256.
 /// Without a key everything passes through in plaintext (with a warning).
 /// Stored format: "enc:v1:" + base64(nonce | ciphertext | tag).
@@ -30,7 +30,7 @@ internal sealed class SecretCipher
         if (_key is null)
         {
             _logger.Warning(
-                "PRESENCE_SECRETS_KEY is not set — passwords, shared secrets and tokens are stored in plaintext");
+                "PRESENCE_SECRETS_KEY is not set — refresh tokens and webhook URLs are stored in plaintext");
         }
     }
 

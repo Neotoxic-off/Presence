@@ -13,14 +13,17 @@ function reason(account: Account): string {
     return "Refresh token expired — can't log on";
   }
   if (account.tokenState === "missing") {
-    return "No token and no password stored";
+    return "No token stored — can't log on";
   }
   if (account.tokenState === "expiring") {
     return account.tokenExpiresAt
       ? `Token expires ${new Date(account.tokenExpiresAt * 1000).toLocaleDateString()}`
       : "Token expires soon";
   }
-  return account.lastError ?? "Worker in error";
+  if (account.status === "Error") {
+    return account.lastError ?? "Worker in error";
+  }
+  return "Family View on — parental controls limit this account";
 }
 
 function AllHealthy(): React.JSX.Element {
@@ -56,8 +59,8 @@ function FlaggedAccount({ account }: { account: Account }): React.JSX.Element {
 }
 
 /**
- * Accounts that will stop working without a human: dead or dying tokens and
- * workers left in error. One quiet line when everything is healthy.
+ * Accounts that will stop working without a human: dead or dying tokens,
+ * workers left in error and Family View locks. One quiet line when everything is healthy.
  */
 export function AttentionCard({ accounts }: { accounts: Account[] }): React.JSX.Element {
   const flagged = accounts.filter(needsAttention);

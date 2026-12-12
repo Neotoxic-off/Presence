@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { CardDropGame, DailyPlaytime } from "./api.ts";
-import { dropsLeft, goalPercent, todayMinutes } from "./account-summary.ts";
+import type { AccountStatus, CardDropGame, DailyPlaytime } from "./api.ts";
+import { dropsLeft, goalPercent, isLive, todayMinutes } from "./account-summary.ts";
 
 const NOW = new Date("2026-12-11T23:30:00Z");
 
@@ -91,6 +91,25 @@ describe("dropsLeft", () => {
   for (const [name, cardDrops, expected] of cases) {
     it(name, () => {
       assert.equal(dropsLeft({ cardDrops }), expected);
+    });
+  }
+});
+
+describe("isLive", () => {
+  const cases: [AccountStatus, boolean][] = [
+    ["Stopped", false],
+    ["Connecting", false],
+    ["Authenticating", false],
+    ["InGame", true],
+    ["Paused", true],
+    ["PlayingElsewhere", true],
+    ["InUseElsewhere", true],
+    ["Error", false],
+  ];
+
+  for (const [status, expected] of cases) {
+    it(`${status} is ${expected ? "live" : "not live"}`, () => {
+      assert.equal(isLive(status), expected);
     });
   }
 });

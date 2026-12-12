@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gift, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
 import {
   claimFreeGames,
@@ -12,37 +12,47 @@ import {
   type FreeGame,
 } from "@/lib/api";
 import { GameCapsule } from "@/components/game-capsule";
+import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
 import { Button } from "@/components/ui/button";
 
-function GameRow({ game }: { game: FreeGame }): React.JSX.Element {
+/** How a free game is claimed: the corner pill's words, tone and hint. */
+function claimKind(game: FreeGame): {
+  label: string;
+  tone: "live" | "mint" | "peach";
+  hint: string;
+} {
+  if (game.permanentlyFree) {
+    return { label: "Free-to-play", tone: "live", hint: "Can be claimed from here" };
+  }
+  if (game.packageId) {
+    return {
+      label: "Free to keep",
+      tone: "mint",
+      hint: "Giveaway — claimed through the store with its free package",
+    };
+  }
+  return {
+    label: "Store only",
+    tone: "peach",
+    hint: "Store-side giveaway with no free package listed — take it from the store page",
+  };
+}
+
+function FreeGameTile({ game }: { game: FreeGame }): React.JSX.Element {
+  const kind = claimKind(game);
   return (
-    <li className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0">
-      <GameCapsule appId={game.appId} className="h-[34px] w-[72px]" />
-      <a
-        href={`https://store.steampowered.com/app/${game.appId}`}
-        target="_blank"
-        rel="noreferrer"
-        className="min-w-0 flex-1 truncate hover:underline"
-      >
-        {game.name}
-      </a>
-      <span
-        className="hidden shrink-0 text-[13px] whitespace-nowrap text-muted-foreground xs:inline"
-        title={
-          game.permanentlyFree
-            ? "Can be claimed from here"
-            : game.packageId
-              ? "Giveaway — claimed through the store with its free package"
-              : "Store-side giveaway with no free package listed — take it from the store page"
-        }
-      >
-        {game.permanentlyFree
-          ? "Free-to-play"
-          : game.packageId
-            ? "Free to keep"
-            : "Free to keep · store only"}
-      </span>
-    </li>
+    <GameTile
+      size="small"
+      href={`https://store.steampowered.com/app/${game.appId}`}
+      external
+      art={<GameCapsule appId={game.appId} variant="hero" />}
+      badge={
+        <TileBadge tone={kind.tone} title={kind.hint}>
+          {kind.label}
+        </TileBadge>
+      }
+      name={game.name}
+    />
   );
 }
 
@@ -116,63 +126,66 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
   }
 
   return (
-    <section aria-labelledby="free-games-heading" className="flex flex-col gap-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2
-          id="free-games-heading"
-          className="flex flex-1 items-center gap-2 text-base font-semibold whitespace-nowrap"
-        >
-          <Gift className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    <Shelf
+      id="free-games-heading"
+      title={
+        <>
           Free right now
           <span className="font-normal text-muted-foreground">{games.length}</span>
-        </h2>
-        {running.length > 0 && games.length > 0 && (
-          <>
-            <label className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-              Claim on
-              <select
-                value={target || (running[0]?.username ?? "")}
-                onChange={(event) => {
-                  setTarget(event.target.value);
-                }}
-                className="h-8 min-w-0 rounded-md border border-input bg-card px-2 text-[13px] text-foreground hover:border-meter"
-              >
-                {running.map((account) => (
-                  <option key={account.username} value={account.username}>
-                    {account.personaName ?? account.username}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button size="sm" disabled={busy} onClick={() => void run(claim)}>
-              Claim all
-            </Button>
-          </>
-        )}
-        <Button
-          size="icon"
-          variant="outline"
-          aria-label="Sweep the store now"
-          title="Sweep the store now (takes about a minute)"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              setGames((await refreshFreeGames()).games);
-            })
-          }
-        >
-          <RefreshCw />
-        </Button>
-      </div>
-
+        </>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {running.length > 0 && games.length > 0 && (
+            <>
+              <label className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+                Claim on
+                <select
+                  value={target || (running[0]?.username ?? "")}
+                  onChange={(event) => {
+                    setTarget(event.target.value);
+                  }}
+                  className="h-8 min-w-0 rounded-md border border-input bg-card px-2 text-[13px] text-foreground hover:border-meter"
+                >
+                  {running.map((account) => (
+                    <option key={account.username} value={account.username}>
+                      {account.personaName ?? account.username}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button size="sm" disabled={busy} onClick={() => void run(claim)}>
+                Claim all
+              </Button>
+            </>
+          )}
+          <Button
+            size="icon"
+            variant="outline"
+            aria-label="Sweep the store now"
+            title="Sweep the store now (takes about a minute)"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                setGames((await refreshFreeGames()).games);
+              })
+            }
+          >
+            <RefreshCw />
+          </Button>
+        </div>
+      }
+    >
       {games.length === 0 ? (
         <p className="rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-muted-foreground">
           Nothing free at the moment. The store is swept a few times a day.
         </p>
       ) : (
-        <ul className="max-h-64 overflow-y-auto rounded-lg border border-border bg-card">
+        <ul aria-label="Free games" className="shelf-row">
           {games.map((game) => (
-            <GameRow key={game.appId} game={game} />
+            <li key={game.appId}>
+              <FreeGameTile game={game} />
+            </li>
           ))}
         </ul>
       )}
@@ -190,6 +203,6 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
       <p role="status" className="text-[13px] text-muted-foreground empty:hidden">
         {message}
       </p>
-    </section>
+    </Shelf>
   );
 }

@@ -1,11 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { Gift } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { listOtherStoreGiveaways, type StoreGiveaway } from "@/lib/api";
 import { ErrorBanner } from "@/components/error-banner";
+import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
@@ -32,7 +32,6 @@ function GiveawayImage({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Ele
       alt=""
       width={1920}
       height={1080}
-      className="h-10 w-[72px] shrink-0 rounded-[3px] object-cover"
       onError={() => {
         setFailed(true);
       }}
@@ -40,30 +39,21 @@ function GiveawayImage({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Ele
   );
 }
 
-function GiveawayRow({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Element {
+function GiveawayTile({ giveaway }: { giveaway: StoreGiveaway }): React.JSX.Element {
   return (
-    <li className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0">
-      <GiveawayImage key={giveaway.key} giveaway={giveaway} />
-      <div className="min-w-0 flex-1">
-        <a
-          href={giveaway.url}
-          target="_blank"
-          rel="noreferrer"
-          className="block truncate hover:underline"
-        >
-          {giveaway.title}
-        </a>
-        <p className="truncate text-[13px] text-muted-foreground">
-          {giveaway.store}
-          {" · "}
-          <span className="font-mono text-xs">
-            {giveaway.upcoming
-              ? `Starts ${formatDate(giveaway.startDate)}`
-              : `Ends ${formatDate(giveaway.endDate)}`}
-          </span>
-        </p>
-      </div>
-    </li>
+    <GameTile
+      size="small"
+      href={giveaway.url}
+      external
+      art={<GiveawayImage key={giveaway.key} giveaway={giveaway} />}
+      chip={
+        giveaway.upcoming
+          ? `Starts ${formatDate(giveaway.startDate)}`
+          : `Ends ${formatDate(giveaway.endDate)}`
+      }
+      badge={<TileBadge tone="peach">{giveaway.store}</TileBadge>}
+      name={giveaway.title}
+    />
   );
 }
 
@@ -94,23 +84,25 @@ export function OtherStoresCard(): React.JSX.Element | null {
   }
 
   return (
-    <section aria-labelledby="other-stores-heading" className="flex flex-col gap-2.5">
-      <h2
-        id="other-stores-heading"
-        className="flex items-center gap-2 text-base leading-8 font-semibold"
-      >
-        <Gift className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        Free on other stores
-        <span className="font-normal text-muted-foreground">{giveaways.length}</span>
-      </h2>
-      <ul className="rounded-lg border border-border bg-card">
+    <Shelf
+      id="other-stores-heading"
+      title={
+        <>
+          Free on other stores
+          <span className="font-normal text-muted-foreground">{giveaways.length}</span>
+        </>
+      }
+    >
+      <ul aria-label="Giveaways on other stores" className="shelf-row">
         {giveaways.map((giveaway) => (
-          <GiveawayRow key={giveaway.key} giveaway={giveaway} />
+          <li key={giveaway.key}>
+            <GiveawayTile giveaway={giveaway} />
+          </li>
         ))}
       </ul>
       <p className="text-[13px] text-muted-foreground">
         Alerts only. Claim each one from its store page.
       </p>
-    </section>
+    </Shelf>
   );
 }

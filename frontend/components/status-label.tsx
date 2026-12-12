@@ -49,12 +49,27 @@ const STATUS_STYLES: Record<AccountStatus, StatusStyle> = {
   Stopped: { label: "Stopped", icon: Square, className: "text-muted-foreground" },
 };
 
-/** Avatar dot: live pink, a hard error in full foreground, everything else quiet. */
-export function statusDotClass(status: AccountStatus): string {
-  if (status === "InGame") {
-    return "bg-live-dot pulse-dot";
-  }
-  return status === "Error" ? "bg-foreground" : "bg-quiet";
+/** Ring/dot colour and matching text colour of each state: pink live, lavender online, peach paused. */
+const STATUS_TONES: Record<AccountStatus, { fill: string; text: string }> = {
+  InGame: { fill: "bg-live", text: "text-live" },
+  Connecting: { fill: "bg-lavender", text: "text-lavender" },
+  Authenticating: { fill: "bg-lavender", text: "text-lavender" },
+  PlayingElsewhere: { fill: "bg-lavender", text: "text-lavender" },
+  InUseElsewhere: { fill: "bg-lavender", text: "text-lavender" },
+  Paused: { fill: "bg-peach", text: "text-peach" },
+  // A hard error stands out in full white, never in a pink that reads as live.
+  Error: { fill: "bg-foreground", text: "font-semibold text-foreground" },
+  Stopped: { fill: "bg-quiet", text: "text-muted-foreground" },
+};
+
+/** Fill class of the round ring around an account avatar. */
+export function statusRingClass(status: AccountStatus): string {
+  return STATUS_TONES[status].fill;
+}
+
+/** The state's label in its tone, e.g. under an avatar. */
+export function StatusCaption({ status }: { status: AccountStatus }): React.JSX.Element {
+  return <span className={STATUS_TONES[status].text}>{STATUS_STYLES[status].label}</span>;
 }
 
 interface StatusLabelProps {

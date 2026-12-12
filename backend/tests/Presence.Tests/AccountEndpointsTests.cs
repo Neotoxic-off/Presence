@@ -16,8 +16,6 @@ namespace Presence.Tests;
 public sealed class AccountEndpointsTests : ApiTest
 {
     private const string Webhook = "https://discord.com/api/webhooks/1/token";
-    private const string Password = "hunter2-secret";
-    private const string SharedSecret = "c2hhcmVkLXNlY3JldA==";
 
     public override async Task InitializeAsync()
     {
@@ -25,8 +23,6 @@ public sealed class AccountEndpointsTests : ApiTest
         Host.Accounts.Upsert(new AccountRecord
         {
             Username = "alice",
-            Password = Password,
-            GuardCode = "AB12C",
             AppId = 730,
             ExtraAppIds = [570],
             GameName = "CS2",
@@ -34,213 +30,23 @@ public sealed class AccountEndpointsTests : ApiTest
             HumanizeHoursPerDay = 3,
             Profile = BehaviorProfile.Human,
             RichPresence = new Dictionary<string, string> { ["status"] = "idle" },
-            SharedSecret = SharedSecret,
             DiscordWebhookUrl = Webhook,
             GoalHours = 10,
             GoalHoursByApp = new Dictionary<uint, double> { [730] = 10, [570] = 5 },
         });
     }
 
-    public static TheoryData<string> InvalidUsernames => new()
-    {
-        "ab",
-        new string('a', 65),
-        "../evil",
-        "a b c",
-        "bob!",
-        "tokens/../x",
-    };
-
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task Create_WithoutUsername_Returns400(string? username)
+    [InlineData("/api/accounts", """{"username":"bob","password":"hunter2"}""")]
+    [InlineData("/api/accounts/import", "[]")]
+    public async Task PasswordCreationAndImport_AreGone_Return405(string path, string json)
     {
-        using HttpResponseMessage response = await CreateAsync(new { username });
+        using StringContent body = new(json, Encoding.UTF8, "application/json");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("username is required", await ErrorOf(response));
-    }
+        using HttpResponseMessage response = await Host.Client.PostAsync(new Uri(path, UriKind.RelativeOrAbsolute), body);
 
-    [Theory]
-    [MemberData(nameof(InvalidUsernames))]
-    public async Task Create_WithAnUnusableUsername_Returns400AndStoresNothing(string username)
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(AccountRecord.UsernameError, await ErrorOf(response));
-        Assert.Single(Host.Accounts.GetAll());
-    }
-
-    [Theory]
-    [InlineData("bob")]
-    [InlineData("a_long-name_0123456789012345678901234567890123456789012345678901")]
-    public async Task Create_AtTheUsernameLengthLimits_Returns201(string username)
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username });
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.NotNull(Host.Accounts.Find(username));
-    }
-
-    [Fact]
-    public async Task Create_WithAControlCharacterTitle_Returns400()
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username = "bob", customGameTitle = "bad\u0007" });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(CustomGameTitle.Error, await ErrorOf(response));
-    }
-
-    [Theory]
-    [InlineData("alice", "alice")]
-    [InlineData("ALICE", "ALICE")]
-    [InlineData("  alice ", "alice")]
-    public async Task Create_WhenTheNameExistsInAnyCase_Returns409(string username, string named)
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username });
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal($"account '{named}' already exists", await ErrorOf(response));
-    }
-
-    [Fact]
-    public async Task Create_WithEveryField_StoresTheSanitizedRecord()
-    {
-        using HttpResponseMessage response = await CreateAsync(new
-        {
-            username = " bob ",
-            password = " pw ",
-            guardCode = "",
-            appId = 730,
-            extraAppIds = new uint[] { 0, 730, 570, 570, 440 },
-            gameName = " CS2 ",
-            autoStart = false,
-            humanizeHours = 25,
-            profile = "nerd",
-            richPresence = new Dictionary<string, string> { ["status"] = " playing ", [" "] = "x", ["empty"] = " " },
-            sharedSecret = "s3",
-            goalHours = 12,
-            discordWebhookUrl = Webhook,
-            customGameTitle = " Idle ",
-        });
-
-        AccountRecord? stored = Host.Accounts.Find("bob");
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal("/api/accounts/bob", response.Headers.Location?.OriginalString);
-        Assert.Equivalent(
-            new
-            {
-                Password = "pw",
-                GuardCode = (string?)null,
-                AppId = 730u,
-                ExtraAppIds = new uint[] { 570, 440 },
-                GameName = "CS2",
-                AutoStart = false,
-                HumanizeHoursPerDay = 20.0,
-                Profile = BehaviorProfile.Nerd,
-                RichPresence = new Dictionary<string, string> { ["status"] = "playing" },
-                SharedSecret = "s3",
-                DiscordWebhookUrl = Webhook,
-                GoalHours = 12.0,
-                CustomGameTitle = "Idle",
-            },
-            stored);
-    }
-
-    [Fact]
-    public async Task Create_WithOnlyAUsername_StoresTheDefaults()
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username = "bob" });
-
-        AccountRecord? stored = Host.Accounts.Find("bob");
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equivalent(
-            new
-            {
-                Password = (string?)null,
-                AppId = 0u,
-                ExtraAppIds = Array.Empty<uint>(),
-                AutoStart = true,
-                HumanizeHoursPerDay = 0.0,
-                Profile = BehaviorProfile.Custom,
-                RichPresence = (Dictionary<string, string>?)null,
-                DiscordWebhookUrl = (string?)null,
-                CustomGameTitle = (string?)null,
-            },
-            stored);
-    }
-
-    [Theory]
-    [InlineData(0u, 0u)]
-    [InlineData(440u, 440u)]
-    public async Task Create_StoresTheAppIdOnlyWhenPositive(uint appId, uint expected)
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username = "bob", appId });
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(expected, Stored("bob").AppId);
-    }
-
-    [Theory]
-    [InlineData("human", nameof(BehaviorProfile.Human))]
-    [InlineData("SHARED", nameof(BehaviorProfile.Shared))]
-    [InlineData(" Nerd ", nameof(BehaviorProfile.Nerd))]
-    [InlineData("bogus", nameof(BehaviorProfile.Custom))]
-    [InlineData("", nameof(BehaviorProfile.Custom))]
-    [InlineData("1", nameof(BehaviorProfile.Custom))]
-    [InlineData("7", nameof(BehaviorProfile.Custom))]
-    [InlineData("Human,Nerd", nameof(BehaviorProfile.Custom))]
-    public async Task Create_AcceptsAProfileByItsNameOnly(string profile, string expected)
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username = "bob", profile });
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(expected, Host.Accounts.Find("bob")?.Profile.ToString());
-    }
-
-    [Theory]
-    [InlineData(-5, 0)]
-    [InlineData(0, 0)]
-    [InlineData(7.5, 7.5)]
-    [InlineData(20, 20)]
-    [InlineData(20.5, 20)]
-    public async Task Create_ClampsHumanizeHoursToZeroToTwenty(double hours, double expected)
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username = "bob", humanizeHours = hours });
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(expected, Host.Accounts.Find("bob")?.HumanizeHoursPerDay);
-    }
-
-    [Theory]
-    [InlineData(Webhook, Webhook)]
-    [InlineData("https://discordapp.com/api/webhooks/1/x", "https://discordapp.com/api/webhooks/1/x")]
-    [InlineData(" https://ptb.discord.com/api/webhooks/1/x ", "https://ptb.discord.com/api/webhooks/1/x")]
-    [InlineData("http://discord.com/api/webhooks/1/x", null)]
-    [InlineData("https://evil.example/api/webhooks/1/x", null)]
-    [InlineData("https://discord.com/channels/1", null)]
-    [InlineData("not a url", null)]
-    [InlineData("  ", null)]
-    public async Task Create_KeepsOnlyHttpsDiscordWebhooks(string url, string? expected)
-    {
-        using HttpResponseMessage response = await CreateAsync(new { username = "bob", discordWebhookUrl = url });
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(expected, Host.Accounts.Find("bob")?.DiscordWebhookUrl);
-    }
-
-    [Fact]
-    public async Task Create_CapsExtraAppIdsAtThirty()
-    {
-        uint[] extras = Enumerable.Range(1, 40).Select(id => (uint)id).ToArray();
-
-        using HttpResponseMessage response = await CreateAsync(new { username = "bob", extraAppIds = extras });
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(extras.Take(30), Host.Accounts.Find("bob")?.ExtraAppIds);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+        Assert.Equal("alice", Assert.Single(Host.Accounts.GetAll()).Username);
     }
 
     [Fact]
@@ -252,17 +58,16 @@ public sealed class AccountEndpointsTests : ApiTest
         JsonElement alice = JsonDocument.Parse(body).RootElement[0];
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
-            ("alice", true, true, true, "Human", "Stopped", "missing", "CS2"),
+            ("alice", true, "Human", "Stopped", "missing", "CS2", "auto"),
             (alice.GetProperty("username").GetString(),
-                alice.GetProperty("hasPassword").GetBoolean(),
-                alice.GetProperty("hasSharedSecret").GetBoolean(),
                 alice.GetProperty("hasDiscordWebhook").GetBoolean(),
                 alice.GetProperty("profile").GetString(),
                 alice.GetProperty("status").GetString(),
                 alice.GetProperty("tokenState").GetString(),
-                alice.GetProperty("gameName").GetString()));
-        Assert.DoesNotContain(Password, body, StringComparison.Ordinal);
-        Assert.DoesNotContain(SharedSecret, body, StringComparison.Ordinal);
+                alice.GetProperty("gameName").GetString(),
+                alice.GetProperty("onlineStatus").GetString()));
+        Assert.False(alice.TryGetProperty("hasPassword", out _));
+        Assert.False(alice.TryGetProperty("hasSharedSecret", out _));
         Assert.DoesNotContain("webhooks", body, StringComparison.Ordinal);
     }
 
@@ -295,40 +100,72 @@ public sealed class AccountEndpointsTests : ApiTest
     }
 
     [Theory]
-    [InlineData("{}", Password)]
-    [InlineData("""{"password":""}""", Password)]
-    [InlineData("""{"password":"  "}""", Password)]
-    [InlineData("""{"password":" fresh "}""", "fresh")]
-    public async Task Update_ChangesThePasswordOnlyWhenOneIsSent(string json, string expected)
+    [InlineData("{}", nameof(OnlineStatus.Away))]
+    [InlineData("""{"onlineStatus":"auto"}""", nameof(OnlineStatus.Auto))]
+    [InlineData("""{"onlineStatus":"online"}""", nameof(OnlineStatus.Online))]
+    [InlineData("""{"onlineStatus":" Invisible "}""", nameof(OnlineStatus.Invisible))]
+    [InlineData("""{"onlineStatus":"OFFLINE"}""", nameof(OnlineStatus.Offline))]
+    public async Task Update_OnlineStatus_AbsentKeepsSentReplaces(string json, string expected)
     {
+        Host.Accounts.Upsert(Stored("alice") with { OnlineStatus = OnlineStatus.Away });
+
         using HttpResponseMessage response = await UpdateAsync("alice", json);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(expected, Host.Accounts.Find("alice")?.Password);
+        Assert.Equal(expected, Stored("alice").OnlineStatus.ToString());
     }
 
     [Theory]
-    [InlineData("{}", "AB12C")]
-    [InlineData("""{"guardCode":""}""", null)]
-    [InlineData("""{"guardCode":" X9Y8Z "}""", "X9Y8Z")]
-    public async Task Update_GuardCode_AbsentKeepsEmptyClears(string json, string? expected)
+    [InlineData("busy")]
+    [InlineData("")]
+    [InlineData("1")]
+    [InlineData("Away,Online")]
+    public async Task Update_WithAnUnknownOnlineStatus_Returns400AndKeepsTheStoredOne(string status)
     {
-        using HttpResponseMessage response = await UpdateAsync("alice", json);
+        using StringContent body = new(JsonSerializer.Serialize(new { onlineStatus = status }), Encoding.UTF8, "application/json");
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(expected, Host.Accounts.Find("alice")?.GuardCode);
+        using HttpResponseMessage response = await Host.Client.PutAsync(new Uri("/api/accounts/alice", UriKind.RelativeOrAbsolute), body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(AccountEndpoints.OnlineStatusError, await ErrorOf(response));
+        Assert.Equal(OnlineStatus.Auto, Stored("alice").OnlineStatus);
+    }
+
+    [Fact]
+    public async Task Update_ReturnsTheOnlineStatusAsALowercaseName()
+    {
+        using HttpResponseMessage response = await UpdateAsync("alice", """{"onlineStatus":"invisible"}""");
+
+        Assert.Equal("invisible", (await JsonOf(response)).GetProperty("onlineStatus").GetString());
     }
 
     [Theory]
-    [InlineData("{}", SharedSecret)]
-    [InlineData("""{"sharedSecret":""}""", SharedSecret)]
-    [InlineData("""{"sharedSecret":"bmV3"}""", "bmV3")]
-    public async Task Update_ChangesTheSharedSecretOnlyWhenOneIsSent(string json, string expected)
+    [InlineData("human", nameof(BehaviorProfile.Human))]
+    [InlineData("SHARED", nameof(BehaviorProfile.Shared))]
+    [InlineData(" Nerd ", nameof(BehaviorProfile.Nerd))]
+    [InlineData("bogus", nameof(BehaviorProfile.Human))]
+    [InlineData("1", nameof(BehaviorProfile.Human))]
+    [InlineData("7", nameof(BehaviorProfile.Human))]
+    [InlineData("Human,Nerd", nameof(BehaviorProfile.Human))]
+    public async Task Update_AcceptsAProfileByItsNameOnly(string profile, string expected)
     {
-        using HttpResponseMessage response = await UpdateAsync("alice", json);
+        using StringContent body = new(JsonSerializer.Serialize(new { profile }), Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage response = await Host.Client.PutAsync(new Uri("/api/accounts/alice", UriKind.RelativeOrAbsolute), body);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(expected, Host.Accounts.Find("alice")?.SharedSecret);
+        Assert.Equal(expected, Stored("alice").Profile.ToString());
+    }
+
+    [Fact]
+    public async Task Update_CapsExtraAppIdsAtThirty()
+    {
+        uint[] extras = Enumerable.Range(1, 40).Select(id => (uint)id).ToArray();
+
+        using HttpResponseMessage response = await Host.Client.PutAsJsonAsync("/api/accounts/alice", new { extraAppIds = extras });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(extras.Take(30), Stored("alice").ExtraAppIds);
     }
 
     [Theory]
@@ -573,8 +410,6 @@ public sealed class AccountEndpointsTests : ApiTest
 
     private AccountRecord Stored(string username) =>
         Host.Accounts.Find(username) ?? throw new InvalidOperationException($"{username} is not stored");
-
-    private Task<HttpResponseMessage> CreateAsync<T>(T body) => Host.Client.PostAsJsonAsync("/api/accounts", body);
 
     private async Task<HttpResponseMessage> UpdateAsync(string username, string json)
     {

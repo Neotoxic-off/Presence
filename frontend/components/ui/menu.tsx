@@ -36,8 +36,10 @@ export function Menu({ trigger, children, className }: MenuProps): React.JSX.Ele
   const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-
+  // Focus goes back to the trigger (it carries the spread aria-haspopup) first: a dialog
+  // an item opens then captures a live opener instead of the item, which unmounts with the menu.
   function close(): void {
+    rootRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
     setOpen(false);
   }
 
@@ -129,8 +131,8 @@ export function MenuItem({
       type="button"
       role="menuitem"
       onClick={(event) => {
-        onClick?.(event);
         closeMenu();
+        onClick?.(event);
       }}
       className={cn(
         "flex h-8 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",

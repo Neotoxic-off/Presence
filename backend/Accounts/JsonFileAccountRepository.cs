@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Presence.Security;
 using Serilog;
@@ -6,7 +7,7 @@ namespace Presence.Accounts;
 
 /// <summary>
 /// Stores accounts as JSON inside the data volume. Runtime state, not user-edited config.
-/// Passwords and shared secrets are encrypted at rest when a secrets key is configured;
+/// Webhook URLs are encrypted at rest when a secrets key is configured;
 /// in-memory records always hold plaintext.
 /// </summary>
 internal sealed class JsonFileAccountRepository : IAccountRepository
@@ -25,15 +26,7 @@ internal sealed class JsonFileAccountRepository : IAccountRepository
         _path = path;
         _cipher = cipher;
         _logger = logger;
-        _accounts = LoadFromDisk(out bool hadPlaintextSecrets);
-
-        // Transparent migration: a store written before encryption was enabled
-        // is rewritten encrypted on first load with a key.
-        if (hadPlaintextSecrets && _cipher.CanEncrypt)
-        {
-            _logger.Information("Encrypting previously plaintext account secrets");
-            SaveToDisk();
-        }
+        Load();
     }
 
     public IReadOnlyList<AccountRecord> GetAll()
@@ -65,7 +58,7 @@ internal sealed class JsonFileAccountRepository : IAccountRepository
     {
         lock (_gate)
         {
-            _accounts = LoadFromDisk(out _);
+            Load();
         }
     }
 
@@ -84,9 +77,40 @@ internal sealed class JsonFileAccountRepository : IAccountRepository
         }
     }
 
-    private Dictionary<string, AccountRecord> LoadFromDisk(out bool hadPlaintextSecrets)
+    /// <summary>
+    /// Reads the store and rewrites it once when it needs a migration: secrets
+    /// still in plaintext get encrypted, and the secrets of the removed password
+    /// login (dropped while reading) leave the disk.
+    /// </summary>
+    [MemberNotNull(nameof(_accounts))]
+    private void Load()
+    {
+        DeleteStoreKeptAside();
+        _accounts = LoadFromDisk(out bool hadPlaintextSecrets, out int accountsWithRetiredSecrets);
+        bool encrypt = hadPlaintextSecrets && _cipher.CanEncrypt;
+
+        if (encrypt)
+        {
+            _logger.Information("Encrypting previously plaintext account secrets");
+        }
+
+        if (accountsWithRetiredSecrets > 0)
+        {
+            _logger.Information(
+                "Removing the stored password login secrets of {Count} account(s); they keep running on their refresh tokens",
+                accountsWithRetiredSecrets);
+        }
+
+        if (encrypt || accountsWithRetiredSecrets > 0)
+        {
+            SaveToDisk();
+        }
+    }
+
+    private Dictionary<string, AccountRecord> LoadFromDisk(out bool hadPlaintextSecrets, out int accountsWithRetiredSecrets)
     {
         hadPlaintextSecrets = false;
+        accountsWithRetiredSecrets = 0;
         _keepStoreOnDisk = false;
         string json;
 
@@ -114,31 +138,54 @@ internal sealed class JsonFileAccountRepository : IAccountRepository
         }
 
         IReadOnlyList<AccountRecord> accounts = parsed.Accounts;
+        accountsWithRetiredSecrets = parsed.AccountsWithRetiredSecrets;
 
         hadPlaintextSecrets = accounts.Any(account =>
-            (account.Password is not null && !SecretCipher.IsProtected(account.Password))
-            || (account.SharedSecret is not null && !SecretCipher.IsProtected(account.SharedSecret))
-            || (account.DiscordWebhookUrl is not null && !SecretCipher.IsProtected(account.DiscordWebhookUrl)));
+            account.DiscordWebhookUrl is not null && !SecretCipher.IsProtected(account.DiscordWebhookUrl));
 
         _logger.Information("Loaded {Count} account(s) from store", accounts.Count);
 
         return accounts.ToDictionary(
             account => account.Username,
-            account => account with
-            {
-                Password = _cipher.Unprotect(account.Password),
-                SharedSecret = _cipher.Unprotect(account.SharedSecret),
-                DiscordWebhookUrl = _cipher.Unprotect(account.DiscordWebhookUrl),
-            },
+            account => account with { DiscordWebhookUrl = _cipher.Unprotect(account.DiscordWebhookUrl) },
             StringComparer.OrdinalIgnoreCase);
     }
 
     private static Dictionary<string, AccountRecord> Empty() => new(StringComparer.OrdinalIgnoreCase);
 
+    private string AsidePath => _path + ".corrupt";
+
+    /// <summary>
+    /// A store kept aside by an earlier load may hold the retired password login
+    /// secrets, which the owner wants off the disk: delete it.
+    /// </summary>
+    private void DeleteStoreKeptAside()
+    {
+        string aside = AsidePath;
+
+        if (!File.Exists(aside))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(aside);
+            _logger.Warning(
+                "Deleted {Aside}, an unusable account store kept aside that could hold retired password login secrets",
+                aside);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.Error(
+                exception, "Could not delete {Aside}, which could hold retired password login secrets", aside);
+        }
+    }
+
     /// <summary>The next save would overwrite every account still in the unusable file: keep it aside.</summary>
     private void MoveAside(string problem)
     {
-        string aside = _path + ".corrupt";
+        string aside = AsidePath;
 
         try
         {
@@ -177,12 +224,7 @@ internal sealed class JsonFileAccountRepository : IAccountRepository
 
             IEnumerable<AccountRecord> protectedAccounts = _accounts.Values
                 .OrderBy(account => account.Username)
-                .Select(account => account with
-                {
-                    Password = _cipher.Protect(account.Password),
-                    SharedSecret = _cipher.Protect(account.SharedSecret),
-                    DiscordWebhookUrl = _cipher.Protect(account.DiscordWebhookUrl),
-                });
+                .Select(account => account with { DiscordWebhookUrl = _cipher.Protect(account.DiscordWebhookUrl) });
 
             string json = JsonSerializer.Serialize(protectedAccounts, AccountStoreFile.JsonOptions);
             File.WriteAllText(_path, json);

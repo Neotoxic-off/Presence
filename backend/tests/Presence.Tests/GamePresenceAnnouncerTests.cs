@@ -1,3 +1,4 @@
+using Presence.Accounts;
 using Presence.Steam;
 using Serilog.Core;
 using SteamKit2;
@@ -37,6 +38,24 @@ public sealed class GamePresenceAnnouncerTests
         Assert.Equal([2], SentListSizes());
         Assert.Empty(_waits);
         Assert.Equal([EPersonaState.Online], _channel.States);
+    }
+
+    [Theory]
+    [InlineData(nameof(OnlineStatus.Auto), EPersonaState.Online, EPersonaState.Snooze)]
+    [InlineData(nameof(OnlineStatus.Away), EPersonaState.Away, EPersonaState.Away)]
+    [InlineData(nameof(OnlineStatus.Invisible), EPersonaState.Invisible, EPersonaState.Invisible)]
+    [InlineData(nameof(OnlineStatus.Offline), EPersonaState.Offline, EPersonaState.Offline)]
+    public void Online_status_sets_the_persona_and_the_games_are_still_played(
+        string status, EPersonaState onAnnounce, EPersonaState onClear)
+    {
+        GamePresenceAnnouncer announcer = NewAnnouncer(null);
+        announcer.SetOnlineStatus(Enum.Parse<OnlineStatus>(status));
+
+        announcer.Announce(_channel);
+        announcer.ClearPresence(_channel);
+
+        Assert.Equal([onAnnounce, onClear], _channel.States);
+        Assert.Equal([2, 0], SentListSizes());
     }
 
     [Fact]

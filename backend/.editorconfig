@@ -21,11 +21,6 @@ dotnet_diagnostic.CA2007.severity = none
 # tests feed invalid URL text (null, blank, malformed) on purpose, which a Uri parameter cannot carry
 dotnet_diagnostic.CA1054.severity = none
 
-# Steam Guard codes are RFC 6238 TOTP, which Steam defines over HMAC-SHA1: the protocol
-# leaves no other choice, and HMAC-SHA1 is not weakened by SHA-1 collisions.
-[Authentication/SteamGuardAuthenticator.cs]
-dotnet_diagnostic.CA5350.severity = none
-
 # The humanized schedule must be the same for one account and day across restarts, which
 # needs a seeded generator; CA5394 rejects any seeded Random, and the schedule guards no secret.
 [Steam/BehaviorSchedule.cs]

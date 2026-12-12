@@ -4,6 +4,7 @@ using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Notifications;
 using Presence.Stats;
+using Presence.Steam.Insights;
 using Serilog;
 using SteamKit2;
 using SteamKit2.Internal;
@@ -28,7 +29,6 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     private AccountRecord _account;
 
     private readonly TimeSpan _reconnectDelay;
-    private readonly IRefreshTokenProvider _tokenProvider;
     private readonly ITokenStore _tokenStore;
     private readonly IGamePresenceAnnouncer _announcer;
     private readonly ILogger _logger;
@@ -62,6 +62,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
     private bool _running = true;
     private bool _stopping;
+
+    /// <summary>Set when the session drops itself to log on again with a renewed refresh token.</summary>
+    private bool _logOnAgain;
     private bool _sessionConflict;
     private DateTimeOffset _lastConnectNotification = DateTimeOffset.MinValue;
     private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
@@ -107,11 +110,12 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     private DateTimeOffset _lastProfileRefresh = DateTimeOffset.MinValue;
     private DateTimeOffset? _humanBreakStartedAt;
     private readonly TokenExpiryCheck _tokenExpiry = new();
+    private static readonly TimeSpan TokenRenewalInterval = TimeSpan.FromHours(24);
+    private DateTimeOffset _lastTokenRenewal = DateTimeOffset.MinValue;
 
     public SteamPresenceWorker(
         AccountRecord account,
         TimeSpan reconnectDelay,
-        IRefreshTokenProvider tokenProvider,
         ITokenStore tokenStore,
         IGamePresenceAnnouncer announcer,
         PlaytimeStatsStore statsStore,
@@ -128,9 +132,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         _events = events;
         _account = account;
         _reconnectDelay = reconnectDelay;
-        _tokenProvider = tokenProvider;
         _tokenStore = tokenStore;
         _announcer = announcer;
+        _announcer.SetOnlineStatus(account.OnlineStatus);
         _logger = logger;
 
         _client = new SteamClient();
@@ -155,6 +159,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             wait => Task.Delay(wait),
             logger);
         _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
+        _live = new LiveSteamAccount(_client, this, logger);
 
         // Account health: what the CM session pushes after logon.
         _client.AddHandler(new LimitedAccountHandler());
@@ -222,38 +227,23 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         _logger.Information("Worker stopped");
     }
 
-    // A callback cannot be awaited: an unexpected failure is logged and the session
-    // restarted through the normal reconnect path instead of crashing every account.
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
-    private void OnConnected(SteamClient.ConnectedCallback callback) =>
-        _ = LogOnAfterConnectAsync().ContinueWith(
-            failed =>
-            {
-                _logger.Error(failed.Exception, "Logon after connect failed — reconnecting");
-                _client.Disconnect();
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-
-    [ExcludeFromCodeCoverage(Justification = LiveSession)]
-    private async Task LogOnAfterConnectAsync()
+    private void OnConnected(SteamClient.ConnectedCallback callback)
     {
         _logger.Information("Connected to Steam");
         Status = WorkerStatus.Authenticating;
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterConnects);
 
-        string? refreshToken = await _tokenProvider.GetTokenAsync(_client).ConfigureAwait(false);
-
-        if (refreshToken is null)
+        if (_tokenStore.Load() is not { } refreshToken)
         {
-            LastError = "Authentication failed — check password/Steam Guard code";
-            _events.Add(_account.Username, "error", "Authentication failed");
+            _logger.Error("No stored refresh token — re-link the account with a QR code");
+            LastError = "No refresh token — re-link the account with a QR code";
+            _events.Add(_account.Username, "error", "No refresh token — re-link with a QR code");
             NotifyEvent(
                 "Authentication failed",
-                "Steam rejected the credentials.",
+                "No refresh token is stored for this account.",
                 DiscordNotifier.Red,
-                fields: [("Action", "Check password / Steam Guard")]);
+                fields: [("Action", "Re-link the account with a QR code")]);
             _stopping = true;
             _client.Disconnect();
             return;
@@ -286,7 +276,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
             if (SessionRules.IsTokenRejected(callback.Result))
             {
-                _logger.Warning("Stored token rejected — deleting it; set a password and start again");
+                _logger.Warning("Stored token rejected — deleting it; re-link the account with a QR code");
                 _tokenStore.Delete();
                 _stopping = true;
             }
@@ -304,6 +294,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         SteamId64 = _client.SteamID?.ConvertToUInt64();
         FetchSteamPlaytimeAsync().LogFailure(_logger, "Steam playtime fetch failed");
         RefreshAchievementsAsync().LogFailure(_logger, "Achievement refresh failed");
+        ReadFamilyViewAsync(callback.ParentalSettings).LogFailure(_logger, "Family View read failed");
         RefreshProfile();
 
         // Honour a manual pause across reconnects: don't re-announce.
@@ -406,9 +397,11 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         lock (_appsGate)
         {
             bool titleChanged = updated.CustomGameTitle != _account.CustomGameTitle;
+            bool resend = titleChanged || updated.OnlineStatus != _account.OnlineStatus;
             _account = updated;
             _announcer.SetRichPresence(updated.RichPresence);
             _announcer.SetCustomTitle(updated.CustomGameTitle);
+            _announcer.SetOnlineStatus(updated.OnlineStatus);
 
             FarmToggle toggle = _farmer.Follow(updated.FarmCards, _runToken);
 
@@ -419,15 +412,15 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
             if (toggle.OwnsAnnouncedSet)
             {
-                // Card farming owns the announced set; only a new title is re-sent.
+                // Card farming owns the announced set; only a new title or status is re-sent.
                 if (titleChanged)
                 {
                     _farmer.FitTitle();
+                }
 
-                    if (Status == WorkerStatus.InGame)
-                    {
-                        _announcer.Announce(_client, _friends);
-                    }
+                if (resend && Status == WorkerStatus.InGame)
+                {
+                    _announcer.Announce(_client, _friends);
                 }
 
                 return true;
@@ -442,9 +435,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             // farming is about to fill it, that session has nothing to show and must stop.
             if ((apps.Count > 0 || farmingPending) && apps.SequenceEqual(_activeApps))
             {
-                // Same games: only a new custom title is re-sent in place; a
-                // paused session picks it up on its next announce.
-                if (titleChanged && Status == WorkerStatus.InGame)
+                // Same games: only a new custom title or status is re-sent in
+                // place; a paused session picks it up on its next announce.
+                if (resend && Status == WorkerStatus.InGame)
                 {
                     _announcer.Announce(_client, _friends);
                 }
@@ -593,7 +586,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     private string GameHeaderUrl => PresenceEmbeds.HeaderUrlOf(_account.AppId);
 
     /// <summary>Display name of one of the announced apps, app id as the fallback.</summary>
-    private string NameOf(uint appId) =>
+    public string NameOf(uint appId) =>
         (appId == _account.AppId ? _account.GameName : null)
         ?? _gameNames.GetName(appId)
         ?? $"App {appId}";
@@ -699,7 +692,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             {
                 await Task.Delay(TimeSpan.FromMinutes(RandomNumberGenerator.GetInt32(20, 75)), cancellationToken).ConfigureAwait(false);
 
-                if (Status != WorkerStatus.InGame || _manualPaused || _client.SteamID is null)
+                // A pinned online status never varies.
+                if (Status != WorkerStatus.InGame || _manualPaused || _client.SteamID is null
+                    || _account.OnlineStatus != OnlineStatus.Auto)
                 {
                     continue;
                 }
@@ -743,6 +738,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
                     RefreshProfile();
                 }
 
+                await RenewTokenIfDueAsync().ConfigureAwait(false);
                 CheckTokenExpiry();
 
                 if (CheckGoals())
@@ -755,6 +751,23 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         {
             // stopping
         }
+    }
+
+    /// <summary>
+    /// Mints an access token once a day with renewal allowed, so Steam can hand
+    /// out a fresh refresh token before the stored one expires (saved by
+    /// <see cref="MintWebLoginAsync"/>) even when no web session is ever opened.
+    /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task RenewTokenIfDueAsync()
+    {
+        if (DateTimeOffset.UtcNow - _lastTokenRenewal < TokenRenewalInterval)
+        {
+            return;
+        }
+
+        _lastTokenRenewal = DateTimeOffset.UtcNow;
+        await MintWebLoginAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Warns on Discord (once) when the stored refresh token expires within 7 days.</summary>
@@ -773,7 +786,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             $"Refresh token expires in {Math.Max(0, warning.Remaining.TotalDays):0.#} day(s)");
         NotifyEvent(
             "Token expires soon",
-            TokenExpiryCheck.ActionFor(_account),
+            TokenExpiryCheck.Action,
             DiscordNotifier.Orange,
             fields: [("Expires", $"<t:{warning.Expiry.ToUnixTimeSeconds()}:R>")]);
     }
@@ -1340,9 +1353,18 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         PersonaState = null; // stale until the next connection reports it
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterDisconnects);
 
-        if (callback.UserInitiated || _stopping)
+        if (SessionRules.EndsSession(callback.UserInitiated, _stopping, _logOnAgain))
         {
             _running = false;
+            return;
+        }
+
+        if (_logOnAgain)
+        {
+            _logOnAgain = false;
+            Status = WorkerStatus.Connecting;
+            _logger.Information("Logging on again with the renewed refresh token");
+            _client.Connect();
             return;
         }
 
@@ -1411,7 +1433,40 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             _events.Add(_account.Username, "warning", "Account became limited");
             NotifyEvent("⚠️ Account limited", "Steam now reports this account as limited.", DiscordNotifier.Orange);
         }
+
+        if (alerts.FamilyViewOn)
+        {
+            _events.Add(_account.Username, "warning", "Family View is on — some games may be blocked");
+        }
     }
+
+    /// <summary>Family View from the logon's parental settings, else asked from Steam.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task ReadFamilyViewAsync(ParentalSettings? fromLogon)
+    {
+        bool? familyView = fromLogon?.is_enabled
+            ?? HealthChanges.FamilyViewOf(await _live.GetParentalSettingsAsync().ConfigureAwait(false));
+
+        UpdateHealth(Health with { FamilyView = familyView ?? Health.FamilyView });
+    }
+
+    #region Account insights
+
+    private readonly LiveSteamAccount _live;
+
+    /// <summary>Steam calls for the security, Points Shop, inventory and family views; null until logged on.</summary>
+    public ILiveAccount? Live => _client.IsConnected && _client.SteamID is not null && SteamId64 is not null ? _live : null;
+
+    public string Username => _account.Username;
+
+    /// <summary>The announced game and the extra ones.</summary>
+    public IReadOnlyList<uint> IdledAppIds => [_account.AppId, .. _account.ExtraAppIds];
+
+    public void AddEvent(string level, string message) => _events.Add(_account.Username, level, message);
+
+    public void Notify(string title, string description, uint color) => NotifyEvent(title, description, color);
+
+    #endregion
 
     #region Web session and store claims
 
@@ -1461,7 +1516,18 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         try
         {
             SteamKit2.Authentication.AccessTokenGenerateResult result =
-                await _client.Authentication.GenerateAccessTokenForAppAsync(steamId, refreshToken, allowRenewal: false).ConfigureAwait(false);
+                await _client.Authentication.GenerateAccessTokenForAppAsync(steamId, refreshToken, allowRenewal: true).ConfigureAwait(false);
+
+            // Steam renews a refresh token nearing its expiry: keep the new one,
+            // so the account never needs a new QR scan. The session then logs on
+            // again with it, or Steam would list Presence's new token as a stranger's.
+            if (!string.IsNullOrEmpty(result.RefreshToken) && _tokenStore.Save(result.RefreshToken))
+            {
+                _events.Add(_account.Username, "success", "Refresh token renewed");
+                _logOnAgain = true;
+                _client.Disconnect();
+            }
+
             return $"{steamId.ConvertToUInt64()}||{result.AccessToken}";
         }
         catch (Exception exception) when (exception

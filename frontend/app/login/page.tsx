@@ -46,13 +46,13 @@ export default function LoginPage(): React.JSX.Element {
   return (
     <main className="flex min-h-dvh items-center justify-center px-6">
       <div className="w-full max-w-sm space-y-8">
-        <h1 className="flex items-center justify-center gap-2.5 text-base font-semibold">
-          <LogoMark />
+        <h1 className="flex flex-col items-center justify-center gap-4 text-[40px] leading-none font-extrabold tracking-[-0.02em]">
+          <LogoMark className="size-16" />
           Presence
         </h1>
 
-        <Card>
-          <CardContent className="p-6">
+        <Card className="rounded-tile">
+          <CardContent className="p-7">
             <form
               onSubmit={(event) => {
                 void handleSubmit(event);

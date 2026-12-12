@@ -1,3 +1,4 @@
+using Presence.Accounts;
 using Serilog;
 using SteamKit2;
 using SteamKit2.Internal;
@@ -25,6 +26,7 @@ internal sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
     private IReadOnlyList<uint> _appIds;
     private IReadOnlyDictionary<string, string>? _richPresence;
     private string? _customTitle;
+    private OnlineStatus _onlineStatus;
     private int _generation;
     private readonly Func<TimeSpan, Task> _delay;
     private readonly ILogger _logger;
@@ -52,6 +54,8 @@ internal sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
         _richPresence = richPresence;
 
     public void SetCustomTitle(string? customTitle) => _customTitle = customTitle;
+
+    public void SetOnlineStatus(OnlineStatus status) => _onlineStatus = status;
 
     /// <summary>
     /// The games-played list: the custom title first as a non-Steam shortcut
@@ -88,7 +92,7 @@ internal sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
 
     public void Announce(IPresenceChannel channel)
     {
-        channel.SetPersonaState(EPersonaState.Online);
+        channel.SetPersonaState(SessionRules.PinnedPersona(_onlineStatus) ?? EPersonaState.Online);
         int generation = Interlocked.Increment(ref _generation);
 
         if (string.IsNullOrEmpty(_customTitle))
@@ -106,7 +110,7 @@ internal sealed class GamePresenceAnnouncer : IGamePresenceAnnouncer
     public void ClearPresence(IPresenceChannel channel)
     {
         Interlocked.Increment(ref _generation); // cancels a titled announce still waiting
-        channel.SetPersonaState(EPersonaState.Snooze);
+        channel.SetPersonaState(SessionRules.PinnedPersona(_onlineStatus) ?? EPersonaState.Snooze);
         channel.Send(new ClientMsgProtobuf<CMsgClientGamesPlayed>(EMsg.ClientGamesPlayed));
         _logger.Information("Presence paused (humanized break)");
     }

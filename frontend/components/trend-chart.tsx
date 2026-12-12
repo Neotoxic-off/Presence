@@ -48,7 +48,7 @@ export function TrendChart({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={headingId} className="text-base font-semibold">
+        <h2 id={headingId} className="shelf-title">
           {title}
         </h2>
         <p className="text-[13px] text-muted-foreground tabular-nums">

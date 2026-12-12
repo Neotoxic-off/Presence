@@ -3,6 +3,7 @@ using Presence.Configuration;
 using Presence.FreeGames;
 using Presence.Security;
 using Presence.Steam;
+using Presence.Steam.Insights;
 using System.Threading.RateLimiting;
 using Serilog;
 using Serilog.Events;
@@ -81,8 +82,12 @@ internal static class Program
                 }
             };
 
+            InsightsWatcher insights = app.Services.GetRequiredService<InsightsWatcher>();
+
             manager.FirstLogonHandler = async username =>
             {
+                await insights.OnLogonAsync(username).ConfigureAwait(false);
+
                 if (await FreeGamesEndpoints.AutoClaimOnLogonAsync(freeGames, manager, username).ConfigureAwait(false) is { } result)
                 {
                     LogAutoClaim(username, result);
@@ -94,6 +99,7 @@ internal static class Program
                 _ = manager.StartAndAnnounceAsync(app.Lifetime.ApplicationStopping);
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
+                _ = insights.RunAsync(app.Lifetime.ApplicationStopping);
                 _ = app.Services.GetRequiredService<OtherStoresFreeGamesWatcher>()
                     .RunAsync(app.Lifetime.ApplicationStopping);
             });

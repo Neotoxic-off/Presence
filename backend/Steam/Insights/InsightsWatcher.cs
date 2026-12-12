@@ -1,0 +1,145 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using Presence.Notifications;
+using Serilog;
+using SteamKit2.Internal;
+
+namespace Presence.Steam.Insights;
+
+/// <summary>
+/// Background checks on every logged-on account: new sign-ins every 6 hours
+/// (and right after logon), borrowed family games at logon, and the daily
+/// claim of free Points Shop items while free-games auto-claim is on.
+/// </summary>
+internal sealed class InsightsWatcher
+{
+    public static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan SignInCheckInterval = TimeSpan.FromHours(6);
+    public static readonly TimeSpan PointsClaimInterval = TimeSpan.FromHours(24);
+
+    private readonly ILiveAccounts _accounts;
+    private readonly KnownSignInStore _knownSignIns;
+    private readonly Func<bool> _autoClaim;
+    private readonly TimeProvider _clock;
+    private readonly ILogger _logger;
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastSignInCheck = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastPointsClaim = new(StringComparer.OrdinalIgnoreCase);
+
+    public InsightsWatcher(
+        ILiveAccounts accounts,
+        KnownSignInStore knownSignIns,
+        Func<bool> autoClaim,
+        TimeProvider clock,
+        ILogger logger)
+    {
+        _accounts = accounts;
+        _knownSignIns = knownSignIns;
+        _autoClaim = autoClaim;
+        _clock = clock;
+        _logger = logger;
+    }
+
+    /// <summary>Runs once per start, when the account's session is up.</summary>
+    public async Task OnLogonAsync(string username)
+    {
+        if (_accounts.FindLive(username) is not { } account)
+        {
+            return;
+        }
+
+        await CheckSignInsAsync(account).ConfigureAwait(false);
+
+        if (await FamilySharing.ReadAsync(account).ConfigureAwait(false) is { BorrowedIdledApps: { Count: > 0 } borrowed })
+        {
+            foreach (BorrowedApp app in borrowed)
+            {
+                account.AddEvent("warning", FamilySharing.BorrowedMessage(account.NameOf(app.AppId)));
+            }
+        }
+    }
+
+    /// <summary>One pass over the running accounts: each check runs when it is due.</summary>
+    public async Task TickAsync()
+    {
+        DateTimeOffset now = _clock.GetUtcNow();
+
+        foreach (string username in _accounts.RunningUsernames)
+        {
+            if (_accounts.FindLive(username) is not { } account)
+            {
+                continue;
+            }
+
+            if (Since(_lastSignInCheck, username, now) >= SignInCheckInterval)
+            {
+                await CheckSignInsAsync(account).ConfigureAwait(false);
+            }
+
+            if (_autoClaim() && Since(_lastPointsClaim, username, now) >= PointsClaimInterval)
+            {
+                _lastPointsClaim[username] = now;
+                await ClaimFreePointsItemsAsync(account, now).ConfigureAwait(false);
+            }
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Timer loop; every decision is in TickAsync, which is tested.")]
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TickInterval, _clock, cancellationToken).ConfigureAwait(false);
+                await TickAsync().ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // shutting down
+        }
+    }
+
+    /// <summary>Alerts on tokens never seen before; the first check of an account only records them.</summary>
+    private async Task CheckSignInsAsync(ILiveAccount account)
+    {
+        _lastSignInCheck[account.Username] = _clock.GetUtcNow();
+
+        if (await account.EnumerateTokensAsync().ConfigureAwait(false) is not { } tokens)
+        {
+            return;
+        }
+
+        foreach (SignInSession session in AccountSecurity.NewSignIns(_knownSignIns.Get(account.Username), tokens))
+        {
+            string message = AccountSecurity.NewSignInMessage(session);
+            _logger.Warning("{Account}: {Message}", account.Username, message);
+            account.AddEvent("warning", message);
+            account.Notify("🔐 New sign-in", message, DiscordNotifier.Orange);
+        }
+
+        await _knownSignIns.SetAsync(account.Username, TokenIds(tokens)).ConfigureAwait(false);
+    }
+
+    private async Task ClaimFreePointsItemsAsync(ILiveAccount account, DateTimeOffset now)
+    {
+        if (await PointsShop.ClaimAsync(account, now).ConfigureAwait(false) is not { } result)
+        {
+            return;
+        }
+
+        _logger.Information("{Account}: Points Shop auto-claim — {Message}", account.Username, result.Message);
+
+        foreach (string item in result.Claimed)
+        {
+            account.AddEvent("success", $"Free Points Shop item claimed — {item}");
+            account.Notify("🎁 Free Points Shop item", item, DiscordNotifier.Green);
+        }
+    }
+
+    private static TimeSpan Since(ConcurrentDictionary<string, DateTimeOffset> last, string username, DateTimeOffset now) =>
+        last.TryGetValue(username, out DateTimeOffset at) ? now - at : TimeSpan.MaxValue;
+
+    private static IEnumerable<ulong> TokenIds(CAuthentication_RefreshToken_Enumerate_Response tokens) =>
+        tokens.refresh_tokens.Select(token => token.token_id);
+}

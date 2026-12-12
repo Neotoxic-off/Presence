@@ -1,3 +1,4 @@
+using Presence.Accounts;
 using SteamKit2;
 
 namespace Presence.Steam;
@@ -28,6 +29,12 @@ internal interface IGamePresenceAnnouncer
     /// entry sent with the real apps) from the next announce. Null = none.
     /// </summary>
     void SetCustomTitle(string? customTitle);
+
+    /// <summary>
+    /// Online state set by the next announce or clear. Auto keeps the
+    /// schedule's Online while playing and Snooze on a break.
+    /// </summary>
+    void SetOnlineStatus(OnlineStatus status);
 
     void Announce(SteamClient client, SteamFriends friends);
 

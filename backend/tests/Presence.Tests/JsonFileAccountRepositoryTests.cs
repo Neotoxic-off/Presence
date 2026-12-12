@@ -1,6 +1,7 @@
 using Presence.Accounts;
 using Presence.Security;
 using Serilog.Core;
+using Serilog.Events;
 using Xunit;
 
 namespace Presence.Tests;
@@ -16,8 +17,6 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
     private static readonly AccountRecord Alice = new()
     {
         Username = "alice",
-        Password = "hunter2-secret",
-        SharedSecret = "c2hhcmVkLXNlY3JldA==",
         DiscordWebhookUrl = "https://discord.com/api/webhooks/1/token",
         AppId = 730,
         ExtraAppIds = [570],
@@ -26,6 +25,7 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         GoalHoursByApp = new Dictionary<uint, double> { [730] = 12 },
         CustomGameTitle = "Idle",
         FarmCards = true,
+        OnlineStatus = OnlineStatus.Invisible,
     };
 
     private string StorePath => Path.Combine(_directory, "accounts.json");
@@ -48,10 +48,8 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         Open().Upsert(Alice);
 
         string json = File.ReadAllText(StorePath);
-        Assert.DoesNotContain("hunter2-secret", json, StringComparison.Ordinal);
-        Assert.DoesNotContain("c2hhcmVkLXNlY3JldA==", json, StringComparison.Ordinal);
         Assert.DoesNotContain("discord.com", json, StringComparison.Ordinal);
-        Assert.Equal(3, json.Split("enc:v1:").Length - 1);
+        Assert.Equal(1, json.Split("enc:v1:").Length - 1);
     }
 
     [Fact]
@@ -59,23 +57,64 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
     {
         Open(key: null).Upsert(Alice);
 
-        Assert.Contains("hunter2-secret", File.ReadAllText(StorePath), StringComparison.Ordinal);
-        Assert.Equal("hunter2-secret", Open(key: null).Find("alice")?.Password);
+        Assert.Contains("discord.com", File.ReadAllText(StorePath), StringComparison.Ordinal);
+        Assert.Equal(Alice.DiscordWebhookUrl, Open(key: null).Find("alice")?.DiscordWebhookUrl);
     }
 
-    [Theory]
-    [InlineData("password")]
-    [InlineData("sharedSecret")]
-    [InlineData("discordWebhookUrl")]
-    public void Load_WithAKey_EncryptsEachSecretStillInPlaintext(string field)
+    [Fact]
+    public void Load_WithAKey_EncryptsAWebhookStillInPlaintext()
     {
-        File.WriteAllText(StorePath, $$"""[{"username":"alice","{{field}}":"plain-value"}]""");
+        File.WriteAllText(StorePath, """[{"username":"alice","discordWebhookUrl":"plain-value"}]""");
 
         Open();
 
         string json = File.ReadAllText(StorePath);
         Assert.DoesNotContain("plain-value", json, StringComparison.Ordinal);
         Assert.Contains("enc:v1:", json, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("password", "enc:v1:abc")]
+    [InlineData("Password", "plain-pw")]
+    [InlineData("guardCode", "AB12C")]
+    [InlineData("SharedSecret", "enc:v1:def")]
+    public void Load_OfAStoreWithAPasswordLoginSecret_DropsItAndRewritesTheFile(string field, string value)
+    {
+        File.WriteAllText(StorePath, $$"""[{"username":"alice","appId":730,"{{field}}":"{{value}}"}]""");
+        LogCapture logs = new();
+
+        JsonFileAccountRepository repository = new(StorePath, Cipher("test-key"), logs.Logger);
+
+        string json = File.ReadAllText(StorePath);
+        Assert.Equal(730u, repository.Find("alice")?.AppId);
+        Assert.DoesNotContain(field, json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(value, json, StringComparison.Ordinal);
+        IReadOnlyList<string> messages = logs.Messages(LogEventLevel.Information);
+        Assert.Contains(messages, message => message.Contains("of 1 account(s)", StringComparison.Ordinal));
+        Assert.DoesNotContain(messages, message => message.Contains(value, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Load_OfAStoreWithOnlyNullPasswordFields_DoesNotRewriteIt()
+    {
+        const string Json = """[{"Username":"alice","Password":null,"GuardCode":null,"SharedSecret":null}]""";
+        File.WriteAllText(StorePath, Json);
+
+        Open();
+
+        Assert.Equal(Json, File.ReadAllText(StorePath));
+    }
+
+    [Fact]
+    public void Reload_OfAFileWithPasswordLoginSecrets_DropsThemFromDisk()
+    {
+        JsonFileAccountRepository repository = Open();
+        File.WriteAllText(StorePath, """[{"username":"alice","sharedSecret":"enc:v1:s"}]""");
+
+        repository.Reload();
+
+        Assert.NotNull(repository.Find("alice"));
+        Assert.DoesNotContain("sharedSecret", File.ReadAllText(StorePath), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -98,8 +137,6 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         AccountRecord? loaded = Open(key: "another-key").Find("alice");
 
         Assert.NotNull(loaded);
-        Assert.Null(loaded.Password);
-        Assert.Null(loaded.SharedSecret);
         Assert.Null(loaded.DiscordWebhookUrl);
     }
 
@@ -148,6 +185,22 @@ public sealed class JsonFileAccountRepositoryTests : IDisposable
         Assert.Empty(repository.GetAll());
         Assert.False(File.Exists(StorePath));
         Assert.Equal(json, File.ReadAllText(StorePath + ".corrupt"));
+    }
+
+    [Fact]
+    public void Load_WithAStoreKeptAsideEarlier_DeletesItAndWarns()
+    {
+        string aside = StorePath + ".corrupt";
+        File.WriteAllText(aside, """[{"username":"alice","password":"hunter2"},""");
+        LogCapture logs = new();
+
+        _ = new JsonFileAccountRepository(StorePath, Cipher("test-key"), logs.Logger);
+
+        Assert.False(File.Exists(aside));
+        Assert.Contains(
+            logs.Messages(LogEventLevel.Warning),
+            message => message.Contains(aside, StringComparison.Ordinal)
+                && message.Contains("retired password login secrets", StringComparison.Ordinal));
     }
 
     [Fact]

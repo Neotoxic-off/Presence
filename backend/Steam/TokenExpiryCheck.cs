@@ -1,4 +1,3 @@
-using Presence.Accounts;
 using Presence.Authentication;
 
 namespace Presence.Steam;
@@ -50,9 +49,6 @@ internal sealed class TokenExpiryCheck
         return new TokenExpiryWarning(expiry, remaining);
     }
 
-    /// <summary>What the owner should do: nothing when the stored secrets let re-auth run alone.</summary>
-    public static string ActionFor(AccountRecord account) =>
-        !string.IsNullOrEmpty(account.Password) && !string.IsNullOrEmpty(account.SharedSecret)
-            ? "Password + shared secret are stored — re-auth will happen automatically."
-            : "Set a password (and ideally a shared secret) so re-auth can happen without you.";
+    /// <summary>What the owner should do before the token dies.</summary>
+    public const string Action = "Re-link the account with a QR code before it expires.";
 }

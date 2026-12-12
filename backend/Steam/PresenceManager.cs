@@ -5,8 +5,8 @@ using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
 using Presence.Stats;
+using Presence.Steam.Insights;
 using Serilog;
-using SteamKit2.Authentication;
 
 namespace Presence.Steam;
 
@@ -74,7 +74,7 @@ internal sealed record AccountSnapshot(
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
 /// </summary>
-internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource
+internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource, ILiveAccounts
 {
     /// <summary>A running worker and the cancellation source that stops it, which it owns.</summary>
     private sealed class ManagedWorker : IDisposable
@@ -504,6 +504,16 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             : await worker.RequestFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
     }
 
+    public ILiveAccount? FindLive(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted
+                ? managed.Worker.Live
+                : null;
+        }
+    }
+
     public bool IsRunning(string username)
     {
         lock (_gate)
@@ -562,12 +572,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
 
             ILogger accountLogger = _logger.ForContext("Account", account.Username);
 
-            string tokenPath = Path.Combine(_options.TokenDirectory, $"{account.Username}.token");
-            ITokenStore tokenStore = new FileTokenStore(tokenPath, _cipher, accountLogger);
-            IAuthenticator guardAuthenticator = new SteamGuardAuthenticator(
-                account.SharedSecret, account.GuardCode, accountLogger);
-            IRefreshTokenProvider tokenProvider = new RefreshTokenProvider(
-                account, tokenStore, guardAuthenticator, accountLogger);
+            ITokenStore tokenStore = TokenStoreFor(account.Username, accountLogger);
             IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(
                 [account.AppId, .. account.ExtraAppIds],
                 account.RichPresence,
@@ -582,7 +587,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
                 : new DiscordNotifier(account.DiscordWebhookUrl, accountLogger);
 
             SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenProvider, tokenStore, announcer, _stats, notifier, _gameNames, _events, _achievementRates, accountLogger)
+                account, _options.ReconnectDelay, tokenStore, announcer, _stats, notifier, _gameNames, _events, _achievementRates, accountLogger)
             {
                 FirstLogon = () => FirstLogonHandler?.Invoke(username) ?? Task.CompletedTask,
             };
@@ -626,10 +631,49 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             }
         }
 
-        string tokenPath = Path.Combine(_options.TokenDirectory, $"{username}.token");
-        new FileTokenStore(tokenPath, _cipher, _logger.ForContext("Account", username)).Delete();
+        TokenStoreFor(username, _logger.ForContext("Account", username)).Delete();
         _stats.Delete(username);
     }
+
+    /// <summary>
+    /// Stores the refresh token of an account linked by QR code; false when it
+    /// could not be written. A running worker restarts so it logs on with the new token.
+    /// </summary>
+    public async Task<bool> SaveLinkedTokenAsync(string username, string refreshToken)
+    {
+        if (!TokenStoreFor(username, _logger.ForContext("Account", username)).Save(refreshToken))
+        {
+            return false;
+        }
+
+        Task? running;
+
+        lock (_gate)
+        {
+            running = _workers.GetValueOrDefault(username)?.RunTask;
+        }
+
+        if (!await StopAsync(username).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        // Start keeps a run that has not ended yet, so it would not log on with the new token.
+        if (running?.IsCompleted == false)
+        {
+            _logger.Error(
+                "Worker for {Account} did not stop in time and was not restarted; restart it to log on with the linked token",
+                username);
+            return true;
+        }
+
+        Start(username);
+        return true;
+    }
+
+    /// <summary>The account's refresh token file, which the worker, the QR link and the delete share.</summary>
+    private FileTokenStore TokenStoreFor(string username, ILogger logger) =>
+        new(Path.Combine(_options.TokenDirectory, $"{username}.token"), _cipher, logger);
 
     /// <summary>Posts a Discord recap of yesterday's emulated time every day at 08:00 UTC.</summary>
     public async Task RunDailyRecapLoopAsync(CancellationToken cancellationToken)

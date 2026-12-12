@@ -1,22 +1,29 @@
 "use client";
 
 import { useState } from "react";
+import { Plus } from "lucide-react";
 
 import { type Account } from "@/lib/api";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
-import { AccountForm } from "@/components/account-form";
-import { AccountsTable } from "@/components/accounts-table";
+import { AccountList } from "@/components/account-list";
+import { AccountSettings } from "@/components/account-settings";
 import { BackupPanel } from "@/components/backup-panel";
-import { BulkImport } from "@/components/bulk-import";
 import { ErrorBanner } from "@/components/error-banner";
 import { GameCatalog } from "@/components/game-catalog";
+import { LinkDialog } from "@/components/link-dialog";
+import { Button } from "@/components/ui/button";
 
 interface CatalogTarget {
   username: string;
   appId: number;
   gameName: string | null;
   extraAppIds: number[];
+}
+
+/** Who the QR dialog signs in: null for a new account. */
+interface LinkTarget {
+  username: string | null;
 }
 
 function targetOf(account: Account): CatalogTarget {
@@ -28,7 +35,7 @@ function targetOf(account: Account): CatalogTarget {
   };
 }
 
-/** Full-screen game picker, opened from the table or right after a creation. */
+/** Full-screen game picker, opened from the list or right after a new account is linked. */
 function CatalogOverlay({
   target,
   onDone,
@@ -54,44 +61,74 @@ function CatalogOverlay({
 
 export default function ManagePage(): React.JSX.Element {
   const { accounts, error, setError } = useAccountsStream();
-  const [editing, setEditing] = useState<Account | null>(null);
+  const [linkTarget, setLinkTarget] = useState<LinkTarget | null>(null);
+  // Frozen copy, so live pushes don't reset the fields being edited.
+  const [settingsTarget, setSettingsTarget] = useState<Account | null>(null);
   const [catalogTarget, setCatalogTarget] = useState<CatalogTarget | null>(null);
+
+  function handleLinked(username: string | null): void {
+    const isNew = linkTarget?.username === null;
+    setLinkTarget(null);
+    // A new account picks its games next; a re-linked one keeps its own.
+    if (isNew && username) {
+      setCatalogTarget({ username, appId: 0, gameName: null, extraAppIds: [] });
+    }
+  }
 
   return (
     <div className="min-h-dvh">
       <SiteHeader crumb={accounts === null ? undefined : `${accounts.length} accounts`} />
 
-      <main className={`${PAGE_CONTAINER} flex flex-col gap-5 pt-7 pb-14`}>
-        <h1 className="text-[28px] leading-[1.15] font-semibold tracking-[-0.02em]">Manage</h1>
+      <main className={`${PAGE_CONTAINER} flex flex-col gap-6 pt-6 pb-16`}>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] sm:text-[56px]">
+            Manage
+          </h1>
+          <Button
+            onClick={() => {
+              setLinkTarget({ username: null });
+            }}
+          >
+            <Plus /> Add account
+          </Button>
+        </div>
 
         <ErrorBanner message={error} />
 
-        <AccountForm
-          key={editing?.username ?? "new"}
-          editing={editing}
-          onSaved={() => {
-            setEditing(null);
-          }}
-          onCancelEdit={() => {
-            setEditing(null);
-          }}
-          onCreated={(username) => {
-            setCatalogTarget({ username, appId: 0, gameName: null, extraAppIds: [] });
-          }}
-        />
-
-        <AccountsTable
+        <AccountList
           accounts={accounts}
-          onEdit={setEditing}
           onError={setError}
-          onConfigureGames={(account) => {
+          onPickGames={(account) => {
             setCatalogTarget(targetOf(account));
           }}
+          onSettings={setSettingsTarget}
+          onRelink={(account) => {
+            setLinkTarget({ username: account.username });
+          }}
         />
 
-        <BulkImport onError={setError} />
         <BackupPanel onError={setError} />
       </main>
+
+      {linkTarget && (
+        <LinkDialog
+          username={linkTarget.username}
+          onClose={() => {
+            setLinkTarget(null);
+          }}
+          onLinked={handleLinked}
+        />
+      )}
+
+      {settingsTarget && (
+        <AccountSettings
+          key={settingsTarget.username}
+          account={settingsTarget}
+          onClose={() => {
+            setSettingsTarget(null);
+          }}
+        />
+      )}
 
       <CatalogOverlay
         target={catalogTarget}

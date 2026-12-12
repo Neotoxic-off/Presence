@@ -51,7 +51,7 @@ export function GameCapsule({
       <div
         aria-hidden
         className={cn(
-          "flex shrink-0 items-center justify-center rounded-[3px] bg-secondary p-2 text-center text-[10px] text-muted-foreground",
+          "flex shrink-0 items-center justify-center rounded-[6px] bg-secondary p-2 text-center text-[10px] text-muted-foreground",
           className,
         )}
       >
@@ -68,7 +68,7 @@ export function GameCapsule({
       alt=""
       width={SIZES[variant].width}
       height={SIZES[variant].height}
-      className={cn("shrink-0 rounded-[3px] object-cover", className)}
+      className={cn("shrink-0 rounded-[6px] object-cover", className)}
       onError={() => {
         setFailures({ artwork, attempt: attempt + 1 });
       }}

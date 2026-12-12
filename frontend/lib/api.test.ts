@@ -76,6 +76,19 @@ const LICENSES: api.FreeLicenseResult = {
   storeOnly: null,
 };
 
+const LINK_START: api.LinkStart = {
+  id: "s1",
+  qrImage: "data:image/png;base64,AAA",
+  expiresAt: "2026-12-12T10:00:00Z",
+};
+
+const LINK_PROGRESS: api.LinkProgress = {
+  status: "pending",
+  qrImage: "data:image/png;base64,BBB",
+  username: null,
+  error: null,
+};
+
 interface EndpointCase {
   name: string;
   call: () => Promise<unknown>;
@@ -145,11 +158,47 @@ describe("endpoints", () => {
       expected: { total: 0, page: 0, pageSize: 60, items: [] },
     },
     {
-      name: "createAccount posts the input",
-      call: () => api.createAccount({ username: "bob", password: undefined }),
+      name: "startLink posts a null username for a new account",
+      call: () => api.startLink(null),
       method: "POST",
-      url: "/api/accounts",
-      body: '{"username":"bob"}',
+      url: "/api/links",
+      body: '{"username":null}',
+      reply: LINK_START,
+      expected: LINK_START,
+    },
+    {
+      name: "startLink posts the username to re-link",
+      call: () => api.startLink("alice"),
+      method: "POST",
+      url: "/api/links",
+      body: '{"username":"alice"}',
+      reply: LINK_START,
+      expected: LINK_START,
+    },
+    {
+      name: "getLink reads the sign-in under the encoded id",
+      call: () => api.getLink("a/b"),
+      method: "GET",
+      url: "/api/links/a%2Fb",
+      body: null,
+      reply: LINK_PROGRESS,
+      expected: LINK_PROGRESS,
+    },
+    {
+      name: "getLink accepts a poll without a new code",
+      call: () => api.getLink("s1"),
+      method: "GET",
+      url: "/api/links/s1",
+      body: null,
+      reply: { ...LINK_PROGRESS, qrImage: null },
+      expected: { ...LINK_PROGRESS, qrImage: null },
+    },
+    {
+      name: "cancelLink deletes the sign-in",
+      call: () => api.cancelLink("s1"),
+      method: "DELETE",
+      url: "/api/links/s1",
+      body: null,
       reply: null,
       expected: undefined,
     },
@@ -319,23 +368,6 @@ describe("endpoints", () => {
       reply: LICENSES,
       expected: LICENSES,
     },
-    {
-      name: "importAccounts posts the text and the auto-start choice",
-      call: () => api.importAccounts("a:b", true),
-      method: "POST",
-      url: "/api/accounts/import",
-      body: '{"text":"a:b","autoStart":true}',
-      reply: {
-        created: 1,
-        skipped: 0,
-        results: [{ username: "a", status: "created", detail: null }],
-      },
-      expected: {
-        created: 1,
-        skipped: 0,
-        results: [{ username: "a", status: "created", detail: null }],
-      },
-    },
   ];
 
   for (const { name, call, method, url, body, reply, expected } of cases) {
@@ -421,6 +453,26 @@ describe("failed responses", () => {
     });
   }
 
+  it("carry the status and the backend's own message", async () => {
+    backendReplies(Response.json({ error: "alice is not running" }, { status: 409 }));
+
+    await assert.rejects(api.listAccounts(), {
+      status: 409,
+      backendMessage: "alice is not running",
+      message: "alice is not running",
+    });
+  });
+
+  it("carry no backend message when the body has none", async () => {
+    backendReplies(new Response(null, { status: 404, statusText: "Not Found" }));
+
+    await assert.rejects(api.listAccounts(), {
+      status: 404,
+      backendMessage: null,
+      message: "404 Not Found",
+    });
+  });
+
   it("reject a body that does not match the expected shape", async () => {
     backendReplies(Response.json([{ username: 1 }]));
 
@@ -429,6 +481,47 @@ describe("failed responses", () => {
       message: /^Unexpected response shape from/,
     });
   });
+
+  const shapeCases: [string, () => Promise<unknown>, unknown][] = [
+    [
+      "reject a started sign-in whose code is not an inline PNG",
+      (): Promise<unknown> => api.startLink(null),
+      { ...LINK_START, qrImage: "javascript:alert(1)" },
+    ],
+    [
+      "reject a polled code that is not an inline PNG",
+      (): Promise<unknown> => api.getLink("s1"),
+      { ...LINK_PROGRESS, qrImage: "https://evil.test/qr.png" },
+    ],
+    [
+      "reject an unknown sign-in status",
+      (): Promise<unknown> => api.getLink("s1"),
+      { ...LINK_PROGRESS, status: "x" },
+    ],
+    [
+      "reject an unknown online status",
+      (): Promise<unknown> => api.listAccounts(),
+      [{ ...ACCOUNT, onlineStatus: "busy" }],
+    ],
+    [
+      "reject a Family View flag that is not a boolean",
+      (): Promise<unknown> => api.listAccounts(),
+      [{ ...ACCOUNT, health: { ...ACCOUNT.health, familyView: "on" } }],
+    ],
+    [
+      "reject a health reading without the Family View flag",
+      (): Promise<unknown> => api.listAccounts(),
+      [{ ...ACCOUNT, health: { ...ACCOUNT.health, familyView: undefined } }],
+    ],
+  ];
+
+  for (const [name, call, reply] of shapeCases) {
+    it(name, async () => {
+      backendReplies(Response.json(reply));
+
+      await assert.rejects(call(), { name: "Error", message: /^Unexpected response shape from/ });
+    });
+  }
 
   it("reject when the network is down", async () => {
     backendReplies();

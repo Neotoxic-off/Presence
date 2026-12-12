@@ -1,50 +1,56 @@
 @import "tailwindcss";
 
 /*
- * One dark theme, no light variant. Pink is reserved for live status
- * (--live, --live-dot) and primary actions (--primary); everything else is
- * neutral. Contrast on --card: foreground 14.8:1, muted 6.9:1, live 7.2:1,
- * white on primary 5.0:1, input border 3.3:1, focus ring 5.6:1.
+ * "Big Picture" theme: one dark theme, no light variant. Near-black violet
+ * base under soft pastel glows. Pink is reserved for live status (--live)
+ * and primary actions (--primary); lavender, mint and peach mark
+ * secondary states. Contrast on --card: foreground 16:1, muted 10.7:1,
+ * live 8.6:1, dark text on primary 8.4:1, input border on background 3.3:1,
+ * focus ring 9:1.
  */
 :root {
   color-scheme: dark;
-  --background: #151517;
-  --foreground: #ededed;
-  --card: #1a1a1d;
-  --card-foreground: #ededed;
-  --popover: #1d1d21;
-  --popover-foreground: #ededed;
-  --primary: #d6146f;
-  --primary-foreground: #ffffff;
-  /* Darker on hover: a lighter pink drops white text under 4.5:1. */
-  --primary-hover: #c01262;
-  --secondary: #232327;
-  --secondary-foreground: #ededed;
-  --muted: #232327;
-  --muted-foreground: #a3a3a8;
-  --accent: #232327;
-  --accent-foreground: #ededed;
-  --destructive: #f87171;
-  --destructive-foreground: #151517;
-  --border: #2b2b30;
-  --divider: #232327;
-  --input: #6b6b72;
-  --ring: #ff4d9a;
-  --live: #ff7ab5;
-  --live-dot: #ff4d9a;
-  --row-hover: #1f1b1e;
-  --meter: #8f8f96;
-  --quiet: #6b6b72;
+  --background: #0e0a14;
+  --foreground: #f3ecff;
+  --card: #17101f;
+  --card-foreground: #f3ecff;
+  --popover: #1c1428;
+  --popover-foreground: #f3ecff;
+  --primary: #ff8cc0;
+  --primary-foreground: #2a0b1c;
+  /* Lighter on hover: the dark label only gains contrast. */
+  --primary-hover: #ffa8d0;
+  --secondary: #241a33;
+  --secondary-foreground: #f3ecff;
+  --muted: #241a33;
+  --muted-foreground: #cbbfe6;
+  --accent: #241a33;
+  --accent-foreground: #f3ecff;
+  --destructive: #ff9b9b;
+  --destructive-foreground: #0e0a14;
+  --border: #2e2440;
+  --divider: #231a31;
+  --input: #6c5c8c;
+  --ring: #ff8cc0;
+  --live: #ff8cc0;
+  --row-hover: #1e1529;
+  --meter: #c5b3ff;
+  /* Rings and dots only: under 4.5:1 as text. */
+  --quiet: #4a4060;
+  --lavender: #c5b3ff;
+  --mint: #9ff0d0;
+  --peach: #ffc9a8;
+  --shelf: #b7a8d6;
   /* Severity is weight + icon + words, never a hue of its own. */
-  --success: #ededed;
-  --warning: #ededed;
-  --radius: 0.5rem;
+  --success: #f3ecff;
+  --warning: #f3ecff;
+  --radius: 1rem;
 }
 
 @theme inline {
   /* Small phones (iPhone SE is 375 px) need one step below Tailwind's `sm`. */
   --breakpoint-xs: 26rem;
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -68,16 +74,22 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-live: var(--live);
-  --color-live-dot: var(--live-dot);
   --color-row-hover: var(--row-hover);
   --color-meter: var(--meter);
   --color-quiet: var(--quiet);
+  --color-lavender: var(--lavender);
+  --color-mint: var(--mint);
+  --color-peach: var(--peach);
+  --color-shelf: var(--shelf);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-tile: 18px;
+  /* The live tile: a pink ring and its glow. */
+  --shadow-live: 0 0 0 4px var(--live), 0 0 32px rgb(255 122 181 / 0.55);
 }
 
 @layer base {
@@ -85,14 +97,39 @@
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1.45;
+  }
+
+  /* Soft pastel glows, fixed behind every page. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(
+        min(700px, 90vw) min(460px, 60vh) at 85% 8%,
+        rgb(255 122 181 / 0.35),
+        transparent 70%
+      ),
+      radial-gradient(
+        min(620px, 90vw) min(440px, 60vh) at 10% 90%,
+        rgb(140 120 255 / 0.28),
+        transparent 70%
+      ),
+      radial-gradient(
+        min(480px, 80vw) min(340px, 50vh) at 45% 50%,
+        rgb(159 240 208 / 0.1),
+        transparent 70%
+      );
   }
 
   /* The one focus style, on every control. */
   :focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
+    outline: 3px solid var(--ring);
+    outline-offset: 3px;
   }
 
   /* Browser autofill paints inputs light; keep them on the dark surface. */
@@ -105,6 +142,57 @@
   }
 }
 
+/* Uppercase, letter-spaced section title, as on a TV shelf. */
+.shelf-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--shelf);
+}
+
+/* A horizontal row of tiles that snaps; edge to edge on a phone. */
+.shelf-row {
+  display: flex;
+  gap: 1.25rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 16px;
+  /* Room for the live ring and its glow, which a scroller would clip. */
+  padding: 36px 16px;
+  margin: -36px -16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.shelf-row > * {
+  scroll-snap-align: start;
+}
+
+/* Dark scrim under text laid over game art: white text stays above 7:1. */
+.tile-scrim {
+  background: linear-gradient(
+    to top,
+    rgb(14 10 20 / 0.94) 0%,
+    rgb(14 10 20 / 0.55) 45%,
+    rgb(14 10 20 / 0) 80%
+  );
+}
+
+/* Brand mark: a round pastel wheel. */
+.brand-mark {
+  border-radius: 9999px;
+  background: conic-gradient(var(--live), var(--lavender), var(--mint), var(--peach), var(--live));
+}
+
+/* Gradient headline text, pink to lavender. */
+.gradient-text {
+  background: linear-gradient(90deg, var(--live), var(--lavender));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 /* Edge-to-edge scrollers (tab strips, pill rows) without a visible bar. */
 .scroll-x {
   overflow-x: auto;
@@ -114,21 +202,6 @@
 
 .scroll-x::-webkit-scrollbar {
   display: none;
-}
-
-/* The live status dot: the one motion that is not a response to a click. */
-.pulse-dot {
-  animation: presence-pulse 2.4s ease-out infinite;
-}
-
-@keyframes presence-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgb(255 77 154 / 0.45);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgb(255 77 154 / 0);
-  }
 }
 
 /* Quick pop for dropdown menus. */
@@ -149,7 +222,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-dot,
   .menu-in {
     animation: none;
   }

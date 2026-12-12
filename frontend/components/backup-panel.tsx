@@ -85,8 +85,8 @@ export function BackupPanel({
 
         <p className="flex items-start gap-2 text-xs text-warning">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-          The archive holds credentials. If PRESENCE_SECRETS_KEY is set they stay encrypted — and
-          the same key is needed to restore them elsewhere.
+          The archive holds the accounts&apos; Steam refresh tokens, encrypted with the secrets key.
+          Restoring on another server needs the same key.
         </p>
       </CardContent>
     </Card>
