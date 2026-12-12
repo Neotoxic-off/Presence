@@ -235,24 +235,34 @@ interface LinkDialogProps {
   onLinked: (username: string | null) => void;
 }
 
-/** Adds or re-links an account by scanning a QR code with the Steam mobile app. */
-export function LinkDialog({ username, onClose, onLinked }: LinkDialogProps): React.JSX.Element {
+/** The QR code, its countdown and status, with a fresh code on retry: the dialog's body, also used by the setup wizard. */
+export function LinkPanel({
+  username,
+  onLinked,
+}: Pick<LinkDialogProps, "username" | "onLinked">): React.JSX.Element {
   const [attempt, setAttempt] = useState(0);
 
+  return (
+    <LinkSession
+      key={attempt}
+      username={username}
+      onLinked={onLinked}
+      onRetry={() => {
+        setAttempt((value) => value + 1);
+      }}
+    />
+  );
+}
+
+/** Adds or re-links an account by scanning a QR code with the Steam mobile app. */
+export function LinkDialog({ username, onClose, onLinked }: LinkDialogProps): React.JSX.Element {
   return (
     <Dialog
       title={username ? `Re-link ${username}` : "Add account"}
       description="Open the Steam app → Steam Guard → scan"
       onClose={onClose}
     >
-      <LinkSession
-        key={attempt}
-        username={username}
-        onLinked={onLinked}
-        onRetry={() => {
-          setAttempt((value) => value + 1);
-        }}
-      />
+      <LinkPanel username={username} onLinked={onLinked} />
     </Dialog>
   );
 }

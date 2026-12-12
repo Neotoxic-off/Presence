@@ -5,6 +5,7 @@ using Presence.Accounts;
 using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
+using Presence.Setup;
 using Presence.Steam;
 
 namespace Presence.Api;
@@ -12,7 +13,8 @@ namespace Presence.Api;
 /// <summary>
 /// Zip export/import of the state that can't be rebuilt: accounts, per-account
 /// goals, stats, activity log, resolved game names, the Discord webhooks (still
-/// encrypted), the in-app notifications and the refresh tokens.
+/// encrypted), the in-app notifications, the first-run setup state and the
+/// refresh tokens.
 /// Artwork and the Steam app catalog are left out — they re-download on their
 /// own and would dwarf the archive.
 /// </summary>
@@ -40,6 +42,7 @@ internal static class BackupEndpoints
             ["gamenames.json"] = Path.Combine(dataDirectory, "gamenames.json"),
             ["webhooks.json"] = options.WebhooksPath,
             ["notifications.json"] = options.NotificationsPath,
+            ["setup.json"] = options.SetupPath,
         };
     }
 
@@ -85,6 +88,7 @@ internal static class BackupEndpoints
             PresenceManager manager,
             WebhookStore webhooks,
             NotificationFeed notifications,
+            SetupStore setup,
             SecretCipher cipher) =>
         {
             // A form post or a no-cors fetch cannot send this type.
@@ -138,6 +142,7 @@ internal static class BackupEndpoints
             manager.ReloadData();
             webhooks.Reload();
             notifications.Reload();
+            setup.Reload();
             await manager.StartAllAutoStartAsync(CancellationToken.None).ConfigureAwait(false);
 
             return Results.Ok(new { restored = plan.Files.Count });

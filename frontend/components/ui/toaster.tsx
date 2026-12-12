@@ -19,7 +19,7 @@ export function Toaster(): React.JSX.Element {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
+      className="pointer-events-none fixed right-4 bottom-[calc(1rem+var(--toast-lift,0rem))] z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
     >
       {toasts.map(({ id, message, action, leaving }) => (
         <div

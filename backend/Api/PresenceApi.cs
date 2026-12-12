@@ -5,6 +5,7 @@ using Presence.Authentication;
 using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
+using Presence.Setup;
 using Presence.Steam;
 using Presence.Steam.Insights;
 using Serilog;
@@ -48,6 +49,10 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(DiscordNotifier.HttpClientName),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<DiscordNotifier>()));
+        services.AddSingleton(serviceProvider => new SetupStore(
+            options.SetupPath,
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<SetupStore>()));
         services.AddSingleton<IAccountRepository>(
             new JsonFileAccountRepository(options.AccountsPath, Log.ForContext<JsonFileAccountRepository>()));
         services.AddSingleton(serviceProvider => new SteamAppCatalog(
@@ -123,5 +128,6 @@ internal static class PresenceApi
         app.MapFreeGamesEndpoints();
         app.MapWebhookEndpoints();
         app.MapNotificationEndpoints();
+        app.MapSetupEndpoints();
     }
 }

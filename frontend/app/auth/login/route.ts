@@ -1,7 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 
+import { isRecord, isString } from "@/lib/json-guards";
 import { guardHeadersOf, isRequestAllowed } from "@/lib/request-guard";
 import { clientAddressOf, SESSION_COOKIE, sessionCookieOptions } from "@/lib/session";
+import { SETUP_COOKIE, SETUP_DONE } from "@/lib/setup";
 
 const BACKEND_URL = process.env["BACKEND_URL"] ?? "http://localhost:1011";
 // Printable ASCII only: the key travels as an HTTP header.
@@ -54,11 +56,28 @@ export async function POST(request: NextRequest): Promise<Response> {
     return Response.json({ error: "Invalid admin key" }, { status: 401 });
   }
 
+  const cookieOptions = sessionCookieOptions(request.headers.get("x-forwarded-proto"));
   const reply = NextResponse.json({ ok: true });
-  reply.cookies.set(
-    SESSION_COOKIE,
-    token,
-    sessionCookieOptions(request.headers.get("x-forwarded-proto")),
-  );
+  reply.cookies.set(SESSION_COOKIE, token, cookieOptions);
+  // Set here so the first page after sign-in is already the right one (dashboard or wizard).
+  if (await isSetupDone(token)) {
+    reply.cookies.set(SETUP_COOKIE, SETUP_DONE, { ...cookieOptions, httpOnly: false });
+  } else {
+    reply.cookies.delete(SETUP_COOKIE);
+  }
   return reply;
+}
+
+/** False when the backend cannot say: the setup page then reads the state itself and catches up. */
+async function isSetupDone(token: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${BACKEND_URL}/api/setup`, {
+      headers: { "X-Session-Token": token },
+      cache: "no-store",
+    });
+    const body: unknown = response.ok ? await response.json() : null;
+    return isRecord(body) && isString(body["completedAt"]);
+  } catch {
+    return false;
+  }
 }
