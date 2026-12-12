@@ -22,6 +22,7 @@ import {
 import { toast } from "@/lib/toast";
 import { GameCapsule } from "@/components/game-capsule";
 import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
+import { ShelfCarousel } from "@/components/shelf-carousel";
 import { Button } from "@/components/ui/button";
 
 /** Each kind's corner pill: its words, tone and how it is claimed. */
@@ -240,13 +241,13 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
           Nothing free at the moment. The store is swept a few times a day.
         </p>
       ) : (
-        <ul aria-label="Free games" className="shelf-row items-start">
+        <ShelfCarousel label="Free games">
           {games.map((game, index) => (
             <li key={game.appId}>
               <FreeGameTile game={game} index={index} status={freeGameStatus(game, libraries)} />
             </li>
           ))}
-        </ul>
+        </ShelfCarousel>
       )}
 
       <label className="flex items-start gap-2 text-[13px] text-muted-foreground">

@@ -171,6 +171,13 @@
   scroll-snap-align: start;
 }
 
+/* Arrow paging glides, unless the visitor asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .shelf-row {
+    scroll-behavior: smooth;
+  }
+}
+
 /* Neutral scrim on the bottom 40 % of game art, under the tile's name. */
 .tile-scrim {
   background: linear-gradient(
