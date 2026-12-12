@@ -8,6 +8,9 @@ internal static class AccountEndpoints
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Why a start or delete waits: the account is logged on briefly to claim free games.</summary>
+    private const string ClaimingNow = "Claiming free games, try again in a moment";
+
     public const string OnlineStatusError = "onlineStatus must be auto, online, away, invisible or offline";
 
     public static void MapAccountEndpoints(this WebApplication app)
@@ -164,7 +167,11 @@ internal static class AccountEndpoints
                 return Results.NotFound();
             }
 
-            await manager.DeleteAsync(username).ConfigureAwait(false);
+            if (!await manager.DeleteAsync(username).ConfigureAwait(false))
+            {
+                return Results.Conflict(new { error = ClaimingNow });
+            }
+
             repository.Delete(username);
             return Results.NoContent();
         });
@@ -186,7 +193,12 @@ internal static class AccountEndpoints
                 return Results.BadRequest(new { error = "no game configured — pick one from the catalog first" });
             }
 
-            return manager.Start(username) ? Results.Ok() : Results.NotFound();
+            if (manager.Start(username))
+            {
+                return Results.Ok();
+            }
+
+            return manager.IsClaiming(username) ? Results.Conflict(new { error = ClaimingNow }) : Results.NotFound();
         });
 
         group.MapPost("/{username}/stop", async (string username, PresenceManager manager) =>

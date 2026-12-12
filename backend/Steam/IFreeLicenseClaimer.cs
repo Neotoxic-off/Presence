@@ -1,9 +1,9 @@
 namespace Presence.Steam;
 
-/// <summary>Asks Steam for free licenses on one running account.</summary>
+/// <summary>Asks Steam for free licenses on one account, running or stopped.</summary>
 internal interface IFreeLicenseClaimer
 {
-    /// <summary>Accounts with a live worker right now — the ones a claim can reach.</summary>
+    /// <summary>Accounts with a live worker right now.</summary>
     IReadOnlyList<string> RunningUsernames { get; }
 
     Task<FreeLicenseResult> RequestFreeLicensesAsync(
@@ -12,11 +12,29 @@ internal interface IFreeLicenseClaimer
         IReadOnlyDictionary<uint, uint>? freePackages = null);
 
     /// <summary>
-    /// For each running account, which of <paramref name="appIds"/> are already
-    /// in its library (by app, or by the free package of <paramref name="freePackages"/>).
-    /// An account whose library could not be read is left out: its ownership is unknown.
+    /// For each account, which of <paramref name="appIds"/> are already in its
+    /// library (by app, or by the free package of <paramref name="freePackages"/>):
+    /// read from its live session, else from the last library read of a stopped
+    /// one. An account whose library was never read for every id is left out:
+    /// its ownership is unknown.
     /// </summary>
     Task<IReadOnlyDictionary<string, IReadOnlyList<uint>>> OwnedAppsAsync(
         IReadOnlyList<uint> appIds,
         IReadOnlyDictionary<uint, uint>? freePackages);
+
+    /// <summary>
+    /// Which of <paramref name="appIds"/> the account owned at its last library
+    /// read, without asking Steam; null when an id was never read.
+    /// </summary>
+    IReadOnlyList<uint>? KnownOwnedAmong(string username, IReadOnlyList<uint> appIds);
+
+    /// <summary>
+    /// Runs <paramref name="claim"/> while the account has a session: its live
+    /// worker, or a short claim-only session when it is stopped. A stopped
+    /// account that cannot log on comes back as a failed result with the reason.
+    /// </summary>
+    Task<FreeLicenseResult> WithClaimSessionAsync(
+        string username,
+        Func<Task<FreeLicenseResult>> claim,
+        CancellationToken cancellationToken);
 }

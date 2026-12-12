@@ -1,3 +1,4 @@
+using Presence.Accounts;
 using Presence.Api;
 using Presence.Configuration;
 using Presence.Security;
@@ -59,10 +60,13 @@ internal static class Program
             FreeGamesWatcher freeGames = app.Services.GetRequiredService<FreeGamesWatcher>();
 
             // Auto-claim: after every sweep, ask Steam for the free games on
-            // every account that is logged on, and on each account as soon as
-            // it starts, so a stopped account catches up at its next start.
-            // The watcher knows nothing about accounts; this is the only bridge.
+            // every running account, and on each stopped one in a claim-only
+            // session when the list gained a game it was not offered yet; and
+            // on each account as soon as it starts. The watcher knows nothing
+            // about accounts; this is the only bridge.
             Serilog.ILogger autoClaimLogger = Log.ForContext<FreeGamesWatcher>();
+            IAccountRepository accounts = app.Services.GetRequiredService<IAccountRepository>();
+            AutoClaimOffers offers = new();
 
             void LogAutoClaim(string username, FreeLicenseResult result) =>
                 autoClaimLogger.Information(
@@ -74,8 +78,10 @@ internal static class Program
 
             freeGames.ClaimHandler = async (games, cancellationToken) =>
             {
+                IEnumerable<string> usernames = accounts.GetAll().Select(account => account.Username);
+
                 foreach (AccountClaimResult claim in await FreeGamesEndpoints
-                    .ClaimOnRunningAccountsAsync(manager, games, cancellationToken).ConfigureAwait(false))
+                    .AutoClaimAsync(manager, usernames, offers, games, cancellationToken).ConfigureAwait(false))
                 {
                     LogAutoClaim(claim.Username, claim.Result);
                 }

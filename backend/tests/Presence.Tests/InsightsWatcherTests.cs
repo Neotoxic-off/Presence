@@ -16,7 +16,6 @@ public sealed class InsightsWatcherTests : IDisposable
     private readonly ManualClock _clock = new();
     private readonly FakeLiveAccounts _accounts = new();
     private readonly FakeLiveAccount _alice = new();
-    private bool _autoClaim;
 
     public InsightsWatcherTests()
     {
@@ -73,29 +72,46 @@ public sealed class InsightsWatcherTests : IDisposable
     }
 
     [Fact]
-    public async Task Tick_AutoClaimOn_ClaimsFreeItemsOnceADay()
+    public async Task Tick_ClaimsFreeItemsOnceADayInOneNotification()
     {
-        _autoClaim = true;
-        _alice.ShopItems = [FakeLiveAccount.ShopItem(1, 0, "Winter sticker")];
+        _alice.ShopItems = [FakeLiveAccount.ShopItem(1, 0, "Winter sticker"), FakeLiveAccount.ShopItem(2, 0, "Snow frame")];
         InsightsWatcher watcher = NewWatcher();
 
         await watcher.TickAsync();
         _clock.Advance(InsightsWatcher.PointsClaimInterval - TimeSpan.FromMinutes(1));
         await watcher.TickAsync();
 
-        Assert.Equal([1u], _alice.Redeemed);
-        Assert.Contains(("success", "Free Points Shop item claimed — Winter sticker"), _alice.Events);
-        Assert.Equal(("🎁 Free Points Shop item", "Winter sticker", DiscordNotifier.Green), Assert.Single(_alice.Notifications));
+        Assert.Equal([1u, 2u], _alice.Redeemed);
+        Assert.Equal([("success", "Free Points Shop items claimed — Winter sticker, Snow frame")], _alice.Events);
+        Assert.Equal(
+            ("🎁 Free Points Shop items", "Winter sticker, Snow frame", DiscordNotifier.Green),
+            Assert.Single(_alice.Notifications));
     }
 
     [Fact]
-    public async Task Tick_AutoClaimOff_ClaimsNothing()
+    public async Task Tick_NextDay_DoesNotNotifyTheSameItemAgain()
     {
         _alice.ShopItems = [FakeLiveAccount.ShopItem(1, 0, "Winter sticker")];
+        InsightsWatcher watcher = NewWatcher();
+        await watcher.TickAsync();
+        _clock.Advance(InsightsWatcher.PointsClaimInterval);
+
+        await watcher.TickAsync();
+
+        Assert.Equal([1u], _alice.Redeemed);
+        Assert.Single(_alice.Notifications);
+    }
+
+    [Fact]
+    public async Task Tick_ItemAlreadyOwned_IsNotNotified()
+    {
+        _alice.ShopItems = [FakeLiveAccount.ShopItem(1, 0, "Auto Collect")];
+        _alice.RedeemResult = SteamKit2.EResult.DuplicateRequest;
 
         await NewWatcher().TickAsync();
 
-        Assert.Empty(_alice.Redeemed);
+        Assert.Empty(_alice.Events);
+        Assert.Empty(_alice.Notifications);
     }
 
     [Fact]
@@ -119,8 +135,8 @@ public sealed class InsightsWatcherTests : IDisposable
 
     private InsightsWatcher NewWatcher() => new(
         _accounts,
-        new KnownSignInStore(Path.Combine(_directory, "known-sessions.json"), Logger.None),
-        () => _autoClaim,
+        new AccountIdStore(Path.Combine(_directory, "known-sessions.json"), Logger.None),
+        new PointsShop(new AccountIdStore(Path.Combine(_directory, "points-owned.json"), Logger.None), _clock),
         _clock,
         Logger.None);
 }

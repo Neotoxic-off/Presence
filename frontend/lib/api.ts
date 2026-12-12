@@ -206,16 +206,15 @@ export interface FreeLicenseResult {
   needsBaseGame?: number[] | null;
 }
 
-/** One running account's claim. */
+/** One account's claim, or why it could not claim. */
 export interface AccountClaimResult {
   username: string;
   result: FreeLicenseResult;
 }
 
-/** A claim on every running account: one result each, and who was skipped as not running. */
+/** A claim on every account, running or stopped: one result each, a failure carrying its reason. */
 export interface ClaimAllResult {
   accounts: AccountClaimResult[];
-  notRunning: string[];
 }
 
 export interface FreeGame {
@@ -235,9 +234,9 @@ export interface FreeGame {
 export interface FreeGamesResponse {
   games: FreeGame[];
   lastRefresh: string | null;
-  /** Claim the free games on every account (running now, or at its next start), unattended. */
+  /** Claim the free games on every account, running or stopped, unattended. */
   autoClaim: boolean;
-  /** Running account username → the listed games already in its library. */
+  /** Account → the listed games already in its library (a stopped one from its last read); absent when never read (unknown). */
   owned?: Record<string, number[]>;
 }
 
@@ -437,7 +436,6 @@ const isClaimAllResult = objectOf<ClaimAllResult>({
   accounts: arrayOf(
     objectOf<AccountClaimResult>({ username: isString, result: isFreeLicenseResult }),
   ),
-  notRunning: arrayOf(isString),
 });
 
 const isFreeGamesResponse = objectOf<FreeGamesResponse>({
@@ -682,7 +680,8 @@ export async function refreshFreeGames(): Promise<FreeGamesResponse> {
 
 /**
  * Turns unattended claiming on or off. Once on, every sweep claims the free
- * games on all running accounts, and each account claims them when it starts.
+ * games on all running accounts and, when a new one shows up, on the stopped
+ * ones too; each account also claims them when it starts.
  */
 export async function setFreeGamesAutoClaim(enabled: boolean): Promise<FreeGamesResponse> {
   const response = await ensureOk(
@@ -695,8 +694,7 @@ export async function setFreeGamesAutoClaim(enabled: boolean): Promise<FreeGames
   return readJson(response, isFreeGamesResponse);
 }
 
-/** Claims every currently-free game on one running account. */
-/** Claims the listed free games on every running account, one after another. */
+/** Claims the listed free games on every account, running or stopped, one after another. */
 export async function claimFreeGamesOnAllAccounts(): Promise<ClaimAllResult> {
   const response = await ensureOk(
     await fetch("/api/free-games/claim", {

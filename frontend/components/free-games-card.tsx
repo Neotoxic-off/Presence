@@ -46,11 +46,11 @@ const KIND_BADGES: Record<
   },
 };
 
-/** Shown instead of the kind once every running account owns the game: nothing left to claim. */
+/** Shown instead of the kind once every account owns the game: nothing left to claim. */
 const IN_LIBRARY_BADGE = {
   label: "In library",
   tone: "live",
-  hint: "Already in every running account's library",
+  hint: "Already in every account's library",
 } as const;
 
 /** Shown instead of the kind when the accounts still lacking the DLC lack its base game too: Steam would refuse it. */
@@ -101,21 +101,17 @@ function errorText(err: unknown, fallback: string): string {
 
 /**
  * Games that cost nothing right now, found by the backend's store sweep, with
- * a one-click claim on every running account. Free-to-play licences come over the
+ * a one-click claim on every account, running or stopped. Free-to-play licences come over the
  * client session, free-to-keep promotions through the store with their free
  * package; a promotion without one has to be taken from the store page.
  */
 export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.Element | null {
   const [games, setGames] = useState<FreeGame[] | null>(null);
   const [autoClaim, setAutoClaim] = useState(false);
-  // Running account username → listed games (and DLC base games) already in
-  // its library; an account whose library could not be read is missing.
+  // Account username → listed games (and DLC base games) already in its
+  // library (a stopped one from its last read); one never read is missing.
   const [owned, setOwned] = useState<Partial<Record<string, number[]>>>({});
   const [busy, setBusy] = useState<"claim" | "refresh" | null>(null);
-
-  const running = accounts.filter(
-    (account) => account.status !== "Stopped" && account.status !== "Error",
-  );
 
   useEffect(() => {
     listFreeGames().then(
@@ -133,7 +129,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
   async function claimAll(): Promise<void> {
     setBusy("claim");
     try {
-      // Every running account in turn; each skips what it owns or cannot take.
+      // Every account in turn, a stopped one through a short claim-only logon; each skips what it owns or cannot take.
       const result = await claimFreeGamesOnAllAccounts();
       toast(claimSummary(result), {
         label: "Details",
@@ -192,8 +188,8 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
     return null;
   }
 
-  // One library per running account; undefined when it could not be read (ownership unknown).
-  const libraries = running.map((account) => owned[account.username]);
+  // One library per account; undefined when never read (ownership unknown, so claimable).
+  const libraries = accounts.map((account) => owned[account.username]);
   const claimable = claimableCount(games, libraries);
   const anyClaimable = games.some((game) => freeGameKind(game) !== "store-only");
 
@@ -208,7 +204,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
       }
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          {running.length > 0 &&
+          {accounts.length > 0 &&
             anyClaimable &&
             (claimable > 0 ? (
               /* The dashboard's one primary action: there is something to claim. */
@@ -219,7 +215,8 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
                 disabled={busy !== null}
                 onClick={() => void claimAll()}
               >
-                Claim all ({claimable} on {running.length} account{running.length === 1 ? "" : "s"})
+                Claim all ({claimable} on {accounts.length} account
+                {accounts.length === 1 ? "" : "s"})
               </Button>
             ) : (
               <span className="text-[13px] text-muted-foreground">Nothing to claim</span>
@@ -259,7 +256,8 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
           onChange={(event) => void toggleAutoClaim(event.target.checked)}
           className="mt-0.5 size-4 shrink-0 accent-[var(--foreground)]"
         />
-        Auto-add free games and DLC to every account (stopped ones at their next start)
+        Auto-add free games and DLC to every account (a stopped one logs on briefly when a new game
+        shows up)
       </label>
     </Shelf>
   );

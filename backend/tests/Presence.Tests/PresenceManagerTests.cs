@@ -500,6 +500,289 @@ public sealed class PresenceManagerTests : IDisposable
         Assert.Equal([TimeSpan.FromHours(20), TimeSpan.FromHours(20)], clock.DueTimes);
     }
 
+    private static readonly ClaimLogonFailure Refused = new("Steam refused the logon: AccessDenied", TokenRejected: false);
+
+    private static Func<Task<FreeLicenseResult>> MustNotClaim =>
+        () => throw new InvalidOperationException("must not claim");
+
+    private PresenceManager NewManager(FakeClaimSession session, TimeProvider? clock = null, bool idleWorkers = false) =>
+        new(_options, _accounts, _cipher, new StubHttp(), clock ?? _clock, TestNotifier.Silent(_directory), Logger.None)
+        {
+            ClaimSessionFactory = _ =>
+            {
+                session.Opened++;
+                return session;
+            },
+            // A started worker that never connects: no test opens a Steam CM session.
+            RunWorker = idleWorkers
+                ? (_, token) => Task.Delay(Timeout.Infinite, token)
+                : (worker, token) => worker.RunAsync(token),
+        };
+
+    private void AddLinkedAccount()
+    {
+        AddAccount();
+        SaveToken(Jwt(ManualClock.Start.AddDays(30)));
+    }
+
+    private static FakeClaimSession LoggedOn() => new(Task.FromResult<ClaimLogonFailure?>(null));
+
+    [Fact]
+    public async Task WithClaimSessionAsync_StoppedAccount_ClaimsInAClaimOnlySessionThenClosesIt()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session);
+        (bool Running, bool Claiming, WorkerStatus Status) during = default;
+
+        FreeLicenseResult result = await manager.WithClaimSessionAsync(
+            Alice,
+            async () =>
+            {
+                during = (manager.IsRunning(Alice), manager.IsClaiming(Alice), manager.GetStatus(Alice).Status);
+                return await manager.RequestFreeLicensesAsync(Alice, [440]);
+            },
+            CancellationToken.None);
+
+        Assert.Equal((true, "claimed in the claim-only session"), (result.Ok, result.Message));
+        Assert.Equal((false, true, WorkerStatus.Stopped), during);
+        Assert.Equal((1, true, false), (session.Opened, session.Disposed, manager.IsClaiming(Alice)));
+        Assert.False((await manager.RequestFreeLicensesAsync(Alice, [440])).Ok);
+    }
+
+    [Fact]
+    public async Task WithClaimSessionAsync_RunningAccount_ClaimsOnItsWorkerWithoutASession()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session, idleWorkers: true);
+        manager.Start(Alice);
+
+        FreeLicenseResult result = await manager.WithClaimSessionAsync(
+            Alice, () => manager.RequestFreeLicensesAsync(Alice, [440]), CancellationToken.None);
+        await manager.StopAllAsync();
+
+        Assert.Equal((false, "Account is not logged on"), (result.Ok, result.Message));
+        Assert.Equal(0, session.Opened);
+    }
+
+    [Theory]
+    [InlineData(true, null, "No refresh token — re-link the account with a QR code")]
+    [InlineData(true, -1, "Refresh token expired — re-link the account with a QR code")]
+    [InlineData(false, null, "Unknown account 'alice'")]
+    public async Task WithClaimSessionAsync_StoppedAccountThatCannotLogOn_SaysWhyWithoutOpeningASession(
+        bool known, int? tokenDaysLeft, string reason)
+    {
+        if (known)
+        {
+            AddAccount();
+        }
+
+        if (tokenDaysLeft is { } days)
+        {
+            SaveToken(Jwt(ManualClock.Start.AddDays(days)));
+        }
+
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session);
+
+        FreeLicenseResult result = await manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None);
+
+        Assert.Equal((false, reason), (result.Ok, result.Message));
+        Assert.Equal(0, session.Opened);
+    }
+
+    [Fact]
+    public async Task WithClaimSessionAsync_SessionThatCannotLogOn_ReturnsItsReasonAndCloses()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = new(Task.FromResult<ClaimLogonFailure?>(Refused));
+        using PresenceManager manager = NewManager(session);
+
+        FreeLicenseResult result = await manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None);
+
+        Assert.Equal((false, "Steam refused the logon: AccessDenied"), (result.Ok, result.Message));
+        Assert.True(session.Disposed);
+    }
+
+    [Fact]
+    public async Task WithClaimSessionAsync_TokenSteamRejected_IsNotTriedAgainUntilTheAccountIsRelinked()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = new(Task.FromResult<ClaimLogonFailure?>(
+            new ClaimLogonFailure("Steam refused the stored token (AccessDenied) — re-link the account with a QR code", TokenRejected: true)));
+        using PresenceManager manager = NewManager(session);
+
+        await manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None);
+        FreeLicenseResult again = await manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None);
+        int openedBeforeRelink = session.Opened;
+        SaveToken(Jwt(ManualClock.Start.AddDays(60)));
+        File.SetLastWriteTimeUtc(TokenPath(), DateTime.UtcNow.AddMinutes(1));
+        await manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None);
+
+        Assert.Equal("Steam refused the stored token (AccessDenied) — re-link the account with a QR code", again.Message);
+        Assert.Equal((1, 2), (openedBeforeRelink, session.Opened));
+    }
+
+    [Fact]
+    public async Task WithClaimSessionAsync_SessionThatNeverLogsOn_TimesOutAndCloses()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = new(new TaskCompletionSource<ClaimLogonFailure?>().Task);
+        InstantClock clock = new();
+        using PresenceManager manager = NewManager(session, clock);
+
+        FreeLicenseResult result = await manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None);
+
+        Assert.Equal((false, "Steam did not log the account on within 30 s"), (result.Ok, result.Message));
+        Assert.Contains(PresenceManager.ClaimLogonTimeout, clock.Waits);
+        Assert.True(session.Disposed);
+    }
+
+    [Fact]
+    public async Task WithClaimSessionAsync_CancelledWhileLoggingOn_ThrowsAndCloses()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = new(new TaskCompletionSource<ClaimLogonFailure?>().Task);
+        using PresenceManager manager = NewManager(session);
+        using CancellationTokenSource cancel = new();
+
+        Task<FreeLicenseResult> claim = manager.WithClaimSessionAsync(Alice, MustNotClaim, cancel.Token);
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => claim);
+        Assert.Equal((true, false), (session.Disposed, manager.IsClaiming(Alice)));
+    }
+
+    [Fact]
+    public async Task WithClaimSessionAsync_ClaimThatThrows_ClosesTheSessionAndFreesTheAccount()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None));
+
+        Assert.Equal((true, false), (session.Disposed, manager.IsClaiming(Alice)));
+    }
+
+    [Fact]
+    public async Task WithClaimSessionAsync_SecondClaimWhileOneIsOpen_IsRefused()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session);
+        TaskCompletionSource<FreeLicenseResult> release = new();
+
+        Task<FreeLicenseResult> first = manager.WithClaimSessionAsync(Alice, () => release.Task, CancellationToken.None);
+        FreeLicenseResult second = await manager.WithClaimSessionAsync(Alice, MustNotClaim, CancellationToken.None);
+        release.SetResult(new FreeLicenseResult(true, [], "first"));
+
+        Assert.Equal((false, "A claim is already running on this account"), (second.Ok, second.Message));
+        Assert.Equal("first", (await first).Message);
+        Assert.Equal(1, session.Opened);
+    }
+
+    [Fact]
+    public async Task StartAndDelete_DuringAClaimSession_AreRefusedAndKeepTheAccount()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session);
+        TaskCompletionSource<FreeLicenseResult> release = new();
+        Task<FreeLicenseResult> claim = manager.WithClaimSessionAsync(Alice, () => release.Task, CancellationToken.None);
+
+        bool started = manager.Start(Alice);
+        bool deleted = await manager.DeleteAsync(Alice);
+        release.SetResult(new FreeLicenseResult(true, [], "done"));
+        await claim;
+
+        Assert.Equal((false, false, false), (started, deleted, manager.IsRunning(Alice)));
+        Assert.True(File.Exists(TokenPath()));
+    }
+
+    [Fact]
+    public async Task StopAllAsync_LogsOffAnOpenClaimSession()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session);
+        TaskCompletionSource<FreeLicenseResult> release = new();
+        Task<FreeLicenseResult> claim = manager.WithClaimSessionAsync(Alice, () => release.Task, CancellationToken.None);
+
+        await manager.StopAllAsync();
+        bool loggedOffBeforeTheClaimEnded = session.Disposed;
+        release.SetResult(new FreeLicenseResult(false, [], "Account is not logged on"));
+        await claim;
+
+        Assert.True(loggedOffBeforeTheClaimEnded);
+    }
+
+    [Fact]
+    public async Task KnownOwnedAmong_AfterAClaimSession_AnswersFromTheLastReadLibraryPlusTheGrants()
+    {
+        AddLinkedAccount();
+        await using FakeClaimSession session = LoggedOn();
+        session.Owns = [440];
+        using PresenceManager manager = NewManager(session);
+
+        await manager.WithClaimSessionAsync(
+            Alice,
+            async () =>
+            {
+                await manager.OwnedAppsAsync([440, 570, 730], null);
+                return new FreeLicenseResult(true, [570u], "added");
+            },
+            CancellationToken.None);
+        IReadOnlyDictionary<string, IReadOnlyList<uint>> listed = await manager.OwnedAppsAsync([440, 570, 730], null);
+
+        Assert.Equal([440u, 570u], manager.KnownOwnedAmong(Alice, [440, 570, 730]));
+        Assert.Equal([440u, 570u], listed[Alice]);
+        Assert.Null(manager.KnownOwnedAmong(Alice, [440, 999]));
+        Assert.Null(manager.KnownOwnedAmong("bob", [440]));
+    }
+
+    [Fact]
+    public async Task ClaimOnlySession_DisposedTwice_LogsOffOnce()
+    {
+        AddLinkedAccount();
+        using PresenceManager manager = NewManager();
+        IClaimOnlySession session = manager.ClaimSessionFactory(new AccountRecord { Username = Alice, AppId = 440 });
+
+        await session.DisposeAsync();
+        Exception? second = await Record.ExceptionAsync(async () => await session.DisposeAsync());
+
+        Assert.Null(second);
+    }
+
+    private sealed class FakeClaimSession(Task<ClaimLogonFailure?> open) : IClaimOnlySession
+    {
+        public int Opened { get; set; }
+
+        public bool Disposed { get; private set; }
+
+        public IReadOnlyList<uint> Owns { get; set; } = [];
+
+        public Task<ClaimLogonFailure?> OpenAsync() => open;
+
+        public Task<FreeLicenseResult> RequestFreeLicensesAsync(
+            IReadOnlyList<uint> appIds,
+            IReadOnlyDictionary<uint, uint>? freePackages = null) =>
+            Task.FromResult(new FreeLicenseResult(true, appIds, "claimed in the claim-only session"));
+
+        public Task<IReadOnlyList<uint>?> OwnedAmongAsync(
+            IReadOnlyList<uint> appIds,
+            IReadOnlyDictionary<uint, uint>? freePackages) =>
+            Task.FromResult<IReadOnlyList<uint>?>([.. appIds.Where(Owns.Contains)]);
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
     /// <summary>
     /// Stands at <see cref="ManualClock.Start"/> and fires the first
     /// <paramref name="fires"/> timers at once; the next one cancels the run.

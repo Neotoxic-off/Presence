@@ -89,7 +89,7 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task ClaimAll_ClaimsOnEveryRunningAccountAndNamesTheStoppedOnes(string? username)
+    public async Task ClaimAll_ClaimsOnEveryAccountRunningOrStopped(string? username)
     {
         await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
         Host.Accounts.Upsert(new AccountRecord { Username = "alice" });
@@ -102,25 +102,43 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
         JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(["alice", "bob"], _claimer.Calls.Select(call => call.Username));
+        Assert.Equal(["alice", "bob", "carol"], _claimer.Calls.Select(call => call.Username));
         Assert.Equal(
-            ["alice", "bob"],
+            ["alice", "bob", "carol"],
             body.GetProperty("accounts").EnumerateArray().Select(account => account.GetProperty("username").GetString()));
         Assert.Equal(
-            "added 2 game(s) to bob",
-            body.GetProperty("accounts")[1].GetProperty("result").GetProperty("message").GetString());
-        Assert.Equal("""["carol"]""", body.GetProperty("notRunning").GetRawText());
+            "added 2 game(s) to carol",
+            body.GetProperty("accounts")[2].GetProperty("result").GetProperty("message").GetString());
+        Assert.False(body.TryGetProperty("notRunning", out _));
     }
 
     [Fact]
-    public async Task ClaimAll_WithNoRunningAccount_Returns400()
+    public async Task ClaimAll_AStoppedAccountThatCannotLogOn_CarriesItsReasonAndTheOthersClaim()
+    {
+        await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
+        Host.Accounts.Upsert(new AccountRecord { Username = "alice" });
+        Host.Accounts.Upsert(new AccountRecord { Username = "bob" });
+        _claimer.Refusals["alice"] = "Refresh token expired — re-link the account with a QR code";
+        _claimer.Result = new FreeLicenseResult(true, [10u, 20u], "OK");
+
+        HttpResponseMessage response = await Host.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest(null));
+        JsonElement alice = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accounts")[0].GetProperty("result");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["bob"], _claimer.Calls.Select(call => call.Username));
+        Assert.False(alice.GetProperty("ok").GetBoolean());
+        Assert.Equal("Refresh token expired — re-link the account with a QR code", alice.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task ClaimAll_WithNoAccount_Returns400()
     {
         await Host.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
 
         HttpResponseMessage response = await Host.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest(null));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("No account is running", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("No account in Presence", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Empty(_claimer.Calls);
     }
 
@@ -224,16 +242,17 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Claim_WithTheRealManagerAndNoRunningAccount_Returns400()
+    public async Task Claim_WithTheRealManagerAndAStoppedAccountWithoutToken_Returns400WithoutLoggingOn()
     {
         await using ApiHost real = await ApiHost.StartAsync(
             _http, services => services.AddSingleton<TimeProvider>(new InstantClock()));
         await real.Client.PostAsync(new Uri("/api/free-games/refresh", UriKind.RelativeOrAbsolute), null);
+        real.Accounts.Upsert(new AccountRecord { Username = "alice" });
 
         HttpResponseMessage response = await real.Client.PostAsJsonAsync("/api/free-games/claim", new ClaimFreeGamesRequest("alice"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Account is not running", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("No refresh token", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -299,5 +318,18 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
             OwnedCalls.Add(([.. appIds], freePackages));
             return Task.FromResult(Owned);
         }
+
+        /// <summary>Accounts whose session cannot open, and why.</summary>
+        public Dictionary<string, string> Refusals { get; } = [];
+
+        public IReadOnlyList<uint>? KnownOwnedAmong(string username, IReadOnlyList<uint> appIds) => null;
+
+        public async Task<FreeLicenseResult> WithClaimSessionAsync(
+            string username,
+            Func<Task<FreeLicenseResult>> claim,
+            CancellationToken cancellationToken) =>
+            Refusals.TryGetValue(username, out string? reason)
+                ? new FreeLicenseResult(false, [], reason)
+                : await claim();
     }
 }

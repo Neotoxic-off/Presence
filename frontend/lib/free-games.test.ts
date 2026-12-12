@@ -58,7 +58,7 @@ const dlc: ClaimInput = { appId: 4, permanentlyFree: false, packageId: 8, baseAp
 describe("claimableCount", () => {
   const cases: [string, ClaimInput[], Library[], number][] = [
     ["an empty list is 0", [], [[]], 0],
-    ["no running account claims nothing", mixed, [], 0],
+    ["no account claims nothing", mixed, [], 0],
     ["store-only giveaways are left out", mixed.slice(2), [[]], 0],
     ["free-to-play and packaged giveaways count", mixed, [[]], 2],
     ["games already in the library are left out", mixed, [[1]], 1],
@@ -75,6 +75,7 @@ describe("claimableCount", () => {
     ["a DLC without its base game is left out", [...mixed, dlc], [[]], 2],
     ["a DLC counts when one account owns its base game", [...mixed, dlc], [[], [9]], 3],
     ["an unread library leaves every claimable game in", [...mixed, dlc], [undefined], 3],
+    ["a stopped account (unread) still has what a running one owns", mixed, [[1, 2], undefined], 2],
   ];
 
   for (const [name, games, libraries, expected] of cases) {
@@ -88,7 +89,7 @@ describe("freeGameStatus", () => {
   const giveaway = mixed[1] ?? dlc;
   const storeOnly = mixed[2] ?? dlc;
   const cases: [string, ClaimInput, Library[], FreeGameStatus][] = [
-    ["no running account shows the kind", giveaway, [], "open"],
+    ["no account shows the kind", giveaway, [], "open"],
     ["one account still lacking it", giveaway, [[2], []], "open"],
     ["every account owning it", giveaway, [[2], [2]], "in-library"],
     ["an unread library is not proof of ownership", giveaway, [[2], undefined], "open"],
@@ -119,17 +120,17 @@ describe("claimSummary", () => {
   const cases: [string, ClaimAllResult, string][] = [
     [
       "games added on several accounts",
-      { accounts: [account("a", true, [1, 2]), account("b", true, [1])], notRunning: [] },
+      { accounts: [account("a", true, [1, 2]), account("b", true, [1])] },
       "Added 3 game(s) on 2 account(s)",
     ],
     [
-      "a failed account and a stopped one",
-      { accounts: [account("a", true, [1]), account("b", false, [])], notRunning: ["c"] },
-      "Added 1 game(s) on 1 account(s) · 1 failed · 1 not running",
+      "an account that could not log on",
+      { accounts: [account("a", true, [1]), account("b", false, [])] },
+      "Added 1 game(s) on 1 account(s) · 1 failed",
     ],
     [
       "nothing new anywhere",
-      { accounts: [account("a", true, []), account("b", true, [])], notRunning: [] },
+      { accounts: [account("a", true, []), account("b", true, [])] },
       "Nothing new on 2 account(s)",
     ],
   ];

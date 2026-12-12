@@ -82,10 +82,13 @@ internal static class PresenceApi
             Path.Combine(dataDirectory, "market-prices.json"),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InventoryValuation>()));
+        services.AddSingleton(serviceProvider => new PointsShop(
+            new AccountIdStore(Path.Combine(dataDirectory, "points-owned.json"), Log.ForContext<PointsShop>()),
+            serviceProvider.GetRequiredService<TimeProvider>()));
         services.AddSingleton(serviceProvider => new InsightsWatcher(
             serviceProvider.GetRequiredService<ILiveAccounts>(),
-            new KnownSignInStore(Path.Combine(dataDirectory, "known-sessions.json"), Log.ForContext<KnownSignInStore>()),
-            () => serviceProvider.GetRequiredService<FreeGamesWatcher>().AutoClaim,
+            new AccountIdStore(Path.Combine(dataDirectory, "known-sessions.json"), Log.ForContext<AccountIdStore>()),
+            serviceProvider.GetRequiredService<PointsShop>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InsightsWatcher>()));
         services.AddSingleton<ISteamQrLogin, SteamQrLogin>();

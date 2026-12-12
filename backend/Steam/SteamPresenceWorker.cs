@@ -15,12 +15,14 @@ namespace Presence.Steam;
 /// Owns one Steam client lifecycle for one account: connect, authenticate,
 /// announce presence, and reconnect until cancellation. One instance per run.
 /// </summary>
-internal sealed class SteamPresenceWorker : ICardFarmSession
+internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 {
     private const string LiveSession =
         "SteamKit2 callback or timer of a live Steam CM session, which tests cannot open; "
         + "its decisions live in SessionRules, PlaytimeGoals, TokenExpiryCheck, AchievementUnlocks, "
         + "FreeLicenseOutcome, PresenceEmbeds and CardFarmer, which are tested.";
+
+    private const string NoRefreshToken = "No refresh token — re-link the account with a QR code";
 
     /// <summary>
     /// Live account settings. Swapped in place by <see cref="ApplyAccountUpdate"/>
@@ -57,6 +59,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     /// </summary>
     private readonly Lock _appsGate = new();
 
+    /// <summary>A short session that only claims free licenses: see <see cref="ClaimOnlySession"/>.</summary>
+    private readonly bool _claimOnly;
+
     /// <summary>Achievements already unlocked at the previous refresh.</summary>
     private readonly AchievementUnlocks _unlocks = new();
 
@@ -76,6 +81,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     public WorkerStatus Status { get; private set; } = WorkerStatus.Stopped;
 
     public string? LastError { get; private set; }
+
+    /// <summary>A claim-only logon that Steam refused for the stored token itself.</summary>
+    public bool TokenRejected { get; private set; }
 
     /// <summary>Start of the current in-game session, when one is active.</summary>
     public DateTimeOffset? InGameSince { get; private set; }
@@ -121,8 +129,10 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         GameNameResolver gameNames,
         EventLog events,
         AchievementRates achievementRates,
-        ILogger logger)
+        ILogger logger,
+        bool claimOnly = false)
     {
+        _claimOnly = claimOnly;
         _achievementRates = achievementRates;
         _statsStore = statsStore;
         _notifier = notifier;
@@ -143,12 +153,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         _userStats = _client.GetHandler<UserStatsHandler>()!;
         _userStats.Logger = logger;
 
-        _callbacks.Subscribe<SteamClient.ConnectedCallback>(OnConnected);
-        _callbacks.Subscribe<SteamClient.DisconnectedCallback>(OnDisconnected);
-        _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
-        _callbacks.Subscribe<SteamUser.LoggedOffCallback>(OnLoggedOff);
         _callbacks.Subscribe<SteamUser.AccountInfoCallback>(OnAccountInfo);
-        _callbacks.Subscribe<SteamUser.PlayingSessionStateCallback>(OnPlayingSessionState);
         _callbacks.Subscribe<SteamFriends.PersonaStateCallback>(OnPersonaState);
         _callbacks.Subscribe<SteamApps.LicenseListCallback>(OnLicenseList);
         _web = new SteamWebSession(MintWebLoginAsync);
@@ -161,11 +166,29 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
         _live = new LiveSteamAccount(_client, this, logger);
 
-        // Account health: what the CM session pushes after logon.
-        _client.AddHandler(new LimitedAccountHandler());
-        _callbacks.Subscribe<SteamUser.WalletInfoCallback>(OnWalletInfo);
-        _callbacks.Subscribe<SteamApps.VACStatusCallback>(OnVacStatus);
-        _callbacks.Subscribe<LimitedAccountHandler.LimitedAccountCallback>(OnLimitedAccount);
+        if (claimOnly)
+        {
+            // Log on, claim, log off: no game shown, no reconnect, no lifecycle or health alerts.
+            _callbacks.Subscribe<SteamClient.ConnectedCallback>(OnClaimSessionConnected);
+            _callbacks.Subscribe<SteamClient.DisconnectedCallback>(_ => _running = false);
+            _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnClaimSessionLoggedOn);
+            _callbacks.Subscribe<SteamUser.LoggedOffCallback>(
+                callback => LastError = $"Steam ended the session: {callback.Result}");
+        }
+        else
+        {
+            _callbacks.Subscribe<SteamClient.ConnectedCallback>(OnConnected);
+            _callbacks.Subscribe<SteamClient.DisconnectedCallback>(OnDisconnected);
+            _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
+            _callbacks.Subscribe<SteamUser.LoggedOffCallback>(OnLoggedOff);
+            _callbacks.Subscribe<SteamUser.PlayingSessionStateCallback>(OnPlayingSessionState);
+
+            // Account health: what the CM session pushes after logon.
+            _client.AddHandler(new LimitedAccountHandler());
+            _callbacks.Subscribe<SteamUser.WalletInfoCallback>(OnWalletInfo);
+            _callbacks.Subscribe<SteamApps.VACStatusCallback>(OnVacStatus);
+            _callbacks.Subscribe<LimitedAccountHandler.LimitedAccountCallback>(OnLimitedAccount);
+        }
 
         // Apps that already met their goal are never announced again, so a
         // restart doesn't quietly resume farming them.
@@ -176,7 +199,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
     {
         _runToken = cancellationToken;
 
-        if (_activeApps.Count == 0 && !_account.FarmCards)
+        if (!_claimOnly && _activeApps.Count == 0 && !_account.FarmCards)
         {
             _logger.Information("Every announced app already reached its goal — not connecting");
             _events.Add(_account.Username, "success", "All goals already reached — nothing to farm");
@@ -198,12 +221,34 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             _client.Disconnect();
         });
 
-        _announcer.SetApps(_activeApps);
-        _logger.Information("Connecting to Steam, announcing apps {AppIds}", _activeApps);
         Status = WorkerStatus.Connecting;
 
-        _client.Connect();
+        if (_claimOnly)
+        {
+            _logger.Information("Connecting to Steam to claim free licenses only");
+            _client.Connect();
+        }
+        else
+        {
+            _announcer.SetApps(_activeApps);
+            _logger.Information("Connecting to Steam, announcing apps {AppIds}", _activeApps);
+            _client.Connect();
+            StartSessionLoops(cancellationToken);
+        }
 
+        while (_running)
+        {
+            await _callbacks.RunWaitCallbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        Status = LastError is null ? WorkerStatus.Stopped : WorkerStatus.Error;
+        _logger.Information("Worker stopped");
+    }
+
+    /// <summary>The loops of a presence session: breaks, stats flush, persona, achievements, card farming.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void StartSessionLoops(CancellationToken cancellationToken)
+    {
         if (_account.HumanizeHoursPerDay > 0 || _account.Profile != BehaviorProfile.Custom)
         {
             HumanizeLoopAsync(cancellationToken).LogFailure(_logger, "Humanized breaks stopped on an error");
@@ -217,14 +262,52 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         {
             _farmer.RunAsync(cancellationToken).LogFailure(_logger, "Card farming stopped on an error");
         }
+    }
 
-        while (_running)
+    /// <summary>
+    /// Logs on with the stored refresh token. No LoginID is set, so SteamKit
+    /// sends the host's obfuscated private IP: the owner's own Steam client, on
+    /// another machine, keeps its session.
+    /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void LogOn(string refreshToken) =>
+        _user.LogOn(new SteamUser.LogOnDetails
         {
-            await _callbacks.RunWaitCallbackAsync(CancellationToken.None).ConfigureAwait(false);
+            Username = _account.Username,
+            AccessToken = refreshToken,
+            ShouldRememberPassword = true,
+        });
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnClaimSessionConnected(SteamClient.ConnectedCallback callback)
+    {
+        if (_tokenStore.Load() is not { } refreshToken)
+        {
+            LastError = NoRefreshToken;
+            _client.Disconnect();
+            return;
         }
 
-        Status = LastError is null ? WorkerStatus.Stopped : WorkerStatus.Error;
-        _logger.Information("Worker stopped");
+        LogOn(refreshToken);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnClaimSessionLoggedOn(SteamUser.LoggedOnCallback callback)
+    {
+        if (callback.Result != EResult.OK)
+        {
+            // The token is left alone: a re-link may be writing a new one right now.
+            TokenRejected = SessionRules.IsTokenRejected(callback.Result);
+            LastError = TokenRejected
+                ? $"Steam refused the stored token ({callback.Result}) — re-link the account with a QR code"
+                : $"Steam refused the logon: {callback.Result}";
+            _logger.Warning("Claim-only logon failed: {Result} / {ExtendedResult}", callback.Result, callback.ExtendedResult);
+            return; // DisconnectedCallback follows and ends the session
+        }
+
+        // Persona and avatar only, for the claim's Discord card: no game, no persona state is sent.
+        SteamId64 = _client.SteamID?.ConvertToUInt64();
+        RefreshProfile();
     }
 
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
@@ -237,7 +320,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
         if (_tokenStore.Load() is not { } refreshToken)
         {
             _logger.Error("No stored refresh token — re-link the account with a QR code");
-            LastError = "No refresh token — re-link the account with a QR code";
+            LastError = NoRefreshToken;
             _events.Add(_account.Username, "error", "No refresh token — re-link with a QR code");
             NotifyEvent(
                 "Authentication failed",
@@ -249,12 +332,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
             return;
         }
 
-        _user.LogOn(new SteamUser.LogOnDetails
-        {
-            Username = _account.Username,
-            AccessToken = refreshToken,
-            ShouldRememberPassword = true,
-        });
+        LogOn(refreshToken);
     }
 
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
@@ -1486,8 +1564,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession
 
         try
         {
+            // A claim-only session never writes the token: a re-link may be saving a new one meanwhile.
             SteamKit2.Authentication.AccessTokenGenerateResult result =
-                await _client.Authentication.GenerateAccessTokenForAppAsync(steamId, refreshToken, allowRenewal: true).ConfigureAwait(false);
+                await _client.Authentication.GenerateAccessTokenForAppAsync(steamId, refreshToken, allowRenewal: !_claimOnly).ConfigureAwait(false);
 
             // Steam renews a refresh token nearing its expiry: keep the new one,
             // so the account never needs a new QR scan. The session then logs on

@@ -106,7 +106,7 @@ function PointsCard({ username }: { username: string }): React.JSX.Element {
             {message}
           </p>
           <p className="text-[13px] text-muted-foreground">
-            Free items are also claimed automatically once a day while free-games auto-add is on.
+            Free items are also claimed automatically once a day on every running account.
           </p>
         </>
       )}

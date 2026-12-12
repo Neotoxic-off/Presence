@@ -88,7 +88,6 @@ const LICENSES: api.FreeLicenseResult = {
 
 const CLAIM_ALL: api.ClaimAllResult = {
   accounts: [{ username: "alice", result: LICENSES }],
-  notRunning: ["bob"],
 };
 
 const LINK_START: api.LinkStart = {

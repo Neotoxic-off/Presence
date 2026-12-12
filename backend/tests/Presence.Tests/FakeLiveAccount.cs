@@ -41,6 +41,9 @@ internal sealed class FakeLiveAccount : ILiveAccount
     /// <summary>The whole shop, answered as one page; null = Steam silent.</summary>
     public List<LoyaltyRewardDefinition>? ShopItems { get; set; }
 
+    /// <summary>Whole-shop listings asked for, re-reads of single items left out.</summary>
+    public int ShopReads { get; private set; }
+
     /// <summary>Cost Steam reports when one item is re-read, when it differs from the listing.</summary>
     public Dictionary<uint, long> CurrentCosts { get; } = [];
 
@@ -89,6 +92,8 @@ internal sealed class FakeLiveAccount : ILiveAccount
         string? cursor,
         IReadOnlyList<uint> definitionIds)
     {
+        ShopReads += definitionIds.Count == 0 ? 1 : 0;
+
         if (ShopItems is null)
         {
             return Task.FromResult<CLoyaltyRewards_QueryRewardItems_Response?>(null);

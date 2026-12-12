@@ -9,7 +9,7 @@ namespace Presence.Steam.Insights;
 /// <summary>
 /// Background checks on every logged-on account: new sign-ins every 6 hours
 /// (and right after logon), borrowed family games at logon, and the daily
-/// claim of free Points Shop items while free-games auto-claim is on.
+/// claim of free Points Shop items, whatever the free-games auto-add setting.
 /// </summary>
 internal sealed class InsightsWatcher
 {
@@ -18,8 +18,8 @@ internal sealed class InsightsWatcher
     public static readonly TimeSpan PointsClaimInterval = TimeSpan.FromHours(24);
 
     private readonly ILiveAccounts _accounts;
-    private readonly KnownSignInStore _knownSignIns;
-    private readonly Func<bool> _autoClaim;
+    private readonly AccountIdStore _knownSignIns;
+    private readonly PointsShop _pointsShop;
     private readonly TimeProvider _clock;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastSignInCheck = new(StringComparer.OrdinalIgnoreCase);
@@ -27,14 +27,14 @@ internal sealed class InsightsWatcher
 
     public InsightsWatcher(
         ILiveAccounts accounts,
-        KnownSignInStore knownSignIns,
-        Func<bool> autoClaim,
+        AccountIdStore knownSignIns,
+        PointsShop pointsShop,
         TimeProvider clock,
         ILogger logger)
     {
         _accounts = accounts;
         _knownSignIns = knownSignIns;
-        _autoClaim = autoClaim;
+        _pointsShop = pointsShop;
         _clock = clock;
         _logger = logger;
     }
@@ -75,10 +75,10 @@ internal sealed class InsightsWatcher
                 await CheckSignInsAsync(account).ConfigureAwait(false);
             }
 
-            if (_autoClaim() && Since(_lastPointsClaim, username, now) >= PointsClaimInterval)
+            if (Since(_lastPointsClaim, username, now) >= PointsClaimInterval)
             {
                 _lastPointsClaim[username] = now;
-                await ClaimFreePointsItemsAsync(account, now).ConfigureAwait(false);
+                await ClaimFreePointsItemsAsync(account).ConfigureAwait(false);
             }
         }
     }
@@ -121,20 +121,24 @@ internal sealed class InsightsWatcher
         await _knownSignIns.SetAsync(account.Username, TokenIds(tokens)).ConfigureAwait(false);
     }
 
-    private async Task ClaimFreePointsItemsAsync(ILiveAccount account, DateTimeOffset now)
+    /// <summary>Notifies once per account, and only for items it did not own before.</summary>
+    private async Task ClaimFreePointsItemsAsync(ILiveAccount account)
     {
-        if (await PointsShop.ClaimAsync(account, now).ConfigureAwait(false) is not { } result)
+        if (await _pointsShop.ClaimAsync(account).ConfigureAwait(false) is not { } result)
         {
             return;
         }
 
         _logger.Information("{Account}: Points Shop auto-claim — {Message}", account.Username, result.Message);
 
-        foreach (string item in result.Claimed)
+        if (result.Claimed.Count == 0)
         {
-            account.AddEvent("success", $"Free Points Shop item claimed — {item}");
-            account.Notify("🎁 Free Points Shop item", item, DiscordNotifier.Green);
+            return;
         }
+
+        string items = string.Join(", ", result.Claimed);
+        account.AddEvent("success", $"Free Points Shop items claimed — {items}");
+        account.Notify("🎁 Free Points Shop items", items, DiscordNotifier.Green);
     }
 
     private static TimeSpan Since(ConcurrentDictionary<string, DateTimeOffset> last, string username, DateTimeOffset now) =>

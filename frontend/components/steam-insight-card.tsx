@@ -130,9 +130,21 @@ export function InsightCard<T>({
       </div>
       <div className="flex flex-col gap-3 px-3.5 py-3">
         {insight.state === "loading" && (
-          <p role="status" className="text-[13px] text-muted-foreground">
-            Loading…
-          </p>
+          <div role="status" className="flex flex-col gap-2">
+            <span className="sr-only">Loading…</span>
+            <div
+              aria-hidden
+              className="h-6 w-1/3 rounded-sm bg-secondary motion-safe:animate-pulse"
+            />
+            <div
+              aria-hidden
+              className="h-3 w-3/4 rounded-sm bg-secondary motion-safe:animate-pulse"
+            />
+            <div
+              aria-hidden
+              className="h-3 w-1/2 rounded-sm bg-secondary motion-safe:animate-pulse"
+            />
+          </div>
         )}
         {insight.state === "failed" && (
           <FailureState failure={insight.failure} pending={pending} onRetry={reload} />

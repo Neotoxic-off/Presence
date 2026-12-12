@@ -75,7 +75,7 @@ public sealed class FreeGamesClaimSummaryTests
         FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Dlc(1, 100), Promo(2, 502)]);
 
         Assert.Equal([2u], claimer.LastAppIds);
-        Assert.Equal([100u], Assert.Single(claimer.OwnedCalls));
+        Assert.Equal([1u, 2u, 100u], Assert.Single(claimer.OwnedCalls));
         Assert.Equal([1u], result.NeedsBaseGame);
         Assert.Equal("added 1 game(s) to alice; Game 1 — needs the base game Base 100", result.Message);
     }
@@ -155,16 +155,14 @@ public sealed class FreeGamesClaimSummaryTests
     }
 
     [Fact]
-    public async Task ClaimOnRunningAccounts_ClaimsEachRunningAccountInTurn()
+    public async Task ClaimOnAccounts_ClaimsEachAccountInTurnThroughItsSession()
     {
-        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []))
-        {
-            RunningUsernames = ["alice", "bob"],
-        };
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []));
 
         IReadOnlyList<AccountClaimResult> claims =
-            await FreeGamesEndpoints.ClaimOnRunningAccountsAsync(claimer, [Promo(1, 501)], CancellationToken.None);
+            await FreeGamesEndpoints.ClaimOnAccountsAsync(claimer, ["alice", "bob"], [Promo(1, 501)], CancellationToken.None);
 
+        Assert.Equal(["alice", "bob"], claimer.SessionUsernames);
         Assert.Equal(["alice", "bob"], claimer.ClaimedUsernames);
         Assert.Equal(
             ["added 1 game(s) to alice", "added 1 game(s) to bob"],
@@ -172,13 +170,132 @@ public sealed class FreeGamesClaimSummaryTests
     }
 
     [Fact]
-    public async Task ClaimOnRunningAccounts_WhenCancelled_ClaimsNothing()
+    public async Task ClaimOnAccounts_AnAccountThatCannotLogOn_GetsItsReasonAndTheNextStillClaims()
     {
-        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "unused")) { RunningUsernames = ["alice"] };
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []))
+        {
+            Refusals = new Dictionary<string, string> { ["bob"] = "Steam refused the logon: AccessDenied" },
+        };
+
+        IReadOnlyList<AccountClaimResult> claims =
+            await FreeGamesEndpoints.ClaimOnAccountsAsync(claimer, ["alice", "bob", "carol"], [Promo(1, 501)], CancellationToken.None);
+
+        Assert.Equal(["alice", "carol"], claimer.ClaimedUsernames);
+        Assert.Equal(
+            [(true, "added 1 game(s) to alice"), (false, "Steam refused the logon: AccessDenied"), (true, "added 1 game(s) to carol")],
+            claims.Select(claim => (claim.Result.Ok, claim.Result.Message)));
+    }
+
+    [Theory]
+    [InlineData(new uint[] { 1 }, false, "Nothing added — Game 1 — already in bob's library")]
+    [InlineData(new uint[0], true, "added 1 game(s) to bob")]
+    public async Task ClaimOnAccounts_StoppedAccount_IsLoggedOnOnlyWhenItsLastReadLibraryLeavesAGame(
+        uint[] lastLibrary, bool loggedOn, string message)
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []))
+        {
+            Known = new Dictionary<string, uint[]> { ["bob"] = lastLibrary },
+        };
+
+        IReadOnlyList<AccountClaimResult> claims =
+            await FreeGamesEndpoints.ClaimOnAccountsAsync(claimer, ["bob"], [Promo(1, 501)], CancellationToken.None);
+
+        Assert.Equal(loggedOn, claimer.SessionUsernames.Count == 1);
+        Assert.Equal((true, message), (claims[0].Result.Ok, claims[0].Result.Message));
+    }
+
+    [Fact]
+    public async Task ClaimOnAccounts_StoppedAccountKnownToLackTheBaseGame_IsNotLoggedOnForTheDlc()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "unused"))
+        {
+            Known = new Dictionary<string, uint[]> { ["bob"] = [] },
+        };
+
+        IReadOnlyList<AccountClaimResult> claims =
+            await FreeGamesEndpoints.ClaimOnAccountsAsync(claimer, ["bob"], [Dlc(1, 100)], CancellationToken.None);
+
+        Assert.Empty(claimer.SessionUsernames);
+        Assert.Equal([1u], claims[0].Result.NeedsBaseGame);
+    }
+
+    [Fact]
+    public async Task ClaimOnAccounts_RunningAccount_ClaimsLiveEvenWithAKnownLibrary()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "Added"))
+        {
+            RunningUsernames = ["alice"],
+            Known = new Dictionary<string, uint[]> { ["alice"] = [1] },
+        };
+
+        await FreeGamesEndpoints.ClaimOnAccountsAsync(claimer, ["alice"], [Promo(1, 501)], CancellationToken.None);
+
+        Assert.Equal(["alice"], claimer.SessionUsernames);
+    }
+
+    [Fact]
+    public async Task ClaimOnAccounts_WhenCancelled_ClaimsNothing()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "unused"));
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => FreeGamesEndpoints.ClaimOnRunningAccountsAsync(claimer, [Promo(1, 501)], new CancellationToken(true)));
-        Assert.Equal(0, claimer.Calls);
+            () => FreeGamesEndpoints.ClaimOnAccountsAsync(claimer, ["alice"], [Promo(1, 501)], new CancellationToken(true)));
+        Assert.Empty(claimer.SessionUsernames);
+    }
+
+    [Fact]
+    public async Task AutoClaim_StoppedAccount_IsLoggedOnOnlyWhenTheListGainsAGame()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "Added")) { RunningUsernames = ["alice"] };
+        AutoClaimOffers offers = new();
+
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["alice", "bob"], offers, [Promo(1, 501)], CancellationToken.None);
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["alice", "bob"], offers, [Promo(1, 501)], CancellationToken.None);
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["alice", "bob"], offers, [Promo(1, 501), Promo(2, 502)], CancellationToken.None);
+
+        Assert.Equal(["alice", "bob", "alice", "alice", "bob"], claimer.SessionUsernames);
+    }
+
+    [Fact]
+    public async Task AutoClaim_StoppedAccountThatCouldNotLogOn_IsRetriedAtTheNextSweep()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "Added"))
+        {
+            Refusals = new Dictionary<string, string> { ["bob"] = "Steam did not log the account on within 30 s" },
+        };
+        AutoClaimOffers offers = new();
+
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, [Promo(1, 501)], CancellationToken.None);
+        claimer.Refusals.Clear();
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, [Promo(1, 501)], CancellationToken.None);
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, [Promo(1, 501)], CancellationToken.None);
+
+        Assert.Equal(["bob", "bob"], claimer.SessionUsernames);
+    }
+
+    [Fact]
+    public async Task AutoClaim_ListGainingOnlyAStoreOnlyPromotion_LeavesTheStoppedAccountAlone()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "Added"));
+        AutoClaimOffers offers = new();
+
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, [Promo(1, 501)], CancellationToken.None);
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, [Promo(1, 501), Promo(2, null)], CancellationToken.None);
+
+        Assert.Equal(["bob"], claimer.SessionUsernames);
+    }
+
+    [Fact]
+    public async Task AutoClaim_AccountOfferedWhileRunning_IsNotLoggedOnAgainOnceStopped()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "Added")) { RunningUsernames = ["alice"] };
+        AutoClaimOffers offers = new();
+
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["alice"], offers, [Promo(1, 501)], CancellationToken.None);
+        claimer.RunningUsernames = [];
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["ALICE"], offers, [Promo(1, 501)], CancellationToken.None);
+
+        Assert.Equal(["alice"], claimer.SessionUsernames);
     }
 
     [Fact]
@@ -237,7 +354,15 @@ public sealed class FreeGamesClaimSummaryTests
 
         public List<IReadOnlyList<uint>> OwnedCalls { get; } = [];
 
-        public IReadOnlyList<string> RunningUsernames { get; init; } = [];
+        public IReadOnlyList<string> RunningUsernames { get; set; } = [];
+
+        /// <summary>Last read library of each account; an account missing here is unknown.</summary>
+        public Dictionary<string, uint[]> Known { get; init; } = [];
+
+        /// <summary>Accounts whose session cannot open, and why.</summary>
+        public Dictionary<string, string> Refusals { get; init; } = [];
+
+        public List<string> SessionUsernames { get; } = [];
 
         public List<string> ClaimedUsernames { get; } = [];
 
@@ -265,6 +390,21 @@ public sealed class FreeGamesClaimSummaryTests
         {
             OwnedCalls.Add(appIds);
             return Task.FromResult(Owned);
+        }
+
+        public IReadOnlyList<uint>? KnownOwnedAmong(string username, IReadOnlyList<uint> appIds) =>
+            Known.TryGetValue(username, out uint[]? owned) ? [.. appIds.Where(owned.Contains)] : null;
+
+        public async Task<FreeLicenseResult> WithClaimSessionAsync(
+            string username,
+            Func<Task<FreeLicenseResult>> claim,
+            CancellationToken cancellationToken)
+        {
+            SessionUsernames.Add(username);
+
+            return Refusals.TryGetValue(username, out string? reason)
+                ? new FreeLicenseResult(false, [], reason)
+                : await claim();
         }
     }
 }

@@ -14,7 +14,7 @@ export function freeGameKind(game: Pick<FreeGame, "permanentlyFree" | "packageId
   return game.packageId ? "giveaway" : "store-only";
 }
 
-/** One running account's library; `undefined` when it could not be read (unknown, not empty). */
+/** One account's library; `undefined` when it was never read (unknown, not empty). */
 export type Library = readonly number[] | undefined;
 
 type ClaimInput = Pick<FreeGame, "appId" | "permanentlyFree" | "packageId" | "baseAppId">;
@@ -34,7 +34,7 @@ function claimableOn(game: ClaimInput, library: Library): boolean {
 }
 
 /**
- * Games "Claim all" can add: those at least one running account (`libraries`,
+ * Games "Claim all" can add: those at least one account (`libraries`,
  * one per account) can still take — no store-only giveaway, nothing already
  * owned, no DLC without its base game.
  */
@@ -46,7 +46,7 @@ export function claimableCount(
 }
 
 /**
- * A game's tile across the running accounts: `in-library` once every one owns
+ * A game's tile across every account: `in-library` once every one owns
  * it, `needs-base` when none that lacks it can take it for want of the base
  * game, `open` otherwise (its kind tells how it is claimed).
  */
@@ -77,9 +77,6 @@ export function claimSummary(result: ClaimAllResult): string {
   ];
   if (failed > 0) {
     parts.push(`${String(failed)} failed`);
-  }
-  if (result.notRunning.length > 0) {
-    parts.push(`${String(result.notRunning.length)} not running`);
   }
   return parts.join(" · ");
 }

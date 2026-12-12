@@ -20,7 +20,10 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   other, the same way ArchiSteamFarm does. The inventory card counts your
   cards, boosters and gems and estimates their market value.
 - **Free stuff on autopilot.** Steam games and DLC at 100 % off are added to
-  every account and free Points Shop items are claimed daily.
+  every account in Presence, running or stopped: "Claim all" logs a stopped
+  account on just long enough to claim, without showing it in-game. Free
+  Points Shop items are claimed daily on every running account, whatever the
+  auto-add setting.
 - **Account security.** See every device signed in to each account, revoke the
   ones you don't know, and get a Discord alert on any new sign-in. Steam Guard,
   Family View, VAC bans, limited status and wallet at a glance.
@@ -94,7 +97,7 @@ Discord webhooks and backup / restore live on the **Settings** page.
 | `ADMIN_KEY` | **required** | Login key, at least 16 characters |
 | `PRESENCE_PORT` | `1010` | Port of the web UI when built from source (with the image, edit `ports:`) |
 | `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" webhook, on the first start of a version with the Settings page; ignored after that |
-| `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games, DLC and Points Shop items on from the start |
+| `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games and DLC on from the start (free Points Shop items are always claimed) |
 | `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens |
 
 All data lives in the `presence-data` volume.

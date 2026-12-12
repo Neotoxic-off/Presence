@@ -85,10 +85,10 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
     {
         private readonly CancellationTokenSource _stop = new();
 
-        public ManagedWorker(SteamPresenceWorker worker, ILogger logger)
+        public ManagedWorker(SteamPresenceWorker worker, Func<SteamPresenceWorker, CancellationToken, Task> run, ILogger logger)
         {
             Worker = worker;
-            RunTask = Task.Run(() => worker.RunAsync(_stop.Token));
+            RunTask = Task.Run(() => run(worker, _stop.Token));
             RunTask.LogFailure(logger, "Worker crashed");
         }
 
@@ -133,7 +133,31 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         _gameNames = new GameNameResolver(
             Path.Combine(dataDir, "gamenames.json"), httpClientFactory.CreateClient(), logger);
         _events = new EventLog(Path.Combine(dataDir, "events.json"), clock, logger);
+        ClaimSessionFactory = CreateClaimSession;
     }
+
+    /// <summary>How long a claim-only session may take to log on and read the license list.</summary>
+    public static readonly TimeSpan ClaimLogonTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>Opens the claim-only session of a stopped account; tests swap in a fake.</summary>
+    public Func<AccountRecord, IClaimOnlySession> ClaimSessionFactory { get; init; }
+
+    /// <summary>Claim-only sessions in progress, opened or not yet; guarded by <see cref="_gate"/>.</summary>
+    private readonly Dictionary<string, IClaimOnlySession> _claimSessions = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// username → app id → owned, at the last library read (live or claim-only)
+    /// plus what claims added since; guarded by <see cref="_gate"/>. In memory only:
+    /// after a restart a stopped account's library is unknown until its next session.
+    /// </summary>
+    private readonly Dictionary<string, Dictionary<uint, bool>> _knownLibraries = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>username → token file write time and reason of a claim-only logon Steam refused; guarded by <see cref="_gate"/>.</summary>
+    private readonly Dictionary<string, (DateTime? WrittenAt, string Reason)> _rejectedTokens = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Runs a started worker; tests swap in one that never opens a Steam CM session.</summary>
+    public Func<SteamPresenceWorker, CancellationToken, Task> RunWorker { get; init; } =
+        (worker, cancellationToken) => worker.RunAsync(cancellationToken);
 
     private readonly DiscordNotifier _notifier;
     private readonly GameNameResolver _gameNames;
@@ -166,6 +190,12 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             }
 
             _workers.Clear();
+
+            // Normally logged off by StopAllAsync already; a second DisposeAsync is a no-op.
+            foreach (IClaimOnlySession session in _claimSessions.Values)
+            {
+                session.DisposeAsync().AsTask().LogFailure(_logger, "Claim-only session did not log off");
+            }
         }
 
         _stats.Dispose();
@@ -493,53 +523,263 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
     }
 
     /// <summary>
-    /// Claims the free-to-play licenses of the given apps on a running account.
-    /// Only the ids passed in are requested — no catalog is walked.
-    /// <paramref name="freePackages"/> (app id → free package id) lets a
-    /// free-to-keep promotion fall back to the store-side claim.
+    /// Claims the free-to-play licenses of the given apps on a running account,
+    /// or on one in a claim-only session. Only the ids passed in are requested —
+    /// no catalog is walked. <paramref name="freePackages"/> (app id → free
+    /// package id) lets a free-to-keep promotion fall back to the store-side claim.
     /// </summary>
     public async Task<FreeLicenseResult> RequestFreeLicensesAsync(
         string username,
         IReadOnlyList<uint> appIds,
         IReadOnlyDictionary<uint, uint>? freePackages = null)
     {
-        SteamPresenceWorker? worker;
+        ILicenseSession? session;
 
         lock (_gate)
         {
-            worker = _workers.TryGetValue(username, out ManagedWorker? managed)
-                && !managed.RunTask.IsCompleted
-                    ? managed.Worker
-                    : null;
+            session = _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted
+                ? managed.Worker
+                : _claimSessions.GetValueOrDefault(username);
         }
 
-        return worker is null
+        return session is null
             ? new FreeLicenseResult(false, [], "Account is not running — start it first")
-            : await worker.RequestFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
+            : await session.RequestFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<uint>>> OwnedAppsAsync(
         IReadOnlyList<uint> appIds,
         IReadOnlyDictionary<uint, uint>? freePackages)
     {
-        List<(string Username, SteamPresenceWorker Worker)> running;
+        List<(string Username, ILicenseSession Session)> live;
 
         lock (_gate)
         {
-            running = _workers
-                .Where(entry => !entry.Value.RunTask.IsCompleted)
-                .Select(entry => (entry.Key, entry.Value.Worker))
-                .ToList();
+            live = LiveLicenseSessions();
         }
 
         // One Steam read per account, all at once: a slow account must not hold up the others.
         IReadOnlyList<uint>?[] owned = await Task.WhenAll(
-            running.Select(entry => entry.Worker.OwnedAmongAsync(appIds, freePackages))).ConfigureAwait(false);
+            live.Select(entry => entry.Session.OwnedAmongAsync(appIds, freePackages))).ConfigureAwait(false);
 
-        return running
-            .Select((entry, index) => (entry.Username, Owned: owned[index]))
-            .Where(entry => entry.Owned is not null)
-            .ToDictionary(entry => entry.Username, entry => entry.Owned ?? [], StringComparer.OrdinalIgnoreCase);
+        lock (_gate)
+        {
+            foreach (((string username, _), IReadOnlyList<uint>? read) in live.Zip(owned))
+            {
+                if (read is not null)
+                {
+                    RememberLocked(username, appIds, read);
+                }
+            }
+
+            // Live reads were just remembered: a stopped account answers from its last read.
+            return _knownLibraries.Keys
+                .Select(username => (Username: username, Owned: KnownOwnedAmongLocked(username, appIds)))
+                .Where(entry => entry.Owned is not null)
+                .ToDictionary(
+                    entry => entry.Username,
+                    IReadOnlyList<uint> (entry) => entry.Owned ?? [],
+                    StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    public IReadOnlyList<uint>? KnownOwnedAmong(string username, IReadOnlyList<uint> appIds)
+    {
+        lock (_gate)
+        {
+            return KnownOwnedAmongLocked(username, appIds);
+        }
+    }
+
+    /// <summary>Call under <see cref="_gate"/>.</summary>
+    private List<uint>? KnownOwnedAmongLocked(string username, IReadOnlyList<uint> appIds) =>
+        _knownLibraries.TryGetValue(username, out Dictionary<uint, bool>? known) && appIds.All(known.ContainsKey)
+            ? [.. appIds.Where(appId => known[appId])]
+            : null;
+
+    /// <summary>Call under <see cref="_gate"/>.</summary>
+    private void RememberLocked(string username, IEnumerable<uint> appIds, IReadOnlyCollection<uint> owned)
+    {
+        if (!_knownLibraries.TryGetValue(username, out Dictionary<uint, bool>? known))
+        {
+            known = [];
+            _knownLibraries[username] = known;
+        }
+
+        foreach (uint appId in appIds)
+        {
+            known[appId] = owned.Contains(appId);
+        }
+    }
+
+    /// <summary>What a claim added is owned from now on, even once the account stops.</summary>
+    private FreeLicenseResult Learned(string username, FreeLicenseResult result)
+    {
+        lock (_gate)
+        {
+            RememberLocked(username, result.Granted, result.Granted);
+        }
+
+        return result;
+    }
+
+    /// <summary>Running workers, then claim-only sessions. Call under <see cref="_gate"/>.</summary>
+    private List<(string Username, ILicenseSession Session)> LiveLicenseSessions() =>
+    [
+        .. _workers
+            .Where(entry => !entry.Value.RunTask.IsCompleted)
+            .Select(entry => (entry.Key, (ILicenseSession)entry.Value.Worker)),
+        .. _claimSessions.Select(entry => (entry.Key, (ILicenseSession)entry.Value)),
+    ];
+
+    /// <summary>True while a claim-only session holds the account: starting or deleting it waits.</summary>
+    public bool IsClaiming(string username)
+    {
+        lock (_gate)
+        {
+            return _claimSessions.ContainsKey(username);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="claim"/> on the account: on its live worker when it
+    /// runs (or is starting), else in a short claim-only session that logs on
+    /// with the stored token, claims, then logs off — the account stays stopped
+    /// and never shows in-game. A stopped account that cannot be reached comes
+    /// back as a failed result that says why.
+    /// </summary>
+    public async Task<FreeLicenseResult> WithClaimSessionAsync(
+        string username,
+        Func<Task<FreeLicenseResult>> claim,
+        CancellationToken cancellationToken)
+    {
+        AccountRecord? account = _repository.Find(username);
+        string? refusal = account is null ? $"Unknown account '{username}'" : ClaimSessionRefusal(username);
+        IClaimOnlySession? session = null;
+        bool live;
+
+        // One decision under the lock: the account runs, or it gets this host's
+        // only session for it — two with the same LoginID would kick each other off.
+        lock (_gate)
+        {
+            live = _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted;
+
+            if (!live && refusal is null && account is not null && !_claimSessions.ContainsKey(username))
+            {
+                session = ClaimSessionFactory(account);
+                _claimSessions[username] = session;
+            }
+        }
+
+        if (live)
+        {
+            return Learned(username, await claim().WaitAsync(cancellationToken).ConfigureAwait(false));
+        }
+
+        if (session is null)
+        {
+            return Unclaimed(refusal ?? "A claim is already running on this account");
+        }
+
+        try
+        {
+            return Learned(username, await ClaimInSessionAsync(username, session, claim, cancellationToken).ConfigureAwait(false));
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _claimSessions.Remove(username);
+            }
+
+            await session.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Logs on within <see cref="ClaimLogonTimeout"/>, then claims.</summary>
+    private async Task<FreeLicenseResult> ClaimInSessionAsync(
+        string username,
+        IClaimOnlySession session,
+        Func<Task<FreeLicenseResult>> claim,
+        CancellationToken cancellationToken)
+    {
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<ClaimLogonFailure?> open = session.OpenAsync();
+        Task first = await Task.WhenAny(open, Task.Delay(ClaimLogonTimeout, _clock, timer.Token)).ConfigureAwait(false);
+        await timer.CancelAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (first != open)
+        {
+            return Unclaimed($"Steam did not log the account on within {ClaimLogonTimeout.TotalSeconds:0} s");
+        }
+
+        if (await open.ConfigureAwait(false) is not { } failure)
+        {
+            return await claim().WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (failure.TokenRejected)
+        {
+            DateTime? writtenAt = TokenWrittenAt(username);
+
+            lock (_gate)
+            {
+                _rejectedTokens[username] = (writtenAt, failure.Reason);
+            }
+        }
+
+        return Unclaimed(failure.Reason);
+    }
+
+    /// <summary>
+    /// Why a stopped account cannot open a claim-only session; null when it
+    /// can. A token Steam refused is not tried again until a re-link writes a new one.
+    /// </summary>
+    private string? ClaimSessionRefusal(string username)
+    {
+        string? health = GetTokenHealth(username).State switch
+        {
+            TokenHealth.Missing => "No refresh token — re-link the account with a QR code",
+            TokenHealth.Expired => "Refresh token expired — re-link the account with a QR code",
+            _ => null,
+        };
+
+        if (health is not null)
+        {
+            return health;
+        }
+
+        DateTime? writtenAt = TokenWrittenAt(username);
+
+        lock (_gate)
+        {
+            return _rejectedTokens.TryGetValue(username, out (DateTime? WrittenAt, string Reason) rejected)
+                && rejected.WrittenAt == writtenAt
+                    ? rejected.Reason
+                    : null;
+        }
+    }
+
+    private DateTime? TokenWrittenAt(string username)
+    {
+        try
+        {
+            return File.GetLastWriteTimeUtc(Path.Combine(_options.TokenDirectory, $"{username}.token"));
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private static FreeLicenseResult Unclaimed(string reason) => new(false, [], reason);
+
+    /// <summary>A claim-only worker: same token store, notifier and claim-failure memory as the account's own worker.</summary>
+    private ClaimOnlySession CreateClaimSession(AccountRecord account)
+    {
+        ILogger accountLogger = _logger.ForContext("Account", account.Username);
+        return new ClaimOnlySession(NewWorker(account, accountLogger, claimOnly: true), accountLogger);
     }
 
     public ILiveAccount? FindLive(string username)
@@ -608,28 +848,46 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
                 return true; // already running
             }
 
-            ILogger accountLogger = _logger.ForContext("Account", account.Username);
-
-            ITokenStore tokenStore = TokenStoreFor(account.Username, accountLogger);
-            IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(
-                [account.AppId, .. account.ExtraAppIds],
-                account.RichPresence,
-                account.CustomGameTitle,
-                wait => Task.Delay(wait),
-                accountLogger);
-
-            SteamPresenceWorker worker = new(
-                account, _options.ReconnectDelay, tokenStore, announcer, _stats, _notifier, _gameNames, _events, _achievementRates, accountLogger)
+            if (_claimSessions.ContainsKey(username))
             {
-                FirstLogon = () => FirstLogonHandler?.Invoke(username) ?? Task.CompletedTask,
-                ClaimFailures = _claimFailures.GetOrAdd(username, static _ => new ReportedClaimFailures()),
-            };
+                return false; // a second logon from this host would kick the claim-only session off
+            }
+
+            ILogger accountLogger = _logger.ForContext("Account", account.Username);
+            SteamPresenceWorker worker = NewWorker(account, accountLogger, claimOnly: false);
+            worker.FirstLogon = () => FirstLogonHandler?.Invoke(username) ?? Task.CompletedTask;
 
             existing?.Dispose();
-            _workers[username] = new ManagedWorker(worker, accountLogger);
+            _workers[username] = new ManagedWorker(worker, RunWorker, accountLogger);
             _logger.Information("Started worker for {Account}", account.Username);
             return true;
         }
+    }
+
+    private SteamPresenceWorker NewWorker(AccountRecord account, ILogger accountLogger, bool claimOnly)
+    {
+        IGamePresenceAnnouncer announcer = new GamePresenceAnnouncer(
+            [account.AppId, .. account.ExtraAppIds],
+            account.RichPresence,
+            account.CustomGameTitle,
+            wait => Task.Delay(wait),
+            accountLogger);
+
+        return new SteamPresenceWorker(
+            account,
+            _options.ReconnectDelay,
+            TokenStoreFor(account.Username, accountLogger),
+            announcer,
+            _stats,
+            _notifier,
+            _gameNames,
+            _events,
+            _achievementRates,
+            accountLogger,
+            claimOnly)
+        {
+            ClaimFailures = _claimFailures.GetOrAdd(account.Username, static _ => new ReportedClaimFailures()),
+        };
     }
 
     public async Task<bool> StopAsync(string username)
@@ -653,8 +911,14 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         return true;
     }
 
-    public async Task DeleteAsync(string username)
+    /// <summary>Stops the account and deletes its token and stats; false, and nothing deleted, while a claim-only session holds it.</summary>
+    public async Task<bool> DeleteAsync(string username)
     {
+        if (IsClaiming(username))
+        {
+            return false;
+        }
+
         await StopAsync(username).ConfigureAwait(false);
 
         lock (_gate)
@@ -663,10 +927,14 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             {
                 removed.Dispose();
             }
+
+            _knownLibraries.Remove(username);
+            _rejectedTokens.Remove(username);
         }
 
         TokenStoreFor(username, _logger.ForContext("Account", username)).Delete();
         _stats.Delete(username);
+        return true;
     }
 
     /// <summary>
@@ -841,15 +1109,19 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
     }
 
+    /// <summary>Stops every worker and logs off every claim-only session; their claims end with the reason.</summary>
     public async Task StopAllAsync()
     {
         List<string> usernames;
+        List<IClaimOnlySession> claiming;
 
         lock (_gate)
         {
             usernames = _workers.Keys.ToList();
+            claiming = [.. _claimSessions.Values];
         }
 
         await Task.WhenAll(usernames.Select(StopAsync)).ConfigureAwait(false);
+        await Task.WhenAll(claiming.Select(session => session.DisposeAsync().AsTask())).ConfigureAwait(false);
     }
 }

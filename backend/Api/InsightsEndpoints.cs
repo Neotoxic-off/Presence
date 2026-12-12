@@ -36,15 +36,15 @@ internal static class InsightsEndpoints
                     _ => SteamDidNotAnswer("the revoke"),
                 }));
 
-        group.MapGet("/points", ([AsParameters] LiveAccountRoute route, TimeProvider clock) =>
+        group.MapGet("/points", ([AsParameters] LiveAccountRoute route, PointsShop shop) =>
             WithLiveAccountAsync(route, async account =>
-                await PointsShop.ReadAsync(account, clock.GetUtcNow()).ConfigureAwait(false) is { } points
+                await shop.ReadAsync(account).ConfigureAwait(false) is { } points
                     ? Results.Ok(points)
                     : SteamDidNotAnswer("the Points Shop")));
 
-        group.MapPost("/points/claim", ([AsParameters] LiveAccountRoute route, TimeProvider clock) =>
+        group.MapPost("/points/claim", ([AsParameters] LiveAccountRoute route, PointsShop shop) =>
             WithLiveAccountAsync(route, async account =>
-                await PointsShop.ClaimAsync(account, clock.GetUtcNow()).ConfigureAwait(false) is { } claim
+                await shop.ClaimAsync(account).ConfigureAwait(false) is { } claim
                     ? Results.Ok(claim)
                     : SteamDidNotAnswer("the Points Shop")));
 
