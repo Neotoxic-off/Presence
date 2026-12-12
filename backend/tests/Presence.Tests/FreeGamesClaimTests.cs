@@ -46,9 +46,26 @@ public sealed class FreeGamesClaimTests
         Assert.Equal(new FreeGame(440, "Team Fortress 2", true, Now.ToString("O")), game);
     }
 
+    [Fact]
+    public void A_full_discount_dlc_is_free_to_keep_even_when_steam_flags_it_free()
+    {
+        // Trimmed from the live appdetails of Dying Light - Hellraid (Dec 2026).
+        FreeGame? game = Parse(
+            1300710,
+            """
+            {"1300710":{"success":true,"data":{"type":"dlc","name":"Dying Light - Hellraid","is_free":true,
+              "price_overview":{"initial":999,"final":299,"discount_percent":100},
+              "package_groups":[{"subs":[
+                {"packageid":1963242,"price_in_cents_with_discount":0},
+                {"packageid":453706,"price_in_cents_with_discount":299}]}]}}}
+            """);
+
+        Assert.Equal(new FreeGame(1300710, "Dying Light - Hellraid", false, Now.ToString("O"), 1963242), game);
+    }
+
     [Theory]
     [InlineData("""{"9":{"success":true,"data":{"type":"game","name":"Paid","price_overview":{"discount_percent":50}}}}""")]
-    [InlineData("""{"9":{"success":true,"data":{"type":"dlc","name":"Free DLC","is_free":true}}}""")]
+    [InlineData("""{"9":{"success":true,"data":{"type":"music","name":"Free Soundtrack","is_free":true}}}""")]
     [InlineData("""{"9":{"success":false}}""")]
     [InlineData("""{"9":{"success":true,"data":[]}}""")]
     [InlineData("""{"9":{"success":true,"data":{"type":"game","is_free":"yes","price_overview":{"discount_percent":"100"}}}}""")]

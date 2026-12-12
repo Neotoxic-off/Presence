@@ -5,7 +5,7 @@ using Presence.Notifications;
 namespace Presence.Steam;
 
 /// <summary>
-/// A game Steam is currently giving away or that turned free-to-play.
+/// A game or DLC Steam is currently giving away or that turned free-to-play.
 /// <paramref name="PermanentlyFree"/> tells a plain F2P title from a limited
 /// "free to keep" promotion — the latter is worth claiming today.
 /// <paramref name="PackageId"/> is the free package (sub) the store's "Add to
@@ -45,11 +45,17 @@ internal sealed partial class FreeGamesWatcher(
     /// <summary>Auto-claim state, kept next to the cache so a restart honours it.</summary>
     private sealed record WatcherSettings(bool AutoClaim);
 
-    /// <summary>Store search, JSON envelope with a rendered result list inside.</summary>
+    /// <summary>
+    /// Store search, JSON envelope with a rendered result list inside. No
+    /// category filter: free-to-keep DLC is wanted too, even without the base game.
+    /// </summary>
     private const string SearchUrl =
         "https://store.steampowered.com/search/results/"
-        + "?query&start=0&count=50&dynamic_data=&sort_by=_ASC&category1=998"
+        + "?query&start=0&count=50&dynamic_data=&sort_by=_ASC"
         + "&maxprice=free&specials=1&infinite=1";
+
+    /// <summary>appdetails types worth listing; soundtracks, demos and videos are not.</summary>
+    private static readonly string[] ListedTypes = ["game", "dlc"];
 
     // No filter: the free package sits in package_groups, outside "basic".
     private const string AppDetailsUrl = "https://store.steampowered.com/api/appdetails?appids=";
@@ -259,8 +265,8 @@ internal sealed partial class FreeGamesWatcher(
     }
 
     /// <summary>
-    /// One appdetails answer to a free game, or null when it is not a game or
-    /// costs money: free-to-play titles say so, a giveaway shows a 100 % discount.
+    /// One appdetails answer to a free game or DLC, or null when it is neither
+    /// or costs money: free-to-play titles say so, a giveaway shows a 100 % discount.
     /// </summary>
     public static FreeGame? ParseAppDetails(uint appId, JsonElement root, DateTimeOffset now)
     {
@@ -273,7 +279,7 @@ internal sealed partial class FreeGamesWatcher(
             return null;
         }
 
-        if (data.TryGetProperty("type", out JsonElement type) && type.ToString() != "game")
+        if (data.TryGetProperty("type", out JsonElement type) && !ListedTypes.Contains(type.ToString()))
         {
             return null;
         }
@@ -283,7 +289,7 @@ internal sealed partial class FreeGamesWatcher(
                 ? nameElement.GetString() ?? $"App {appId}"
                 : $"App {appId}";
 
-        bool permanentlyFree =
+        bool isFreeFlag =
             data.TryGetProperty("is_free", out JsonElement isFree) && isFree.ValueKind == JsonValueKind.True;
 
         bool fullDiscount =
@@ -294,7 +300,10 @@ internal sealed partial class FreeGamesWatcher(
             && discount.TryGetInt32(out int percent)
             && percent == 100;
 
-        return permanentlyFree || fullDiscount
+        // Steam also sets is_free during a 100 % promotion; the discount marks it as limited.
+        bool permanentlyFree = isFreeFlag && !fullDiscount;
+
+        return isFreeFlag || fullDiscount
             ? new FreeGame(appId, name, permanentlyFree, now.ToString("O"), FindFreePackage(data))
             : null;
     }
