@@ -614,7 +614,8 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
 
         await managed.StopAsync().ConfigureAwait(false);
-        await Task.WhenAny(managed.RunTask, Task.Delay(TimeSpan.FromSeconds(10))).ConfigureAwait(false);
+        // Waits up to 10 s; neither a timeout nor the worker's own failure fails the stop.
+        await managed.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         _logger.Information("Stopped worker for {Account}", username);
         return true;
     }
