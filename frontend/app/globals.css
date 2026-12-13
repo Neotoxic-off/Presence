@@ -3,11 +3,14 @@
 
 /*
  * "Big Picture" theme: one dark theme, no light variant. Near-black neutral
- * base. Pink is a rare signal: the live dot, one primary action per screen
- * and the in-game number. Lavender, mint and peach mark secondary states.
+ * base. Pink is the live signal only: the live dot, the in-game avatar ring
+ * and the in-game number. The primary action is a white fill.
+ * Status colours, one meaning each: mint = healthy, OK or a discount; peach =
+ * needs action; red = failed or destructive; lavender = meters only.
  * Contrast on --card: foreground 15.9:1, muted 7.7:1, shelf 5.3:1, live 8.9:1,
- * destructive 6.8:1, dark text on primary 8.4:1, input border 3.4:1,
- * white focus outline 19.2:1. On --popover: muted 7.3:1, shelf 5:1.
+ * success 14.5:1, warning 12.9:1, destructive 6.8:1, meter 10.3:1,
+ * dark text on primary 16.6:1, input border 3.4:1, white focus outline 19.2:1.
+ * On --popover: muted 7.3:1, shelf 5:1, success 13.7:1, warning 12.2:1, destructive 6.4:1.
  */
 :root {
   color-scheme: dark;
@@ -17,10 +20,11 @@
   --card-foreground: #ece8f2;
   --popover: #17151c;
   --popover-foreground: #ece8f2;
-  --primary: #ff8cc0;
-  --primary-foreground: #2a0b1c;
+  /* The same white as a checked `.switch`. */
+  --primary: #ece8f2;
+  --primary-foreground: #08070b;
   /* Lighter on hover: the dark label only gains contrast. */
-  --primary-hover: #ffa8d0;
+  --primary-hover: #ffffff;
   --secondary: #1b1821;
   --secondary-foreground: #ece8f2;
   --muted: #1b1821;
@@ -43,9 +47,9 @@
   --mint: #9ff0d0;
   --peach: #ffc9a8;
   --shelf: #8a8399;
-  /* Severity is weight + icon + words, never a hue of its own. */
-  --success: #ece8f2;
-  --warning: #ece8f2;
+  /* Status hues back up the words and icon, never replace them. */
+  --success: var(--mint);
+  --warning: var(--peach);
   --radius: 1rem;
 }
 
@@ -127,11 +131,11 @@
       );
   }
 
-  /* The one focus style, on every control: white outline, soft pink halo. */
+  /* The one focus style, on every control: white outline, soft white halo. */
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
-    box-shadow: 0 0 0 6px rgb(255 140 192 / 0.25);
+    box-shadow: 0 0 0 6px rgb(255 255 255 / 0.12);
   }
 
   /* Browser autofill paints inputs light; keep them on the dark surface. */
@@ -142,6 +146,57 @@
     caret-color: var(--foreground);
     box-shadow: 0 0 0 1000px var(--background) inset;
   }
+
+  /* The open option list takes these colours (Windows Chrome, Firefox), not the page's. */
+  option,
+  optgroup {
+    background-color: var(--popover);
+    color: var(--popover-foreground);
+  }
+}
+
+/* Components layer: size, spacing and colour utilities on the element still win. */
+@layer components {
+  /* Native select without the OS arrow. Chevron stroke is --muted-foreground: a data URL cannot read a var. */
+  .select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a8a1b5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.625rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    cursor: pointer;
+  }
+
+  /* Checkbox: outlined box, white with a dark tick when on, like `.switch`. Tick stroke is --background. */
+  .checkbox {
+    appearance: none;
+    flex-shrink: 0;
+    border: 1px solid var(--input);
+    border-radius: 4px;
+    background-color: var(--secondary);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 100%;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-duration-base) var(--ease-out-expo),
+      border-color var(--transition-duration-base) var(--ease-out-expo);
+  }
+
+  .checkbox:hover:enabled {
+    border-color: var(--meter);
+  }
+
+  .checkbox:checked {
+    border-color: var(--foreground);
+    background-color: var(--foreground);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2308070b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.5l2.5 2.5 5.5-5.5'/%3E%3C/svg%3E");
+  }
+
+  .checkbox:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 }
 
 /* Uppercase, letter-spaced section title, as on a TV shelf. */
@@ -151,6 +206,15 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--shelf);
+}
+
+/* A subhead inside a card: smaller and quieter than a page's shelf title. */
+.card-subhead {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
 }
 
 /* A horizontal row of tiles that snaps; edge to edge on a phone. */
@@ -188,7 +252,7 @@
   );
 }
 
-/* On/off switch: a native checkbox with role="switch". White when on: pink stays the primary action's. */
+/* On/off switch: a native checkbox with role="switch". White when on, like the primary button. */
 .switch {
   appearance: none;
   position: relative;
@@ -236,16 +300,6 @@
 /* Toasts rise above a sticky action bar (the setup wizard's) instead of covering its buttons. */
 :root:has(.sticky-actions) {
   --toast-lift: 4.75rem;
-}
-
-/* Brand mark: the favicon, flat. */
-.brand-mark {
-  background: url("/icon.svg") center / contain no-repeat;
-}
-
-/* Deprecated alias of `text-live` (plain pink, no gradient): only the headline still uses it. */
-.gradient-text {
-  color: var(--live);
 }
 
 /* Edge-to-edge scrollers (tab strips, pill rows) without a visible bar. */

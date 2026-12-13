@@ -17,12 +17,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const LABEL_CLASS = "text-[13px] font-medium text-muted-foreground";
 const HINT_CLASS = "text-[13px] text-muted-foreground";
-
-const SELECT_CLASS =
-  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm transition-colors hover:border-meter disabled:cursor-not-allowed disabled:opacity-50";
 
 const PROFILES: { value: BehaviorProfile; label: string; hint: string }[] = [
   { value: "Custom", label: "Custom", hint: "downtime driven by the daily breaks below" },
@@ -96,21 +95,21 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
           <Label htmlFor="onlineStatus" className={LABEL_CLASS}>
             Online status
           </Label>
-          <select
+          <Select
             id="onlineStatus"
             value={onlineStatus}
             onChange={(event) => {
               const next = event.target.value;
               if (isOnlineStatus(next)) setOnlineStatus(next);
             }}
-            className={SELECT_CLASS}
+            className="w-full"
           >
             {ONLINE_STATUS_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
-          </select>
+          </Select>
           <p className={HINT_CLASS}>
             Invisible and Offline: friends don&apos;t see you, playtime still counts.
           </p>
@@ -120,21 +119,21 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
           <Label htmlFor="profile" className={LABEL_CLASS}>
             Behaviour profile
           </Label>
-          <select
+          <Select
             id="profile"
             value={profile}
             onChange={(event) => {
               const next = event.target.value;
               if (isBehaviorProfile(next)) setProfile(next);
             }}
-            className={SELECT_CLASS}
+            className="w-full"
           >
             {PROFILES.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
-          </select>
+          </Select>
           <p className={HINT_CLASS}>{PROFILES.find((option) => option.value === profile)?.hint}</p>
         </div>
 
@@ -159,9 +158,7 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
         )}
 
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-foreground"
+          <Checkbox
             checked={farmCards}
             onChange={(event) => {
               setFarmCards(event.target.checked);
@@ -172,9 +169,7 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
 
         <div className="space-y-1">
           <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 accent-foreground"
+            <Checkbox
               checked={includeMessageText}
               aria-describedby="includeMessageTextHint"
               onChange={(event) => {

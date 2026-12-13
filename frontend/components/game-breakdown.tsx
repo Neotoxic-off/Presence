@@ -65,9 +65,9 @@ export function GameBreakdown({ games }: { games: GameSlice[] }): React.JSX.Elem
             className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0"
           >
             {row.appId === null ? (
-              <span className="h-[27px] w-[72px] shrink-0" aria-hidden />
+              <span className="h-[45px] w-[120px] shrink-0" aria-hidden />
             ) : (
-              <GameCapsule appId={row.appId} className="h-[27px] w-[72px]" />
+              <GameCapsule appId={row.appId} className="h-[45px] w-[120px]" />
             )}
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-3">

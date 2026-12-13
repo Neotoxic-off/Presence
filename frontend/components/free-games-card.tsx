@@ -21,18 +21,19 @@ import {
 } from "@/lib/free-games";
 import { toast } from "@/lib/toast";
 import { GameCapsule } from "@/components/game-capsule";
-import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
+import { ArtBadge, GameTile, Shelf } from "@/components/game-tile";
 import { ShelfCarousel } from "@/components/shelf-carousel";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 
-/** Each kind's corner pill: its words, tone and how it is claimed. */
+/** Each kind's badge: its words, tone and how it is claimed. */
 const KIND_BADGES: Record<
   FreeGameKind,
-  { label: string; tone: "lavender" | "mint" | "peach"; hint: string }
+  { label: string; tone: "neutral" | "mint" | "peach"; hint: string }
 > = {
   "free-to-play": {
     label: "Free-to-play",
-    tone: "lavender",
+    tone: "neutral",
     hint: "Free-to-play: claimed from here over the Steam session",
   },
   giveaway: {
@@ -50,7 +51,7 @@ const KIND_BADGES: Record<
 /** Shown instead of the kind once every account owns the game: nothing left to claim. */
 const IN_LIBRARY_BADGE = {
   label: "In library",
-  tone: "live",
+  tone: "mint",
   hint: "Already in every account's library",
 } as const;
 
@@ -87,9 +88,9 @@ function FreeGameTile({
       external
       art={<GameCapsule appId={game.appId} variant="hero" />}
       badge={
-        <TileBadge tone={kind.tone} title={kind.hint}>
+        <ArtBadge tone={kind.tone} title={kind.hint}>
           {kind.label}
-        </TileBadge>
+        </ArtBadge>
       }
       name={game.name}
     />
@@ -251,11 +252,10 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
       )}
 
       <label className="flex items-start gap-2 text-[13px] text-muted-foreground">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={autoClaim}
           onChange={(event) => void toggleAutoClaim(event.target.checked)}
-          className="mt-0.5 size-4 shrink-0 accent-[var(--foreground)]"
+          className="mt-0.5"
         />
         Auto-add free games and DLC to every account (a stopped one logs on briefly when a new game
         shows up), and every hour the free DLC of the games each running account owns

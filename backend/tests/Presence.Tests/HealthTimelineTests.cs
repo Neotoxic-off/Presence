@@ -132,6 +132,22 @@ public sealed class HealthTimelineTests : IDisposable
     public void UptimePercent_NothingObserved_IsNull() => Assert.Null(HealthTimeline.UptimePercent([]));
 
     [Fact]
+    public void DailyUptime_SplitsTheWindowIntoSevenSlicesOldestFirst()
+    {
+        DateTimeOffset now = Start.AddDays(7);
+        IReadOnlyList<TimelineSegment> segments =
+        [
+            // Slice 1 only half observed, all connected; slice 0 never observed.
+            new(ConnectionState.Connected, Start.AddDays(1).AddHours(12), Start.AddDays(2)),
+            // Straddles slices 2 and 3: the last 6 h of slice 2 and the first 6 h of slice 3.
+            new(ConnectionState.Disconnected, Start.AddDays(3).AddHours(-6), Start.AddDays(3).AddHours(6)),
+            new(ConnectionState.Connected, Start.AddDays(3).AddHours(6), now),
+        ];
+
+        Assert.Equal([null, 100, 0, 75, 100, 100, 100], HealthTimeline.DailyUptime(segments, now));
+    }
+
+    [Fact]
     public void Reconnects_CountsReturnsToConnected()
     {
         IReadOnlyList<TimelineSegment> segments = HealthTimeline.SegmentsOf(

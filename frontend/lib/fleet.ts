@@ -1,6 +1,13 @@
 // The Admin's fleet metrics: counts and timings only. Mirrors backend/Api/MetricsReport.cs.
 
-import { ensureOk, readJson, TOKEN_STATES, type TokenState } from "@/lib/api";
+import {
+  ACCOUNT_STATUSES,
+  type AccountStatus,
+  ensureOk,
+  readJson,
+  TOKEN_STATES,
+  type TokenState,
+} from "@/lib/api";
 import { tokenLabel } from "@/lib/account-row";
 import { CONNECTION_STATES, type ConnectionState } from "@/lib/insights-plus";
 import {
@@ -16,7 +23,7 @@ import {
 
 export interface AccountMetrics {
   username: string;
-  status: string;
+  status: AccountStatus;
   connection: ConnectionState;
   tokenState: TokenState;
   /** Unix seconds, null when unknown. */
@@ -27,10 +34,13 @@ export interface AccountMetrics {
   /** The last 7 days. */
   reconnects: number;
   uptimePercent: number | null;
+  /** 7 entries, one per 24 hours, oldest first; null for a day without data. */
+  dailyUptime: (number | null)[];
   lastClaimAt: string | null;
 }
 
 export interface WebhookMetrics {
+  id: string;
   name: string;
   kind: string;
   enabled: boolean;
@@ -59,7 +69,7 @@ const isFleetReport: Guard<FleetReport> = objectOf<FleetReport>({
   accounts: arrayOf(
     objectOf<AccountMetrics>({
       username: isString,
-      status: isString,
+      status: oneOf(ACCOUNT_STATUSES),
       connection: oneOf(CONNECTION_STATES),
       tokenState: oneOf(TOKEN_STATES),
       tokenExpiresAt: nullable(isNumber),
@@ -68,11 +78,13 @@ const isFleetReport: Guard<FleetReport> = objectOf<FleetReport>({
       sessionConflicts: isNumber,
       reconnects: isNumber,
       uptimePercent: nullable(isNumber),
+      dailyUptime: arrayOf(nullable(isNumber)),
       lastClaimAt: nullable(isString),
     }),
   ),
   webhooks: arrayOf(
     objectOf<WebhookMetrics>({
+      id: isString,
       name: isString,
       kind: isString,
       enabled: isBoolean,
@@ -92,20 +104,27 @@ export async function getFleetMetrics(): Promise<FleetReport> {
   return readJson(await ensureOk(response), isFleetReport);
 }
 
+/** The status colours: mint OK, peach needs action, red failed, muted no data. */
+export type Tone = "ok" | "action" | "failed" | "none";
+
 export interface FleetAction {
   username: string;
   reason: string;
   /** 0 is the most urgent. */
   rank: number;
+  /** Red when the account is down or cannot log on, peach while it still runs. */
+  tone: Tone;
 }
 
 /** The one thing to fix on the account, worst first; null when it runs fine. */
 function actionOf(account: AccountMetrics, nowMs: number): Omit<FleetAction, "username"> | null {
   const token = tokenLabel(account.tokenState, account.tokenExpiresAt, nowMs);
-  if (account.tokenState === "expired") return { reason: token, rank: 0 };
-  if (account.connection === "Disconnected") return { reason: "Offline", rank: 1 };
-  if (account.connection === "BackingOff") return { reason: "Retrying the connection", rank: 2 };
-  if (account.tokenState === "expiring") return { reason: token, rank: 3 };
+  if (account.tokenState === "expired") return { reason: token, rank: 0, tone: "failed" };
+  if (account.connection === "Disconnected") return { reason: "Offline", rank: 1, tone: "failed" };
+  if (account.connection === "BackingOff") {
+    return { reason: "Retrying the connection", rank: 2, tone: "action" };
+  }
+  if (account.tokenState === "expiring") return { reason: token, rank: 3, tone: "action" };
   return null;
 }
 
@@ -127,19 +146,29 @@ export function healthHref(username: string): string {
   return `/accounts/${encodeURIComponent(username)}?tab=health`;
 }
 
+const UPTIME_OK = 99;
+const UPTIME_ACTION = 90;
+
+/** A day of uptime: mint from 99 %, peach from 90 %, red below, muted without data. */
+export function uptimeTone(percent: number | null): Tone {
+  if (percent === null) return "none";
+  if (percent >= UPTIME_OK) return "ok";
+  return percent >= UPTIME_ACTION ? "action" : "failed";
+}
+
+/** Enabled integrations whose last post failed, in list order. */
+export function failingWebhooks(webhooks: readonly WebhookMetrics[]): WebhookMetrics[] {
+  return webhooks.filter((webhook) => webhook.enabled && webhook.lastOk === false);
+}
+
 /** "All OK", or how many enabled integrations failed their last post; "None" without any enabled. */
 export function webhookSummary(webhooks: readonly WebhookMetrics[]): string {
-  const enabled = webhooks.filter((webhook) => webhook.enabled);
-  const failing = enabled.filter((webhook) => webhook.lastOk === false).length;
-  if (enabled.length === 0) return "None";
-  return failing === 0 ? "All OK" : `${String(failing)} of ${String(enabled.length)} failing`;
+  const enabled = webhooks.filter((webhook) => webhook.enabled).length;
+  const failing = failingWebhooks(webhooks).length;
+  if (enabled === 0) return "None";
+  return failing === 0 ? "All OK" : `${String(failing)} of ${String(enabled)} failing`;
 }
 
 export function formatMegabytes(bytes: number): string {
   return `${String(Math.round(bytes / 1_048_576))} MB`;
-}
-
-/** Bar width in percent of the largest value; 0 when every value is 0. */
-export function barPercent(value: number, max: number): number {
-  return max > 0 ? (value / max) * 100 : 0;
 }

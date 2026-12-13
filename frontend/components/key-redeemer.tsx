@@ -1,10 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound } from "lucide-react";
 
 import {
-  cooldownTime,
   MAX_KEYS,
   outcomeLabel,
   outcomeTone,
@@ -17,10 +15,11 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { RelativeTime } from "@/components/ui/relative-time";
 
 const TONE_CLASS = {
-  success: "bg-mint/15 text-mint",
-  warning: "bg-peach/15 text-peach",
+  success: "bg-success/15 text-success",
+  warning: "bg-warning/15 text-warning",
   muted: "bg-secondary text-muted-foreground",
 } as const;
 
@@ -62,8 +61,8 @@ export function KeyRedeemer({
     <Card>
       <CardContent className="space-y-3 p-4 sm:p-5">
         <div>
-          <label htmlFor="cdKeys" className="flex items-center gap-1.5 text-sm font-semibold">
-            <KeyRound className="size-3.5" aria-hidden /> Activate keys
+          <label htmlFor="cdKeys" className="text-[17px] font-semibold">
+            Activate keys
           </label>
           <p id="cdKeysHint" className="mt-1 text-[13px] text-muted-foreground">
             {live
@@ -94,7 +93,7 @@ export function KeyRedeemer({
             aria-live="polite"
             className={cn(
               "text-[13px] tabular-nums",
-              preview.error ? "font-medium text-peach" : "text-muted-foreground",
+              preview.error ? "font-medium text-warning" : "text-muted-foreground",
             )}
           >
             {preview.error ??
@@ -144,8 +143,9 @@ export function KeyRedeemer({
               ))}
             </ul>
             {report.cooldownUntil && (
-              <p className="text-[13px] font-medium text-peach">
-                Paused until {cooldownTime(report.cooldownUntil)} after too many failed keys.
+              <p className="text-[13px] font-medium text-warning">
+                Paused after too many failed keys; resumes{" "}
+                <RelativeTime iso={report.cooldownUntil} now={new Date()} />.
               </p>
             )}
           </div>

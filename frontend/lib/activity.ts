@@ -240,12 +240,3 @@ export function redeemSummary(results: KeyResult[]): string {
     .map((entry) => `${entry.count} ${outcomeLabel(entry.outcome).toLowerCase()}`)
     .join(" · ");
 }
-
-/** Local wall-clock time a cooldown ends, e.g. "14:05". */
-export function cooldownTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}

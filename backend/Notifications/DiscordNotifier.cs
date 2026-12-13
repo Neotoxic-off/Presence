@@ -62,10 +62,16 @@ internal sealed class DiscordNotifier(
     /// With <paramref name="feedSummary"/>, the feed (and the phones) keep only
     /// that embed: a roster or recap of every account would flood them.
     /// </summary>
-    public void NotifyBatch(IReadOnlyList<Embed> embeds, Embed? feedSummary = null)
+    public void NotifyBatch(IReadOnlyList<Embed> embeds, Embed? feedSummary = null) =>
+        _ = NotifyInBackground(embeds, feedSummary);
+
+    /// <summary><see cref="NotifyBatch"/>, returning the background delivery so a test can wait for it to end.</summary>
+    internal Task NotifyInBackground(IReadOnlyList<Embed> embeds, Embed? feedSummary = null)
     {
         NotificationDraft[] drafts = Record(feedSummary is null ? embeds : [feedSummary]);
-        Task.Run(() => PostToAllAsync(embeds, drafts)).LogFailure(logger, "Notification delivery failed");
+        var delivery = Task.Run(() => PostToAllAsync(embeds, drafts));
+        delivery.LogFailure(logger, "Notification delivery failed");
+        return delivery;
     }
 
     /// <summary>

@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Award, ExternalLink, ListChecks, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ExternalLink, ListChecks, TriangleAlert } from "lucide-react";
 
-import { formatRelativeTime } from "@/lib/format";
 import { insightFailureOf } from "@/lib/steam-insights";
 import {
   cardSetLabel,
@@ -26,6 +25,9 @@ import { TileBadge } from "@/components/game-tile";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { useCan } from "@/components/session-gate";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { EmptyState } from "@/components/ui/empty-state";
+import { RelativeTime } from "@/components/ui/relative-time";
 
 function LevelMeter({ report }: { report: ProgressReport }): React.JSX.Element {
   const percent = levelPercent(report);
@@ -67,7 +69,7 @@ function LevelMeter({ report }: { report: ProgressReport }): React.JSX.Element {
 function CardSetRow({ set }: { set: CardSetProgress }): React.JSX.Element {
   return (
     <li className="flex items-center gap-3 border-b border-divider py-2 last:border-b-0">
-      <GameCapsule appId={set.appId} className="h-[27px] w-[72px]" />
+      <GameCapsule appId={set.appId} className="h-[45px] w-[120px]" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[13px] font-medium">{set.name}</span>
         <span className="text-xs text-muted-foreground tabular-nums">{cardSetLabel(set)}</span>
@@ -91,7 +93,7 @@ function CardSets({ report }: { report: ProgressReport }): React.JSX.Element {
     );
   }
   if (sets.closest.length === 0) {
-    return <p className="text-[13px] text-muted-foreground">No trading cards collected yet.</p>;
+    return <EmptyState>No trading cards collected yet.</EmptyState>;
   }
   return (
     <div className="flex flex-col gap-1">
@@ -111,7 +113,7 @@ export function LevelCard({ username }: { username: string }): React.JSX.Element
   const load = useInsight(username, getProgress);
 
   return (
-    <InsightCard id="steam-level-heading" title="Level and badges" icon={<Award />} load={load}>
+    <InsightCard id="steam-level-heading" title="Level and badges" load={load}>
       {(report) => (
         <>
           <LevelMeter report={report} />
@@ -128,9 +130,9 @@ export function LevelCard({ username }: { username: string }): React.JSX.Element
   );
 }
 
-const STATE_TONES: Record<Exclude<PrivacyState, "unknown">, "mint" | "lavender" | "peach"> = {
+const STATE_TONES: Record<Exclude<PrivacyState, "unknown">, "mint" | "neutral" | "peach"> = {
   public: "mint",
-  friendsOnly: "lavender",
+  friendsOnly: "neutral",
   private: "peach",
 };
 
@@ -169,7 +171,7 @@ export function PrivacyCard({ username }: { username: string }): React.JSX.Eleme
   const load = useInsight(username, getPrivacy);
 
   return (
-    <InsightCard id="steam-privacy-heading" title="Privacy" icon={<ShieldCheck />} load={load}>
+    <InsightCard id="steam-privacy-heading" title="Privacy" load={load}>
       {(privacy) => (
         <>
           {privacy.warnings.length > 0 && (
@@ -246,9 +248,7 @@ function DiscoveryBody({
   return (
     <>
       <label className="flex items-center gap-2 text-[13px]">
-        <input
-          type="checkbox"
-          className="size-4 accent-foreground"
+        <Checkbox
           checked={state.enabled}
           disabled={saving}
           onChange={(event) => void toggle(event.target.checked)}
@@ -266,7 +266,7 @@ function DiscoveryBody({
       </p>
       {state.lastRun && (
         <p className="text-[13px] text-muted-foreground tabular-nums">
-          {state.lastRun.message} · {formatRelativeTime(state.lastRun.at, new Date())}
+          {state.lastRun.message} · <RelativeTime iso={state.lastRun.at} now={new Date()} />
         </p>
       )}
       <p className="text-[13px] text-muted-foreground">
@@ -281,12 +281,7 @@ export function DiscoveryCard({ username }: { username: string }): React.JSX.Ele
   const load = useInsight(username, getDiscoveryState);
 
   return (
-    <InsightCard
-      id="steam-discovery-heading"
-      title="Discovery queue"
-      icon={<ListChecks />}
-      load={load}
-    >
+    <InsightCard id="steam-discovery-heading" title="Discovery queue" load={load}>
       {(state) => <DiscoveryBody username={username} state={state} onChange={load.reload} />}
     </InsightCard>
   );

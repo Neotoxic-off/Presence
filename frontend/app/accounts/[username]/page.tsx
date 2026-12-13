@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, ViewTransition } from "react";
+import { startTransition, useEffect, useState, ViewTransition } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Gamepad2, Moon, Pause, Play, QrCode, Settings, Square, TriangleAlert } from "lucide-react";
 
 import { isBehaviorProfile, updateAccount, type Account, type BehaviorProfile } from "@/lib/api";
 import { subscribeToAccounts } from "@/lib/accounts-stream";
-import { goalPercent, isLive } from "@/lib/account-summary";
+import { sectionFromQuery, type AccountSection } from "@/lib/account-sections";
+import { goalPercent } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
@@ -16,16 +17,12 @@ import type { PendingCounts } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 import { accountTransitionName } from "@/lib/view-transition";
 import { AccountSettings } from "@/components/account-settings";
-import { AccountTab } from "@/components/account-tab";
-import { AuditPanel } from "@/components/audit-panel";
+import { AccountSidebar, FixBadge, SECTION_META } from "@/components/account-sidebar";
 import { LinkDialog } from "@/components/link-dialog";
 import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
-import { FreeLicenses } from "@/components/free-licenses";
-import { StoreLicensesCard } from "@/components/store-licenses-card";
 import { CardFarming } from "@/components/card-farming";
-import { KeyRedeemer } from "@/components/key-redeemer";
 import { PendingPills } from "@/components/pending-items";
 import { ErrorBanner } from "@/components/error-banner";
 import { TokenPill, tokenHint } from "@/components/token-pill";
@@ -37,15 +34,17 @@ import { StatusCaption, StatusLabel, statusRingClass } from "@/components/status
 import { TrendChart } from "@/components/trend-chart";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
-import { Tabs, tabPanelProps } from "@/components/ui/tabs";
+import { Select } from "@/components/ui/select";
+import { tabPanelProps } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
 import { StatStrip } from "@/components/stat-strip";
-import { SteamTab } from "@/components/steam-tab";
 import { HealthPanel } from "@/components/health-panel";
+import { ProfileSection } from "@/components/profile-section";
+import { SecuritySection } from "@/components/security-section";
+import { StoreSection } from "@/components/store-section";
+import { TitledSection } from "@/components/titled-section";
 import { LibraryCard } from "@/components/library-card";
 import { useCan } from "@/components/session-gate";
-
-type Tab = "overview" | "achievements" | "games" | "session" | "health" | "steam" | "account";
 
 const TABS_ID = "account-sections";
 
@@ -85,27 +84,27 @@ function ProfileControl({
     <section aria-labelledby="schedule-heading" className="rounded-lg border border-border bg-card">
       <h2
         id="schedule-heading"
-        className="border-b border-divider px-3.5 py-2.5 text-sm font-semibold"
+        className="border-b border-divider px-3.5 py-2.5 text-[17px] font-semibold"
       >
         Play schedule
       </h2>
       <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3">
         <p className="text-[13px] text-muted-foreground">{PROFILE_HINTS[value]}</p>
         <div className="flex w-full items-center gap-2 sm:w-auto">
-          <select
+          <Select
             value={value}
             onChange={(event) => {
               const next = event.target.value;
               if (isBehaviorProfile(next)) setValue(next);
             }}
             aria-label="Behavior profile"
-            className="flex h-8 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm text-foreground transition-colors hover:border-meter sm:w-44 sm:flex-none"
+            className="h-8 w-full min-w-0 flex-1 sm:w-44 sm:flex-none"
           >
             <option value="Custom">Custom</option>
             <option value="Human">Human</option>
             <option value="Nerd">Nerd</option>
             <option value="Shared">Shared account</option>
-          </select>
+          </Select>
           <Button size="sm" onClick={() => void save()} disabled={!dirty} pending={saving}>
             Save
           </Button>
@@ -138,7 +137,7 @@ function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
             key={game.appId}
             className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0"
           >
-            <GameCapsule appId={game.appId} className="h-[27px] w-[72px]" />
+            <GameCapsule appId={game.appId} className="h-[45px] w-[120px]" />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="truncate">{game.name ?? `App ${game.appId}`}</p>
@@ -219,7 +218,7 @@ function HeroActions({
   const busy = pending !== null;
 
   return (
-    <div className="flex w-full items-center gap-2 sm:w-auto">
+    <div className="flex w-full items-center gap-2 sm:w-auto max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
       <Button
         size="icon"
         variant="outline"
@@ -321,7 +320,7 @@ interface AccountHeroProps {
 function AccountHero({ username, account, actions }: AccountHeroProps): React.JSX.Element {
   return (
     <ViewTransition name={accountTransitionName(username)} share="morph" default="none">
-      <div className="relative isolate flex min-h-[200px] flex-wrap items-end gap-x-5 gap-y-4 overflow-hidden rounded-tile bg-card p-5 shadow-surface sm:p-7">
+      <div className="relative isolate flex min-h-[116px] flex-wrap items-center gap-x-5 gap-y-4 overflow-hidden rounded-tile bg-card p-4 shadow-surface sm:px-6 sm:py-5">
         {account && (
           <span
             aria-hidden
@@ -337,18 +336,18 @@ function AccountHero({ username, account, actions }: AccountHeroProps): React.JS
         <div className="flex min-w-0 basis-full items-center gap-4 lg:flex-1 lg:basis-0">
           <span
             className={cn(
-              "grid size-[84px] shrink-0 place-items-center rounded-full p-1",
+              "grid size-[60px] shrink-0 place-items-center rounded-full p-[3px]",
               account ? statusRingClass(account.status) : "bg-quiet",
             )}
           >
             <PlayerAvatar
               username={username}
               name={account?.personaName ?? null}
-              className="size-full border-4 border-background text-2xl"
+              className="size-full border-[3px] border-background text-xl"
             />
           </span>
           <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="truncate text-[32px] leading-[1.1] font-extrabold tracking-[-0.02em] sm:text-[44px]">
+            <h1 className="truncate text-[26px] leading-[1.1] font-extrabold tracking-[-0.02em] sm:text-[30px]">
               {account?.personaName ?? username}
             </h1>
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -398,10 +397,6 @@ function AccountFacts({
   );
 }
 
-/** Fades the tab strip's edges on a phone, where it scrolls sideways under the page margin. */
-const TAB_EDGE_FADE =
-  "max-sm:[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1.5rem),transparent)]";
-
 export default function AccountDashboard(): React.JSX.Element {
   const params = useParams<{ username: string }>();
   const username = decodeURIComponent(params.username);
@@ -411,15 +406,11 @@ export default function AccountDashboard(): React.JSX.Element {
   // Frozen copy while editing, so live SSE pushes don't reset the form fields.
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
-  // The Fleet page links straight to the Health tab.
-  const [tab, setTab] = useState<Tab>(
-    useSearchParams().get("tab") === "health" ? "health" : "overview",
-  );
+  // `?tab=` deep links, e.g. the Fleet page's to the Health group.
+  const [tab, setTab] = useState<AccountSection>(sectionFromQuery(useSearchParams().get("tab")));
   const pending = usePending().get(username.toLowerCase());
   const [relinking, setRelinking] = useState(false);
   const canLink = useCan("linkAccounts");
-  const canRedeem = useCan("redeemKeys");
-  const canAudit = useCan("readAudit");
 
   useEffect(
     () =>
@@ -523,207 +514,173 @@ export default function AccountDashboard(): React.JSX.Element {
               />
             )}
 
-            <div className="animate-rise" style={{ "--i": 1 }}>
-              <Tabs
+            <div
+              className="grid animate-rise gap-5 min-[900px]:grid-cols-[232px_minmax(0,1fr)] min-[900px]:items-start min-[900px]:gap-8"
+              style={{ "--i": 1 }}
+            >
+              <AccountSidebar
                 idPrefix={TABS_ID}
-                className={TAB_EDGE_FADE}
-                items={[
-                  { value: "overview", label: "Overview" },
-                  {
-                    value: "achievements",
-                    label: "Achievements",
-                    hint: account.achievements
-                      ? `${account.achievements.unlocked}/${account.achievements.total}`
-                      : undefined,
-                  },
-                  {
-                    value: "games",
-                    label: "Games",
-                    hint: String(1 + account.extraAppIds.length),
-                  },
-                  { value: "session", label: "Session" },
-                  { value: "health", label: "Health" },
-                  { value: "steam", label: "Steam" },
-                  {
-                    value: "account",
-                    label: "Account",
-                    hint:
-                      account.checklistToFix.length > 0
-                        ? `${account.checklistToFix.length} to fix`
-                        : undefined,
-                  },
-                ]}
                 value={tab}
-                onChange={setTab}
+                onChange={(next) => {
+                  // A transition, so the group panels cross-fade (see .group-fade).
+                  startTransition(() => {
+                    setTab(next);
+                  });
+                }}
+                hints={{
+                  games: String(1 + account.extraAppIds.length),
+                  achievements: account.achievements
+                    ? `${account.achievements.unlocked}/${account.achievements.total}`
+                    : undefined,
+                }}
+                toFix={account.checklistToFix.length}
               />
-            </div>
 
-            {tab === "overview" && (
-              <div
-                {...tabPanelProps(TABS_ID, "overview")}
-                className="flex animate-rise flex-col gap-6"
-                style={{ "--i": 2 }}
+              <ViewTransition
+                key={tab}
+                name="account-group"
+                share="group-fade"
+                enter="group-fade"
+                default="none"
               >
-                <StatStrip
-                  className="grid-cols-1 sm:grid-cols-3"
-                  stats={[
-                    {
-                      label: "Emulated by Presence",
-                      value: formatHours(account.emulatedMinutes),
-                      hint:
-                        goal === null
-                          ? "Time announced in-game by this app"
-                          : `${goal.toFixed(0)} % of the ${account.goalHours} h goal`,
-                    },
-                    {
-                      label: "Total on Steam",
-                      value: steamMinutes === null ? "—" : formatHours(steamMinutes),
-                      hint:
-                        steamMinutes === null
-                          ? "Available once the account is connected"
-                          : "Steam playtime for this game, all sources",
-                    },
-                    {
-                      label: "Emulated share",
-                      value: emulatedShare === null ? "—" : `${emulatedShare.toFixed(0)} %`,
-                      hint: "Part of the Steam total added by Presence",
-                    },
-                  ]}
-                />
-
-                <TrendChart data={account.daily} title="This account — last 14 days" />
-              </div>
-            )}
-
-            {tab === "achievements" && (
-              <div
-                {...tabPanelProps(TABS_ID, "achievements")}
-                className="animate-rise"
-                style={{ "--i": 2 }}
-              >
-                <Achievements
-                  key={account.appId}
-                  username={account.username}
-                  appId={account.appId}
-                  progress={account.achievements}
-                  pinnedApiName={account.pinnedAchievement}
-                  onError={setError}
-                />
-              </div>
-            )}
-
-            {tab === "games" && (
-              <div
-                {...tabPanelProps(TABS_ID, "games")}
-                className="flex animate-rise flex-col gap-6"
-                style={{ "--i": 2 }}
-              >
-                <GameGoals
-                  key={`${account.appId}-${account.extraAppIds.join(",")}`}
-                  account={account}
-                  onError={setError}
-                />
-
-                <FreeLicenses account={account} onError={setError} />
-
-                <StoreLicensesCard username={account.username} />
-
-                {canRedeem && (
-                  <KeyRedeemer username={account.username} live={isLive(account.status)} />
-                )}
-
-                <CardFarming key={String(account.farmCards)} account={account} onError={setError} />
-
-                <EmulatedPerGame account={account} />
-
-                <LibraryCard username={account.username} />
-
-                <Button
-                  variant="outline"
-                  className="self-start"
-                  onClick={() => {
-                    setCatalogOpen(true);
-                  }}
-                >
-                  <Gamepad2 /> Pick games
-                </Button>
-              </div>
-            )}
-
-            {tab === "session" && (
-              <div
-                {...tabPanelProps(TABS_ID, "session")}
-                className="flex animate-rise flex-col gap-6"
-                style={{ "--i": 2 }}
-              >
-                <ProfileControl
-                  key={`${account.username}-${account.profile}`}
-                  username={account.username}
-                  initial={account.profile}
-                  onError={setError}
-                />
-
-                <StatStrip
-                  className="grid-cols-2 sm:grid-cols-4"
-                  stats={[
-                    { label: "Connections", value: String(account.counters.connects) },
-                    { label: "Logins", value: String(account.counters.auths) },
-                    { label: "Disconnects", value: String(account.counters.disconnects) },
-                    {
-                      label: "Session conflicts",
-                      value: String(account.counters.sessionConflicts),
-                    },
-                  ]}
-                />
-              </div>
-            )}
-
-            {tab === "health" && (
-              <div
-                {...tabPanelProps(TABS_ID, "health")}
-                className="animate-rise"
-                style={{ "--i": 2 }}
-              >
-                <HealthPanel account={account} />
-              </div>
-            )}
-
-            {tab === "steam" && (
-              <div
-                {...tabPanelProps(TABS_ID, "steam")}
-                className="animate-rise"
-                style={{ "--i": 2 }}
-              >
-                {/* Remounts when the session goes live or drops, so a freshly started account loads its data. */}
-                <SteamTab
-                  key={isLive(account.status) ? "live" : "off"}
-                  account={account}
-                  onPickGames={() => {
-                    setCatalogOpen(true);
-                  }}
-                />
-              </div>
-            )}
-
-            {tab === "account" && (
-              <div
-                {...tabPanelProps(TABS_ID, "account")}
-                className="animate-rise"
-                style={{ "--i": 2 }}
-              >
-                <AccountTab
-                  account={account}
-                  onRelink={() => {
-                    setRelinking(true);
-                  }}
-                />
-                {canAudit && (
-                  <div className="mt-6">
-                    <AuditPanel account={account.username} />
+                <div {...tabPanelProps(TABS_ID, tab)} className="flex min-w-0 flex-col gap-7">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <h2 className="text-[28px] leading-tight font-bold tracking-[-0.01em]">
+                      {SECTION_META[tab].label}
+                    </h2>
+                    {tab === "security" && <FixBadge count={account.checklistToFix.length} />}
+                    <p className="text-[13px] text-muted-foreground">{SECTION_META[tab].intro}</p>
                   </div>
-                )}
-              </div>
-            )}
+
+                  {tab === "overview" && (
+                    <>
+                      <TitledSection title="Stats">
+                        <StatStrip
+                          className="grid-cols-1 sm:grid-cols-3"
+                          stats={[
+                            {
+                              label: "Emulated by Presence",
+                              value: formatHours(account.emulatedMinutes),
+                              hint:
+                                goal === null
+                                  ? "Time announced in-game by this app"
+                                  : `${goal.toFixed(0)} % of the ${account.goalHours} h goal`,
+                            },
+                            {
+                              label: "Total on Steam",
+                              value: steamMinutes === null ? "—" : formatHours(steamMinutes),
+                              hint:
+                                steamMinutes === null
+                                  ? "Available once the account is connected"
+                                  : "Steam playtime for this game, all sources",
+                            },
+                            {
+                              label: "Emulated share",
+                              value: emulatedShare === null ? "—" : `${emulatedShare.toFixed(0)} %`,
+                              hint: "Part of the Steam total added by Presence",
+                            },
+                          ]}
+                        />
+                      </TitledSection>
+                      <TrendChart data={account.daily} title="Last 14 days" />
+                      <EmulatedPerGame account={account} />
+                    </>
+                  )}
+
+                  {tab === "games" && (
+                    <>
+                      <TitledSection title="Announced games and goals">
+                        <Button
+                          variant="outline"
+                          className="self-start"
+                          onClick={() => {
+                            setCatalogOpen(true);
+                          }}
+                        >
+                          <Gamepad2 /> Pick games
+                        </Button>
+                        <GameGoals
+                          key={`${account.appId}-${account.extraAppIds.join(",")}`}
+                          account={account}
+                          onError={setError}
+                        />
+                      </TitledSection>
+                      <TitledSection title="Behaviour schedule">
+                        <ProfileControl
+                          key={`${account.username}-${account.profile}`}
+                          username={account.username}
+                          initial={account.profile}
+                          onError={setError}
+                        />
+                      </TitledSection>
+                      <TitledSection title="Card farming">
+                        <CardFarming
+                          key={String(account.farmCards)}
+                          account={account}
+                          onError={setError}
+                        />
+                      </TitledSection>
+                      <TitledSection title="Library">
+                        <LibraryCard username={account.username} />
+                      </TitledSection>
+                    </>
+                  )}
+
+                  {tab === "achievements" && (
+                    <Achievements
+                      key={account.appId}
+                      username={account.username}
+                      appId={account.appId}
+                      progress={account.achievements}
+                      pinnedApiName={account.pinnedAchievement}
+                      onError={setError}
+                    />
+                  )}
+
+                  {tab === "store" && <StoreSection account={account} onError={setError} />}
+
+                  {tab === "profile" && (
+                    <ProfileSection
+                      account={account}
+                      onPickGames={() => {
+                        setCatalogOpen(true);
+                      }}
+                    />
+                  )}
+
+                  {tab === "security" && (
+                    <SecuritySection
+                      account={account}
+                      onRelink={() => {
+                        setRelinking(true);
+                      }}
+                    />
+                  )}
+
+                  {tab === "health" && (
+                    <>
+                      <TitledSection title="Uptime, 7 days">
+                        <HealthPanel account={account} />
+                      </TitledSection>
+                      <TitledSection title="Connection counters">
+                        <StatStrip
+                          className="grid-cols-2 sm:grid-cols-4"
+                          stats={[
+                            { label: "Connections", value: String(account.counters.connects) },
+                            { label: "Logins", value: String(account.counters.auths) },
+                            { label: "Disconnects", value: String(account.counters.disconnects) },
+                            {
+                              label: "Session conflicts",
+                              value: String(account.counters.sessionConflicts),
+                            },
+                          ]}
+                        />
+                      </TitledSection>
+                    </>
+                  )}
+                </div>
+              </ViewTransition>
+            </div>
           </>
         )}
       </main>

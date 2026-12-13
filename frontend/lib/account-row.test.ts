@@ -82,8 +82,8 @@ describe("tokenLabel", () => {
     ["an expired token", "expired", null, "Token expired"],
     ["a missing token", "missing", null, "No token"],
     ["an expiring token of unknown date", "expiring", null, "Token expiring"],
-    ["an expiring token in days", "expiring", NOW_MS / 1000 + 5 * DAY_S, "Token: 5 d left"],
-    ["a token past its date as 0 days", "expiring", NOW_MS / 1000 - DAY_S, "Token: 0 d left"],
+    ["an expiring token in days", "expiring", NOW_MS / 1000 + 5 * DAY_S, "Token expires in 5 d"],
+    ["a token past its date as expired", "expiring", NOW_MS / 1000 - DAY_S, "Token expired"],
   ];
   for (const [name, state, expiresAt, expected] of cases) {
     it(`reads ${name} as "${expected}"`, () => {
@@ -94,7 +94,7 @@ describe("tokenLabel", () => {
 
 describe("tokenCountdown", () => {
   const cases: [TokenState, number | null, string][] = [
-    ["ok", NOW_MS / 1000 + 140 * DAY_S, "140 d left"],
+    ["ok", NOW_MS / 1000 + 140 * DAY_S, "expires in 5 mo"],
     ["expired", null, "Token expired"],
     ["missing", null, "No token"],
   ];
@@ -141,7 +141,7 @@ describe("problemLabel", () => {
     [
       "an expiring token's days",
       { tokenState: "expiring", tokenExpiresAt: NOW_MS / 1000 + 2 * DAY_S, health: null },
-      "Token: 2 d left",
+      "Token expires in 2 d",
     ],
   ];
   for (const [name, account, expected] of cases) {

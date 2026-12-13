@@ -6,6 +6,9 @@ import {
   deliveryLabel,
   gridMove,
   initialValues,
+  integrationAnchor,
+  integrationHref,
+  isFailing,
   requestOf,
   serviceOf,
   SERVICES,
@@ -84,6 +87,28 @@ describe("requestOf", () => {
   }
 });
 
+describe("integrationHref", () => {
+  it("links to the integration's row in Settings", () => {
+    assert.equal(integrationHref("w1"), `/settings#${integrationAnchor("w1")}`);
+  });
+});
+
+describe("isFailing", () => {
+  const failed: DeliveryStatus = { ok: false, at: "2026-12-12T10:00:00Z", error: "HTTP 404" };
+  const cases: [string, boolean, DeliveryStatus | null, boolean][] = [
+    ["enabled and failed", true, failed, true],
+    ["disabled and failed", false, failed, false],
+    ["enabled and delivered", true, { ...failed, ok: true }, false],
+    ["enabled and never tried", true, null, false],
+  ];
+
+  for (const [name, enabled, lastDelivery, expected] of cases) {
+    it(`is ${String(expected)} when ${name}`, () => {
+      assert.equal(isFailing({ enabled, lastDelivery }), expected);
+    });
+  }
+});
+
 describe("deliveryLabel", () => {
   const now = new Date("2026-12-12T10:05:00Z");
   const cases: [string, DeliveryStatus | null, object][] = [
@@ -91,12 +116,12 @@ describe("deliveryLabel", () => {
     [
       "delivered",
       { ok: true, at: "2026-12-12T10:00:00Z", error: null },
-      { tone: "ok", text: "Delivered 5 minutes ago" },
+      { tone: "ok", text: "Delivered 5 min ago" },
     ],
     [
       "failed with a reason",
       { ok: false, at: "2026-12-12T10:04:00Z", error: "HTTP 404" },
-      { tone: "failed", text: "Failed 1 minute ago · HTTP 404" },
+      { tone: "failed", text: "Failed 1 min ago · HTTP 404" },
     ],
     [
       "failed without a reason",

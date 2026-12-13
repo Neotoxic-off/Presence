@@ -49,7 +49,7 @@ function GoalLine({ row }: { row: GoalRow }): React.JSX.Element {
 
   return (
     <li className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0">
-      <GameCapsule appId={row.appId} className="h-[27px] w-[72px]" />
+      <GameCapsule appId={row.appId} className="h-[45px] w-[120px]" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <p className="min-w-0 truncate">

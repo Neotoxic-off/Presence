@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 
 import { cn } from "@/lib/utils";
+import { ImageFallback } from "@/components/ui/image-fallback";
 
 interface PlayerAvatarProps {
   username: string;
@@ -22,15 +23,9 @@ export function PlayerAvatar({ username, name, className }: PlayerAvatarProps): 
 
   if (failed) {
     return (
-      <div
-        aria-hidden
-        className={cn(
-          "flex items-center justify-center rounded-full bg-border text-[11px] font-semibold text-foreground",
-          className,
-        )}
-      >
+      <ImageFallback className={cn("rounded-full text-[11px] font-semibold", className)}>
         {initial}
-      </div>
+      </ImageFallback>
     );
   }
 

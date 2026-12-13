@@ -2,6 +2,7 @@
 // Mirrors backend/Api/AccountToolsEndpoints.cs and backend/Steam/Insights/AccountChecklist.cs.
 
 import { ensureOk, readJson, type Account } from "@/lib/api";
+import { formatRelativeTime } from "@/lib/format";
 import {
   arrayOf,
   type Guard,
@@ -69,8 +70,7 @@ export interface Profile {
   privacy: ProfilePrivacy | null;
 }
 
-/** Steam's own pages for what Presence cannot change: privacy writes and avatar uploads. */
-export const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
+/** Steam's own page for what Presence cannot change: avatar uploads. */
 export const STEAM_AVATAR_URL = "https://steamcommunity.com/my/edit/avatar";
 
 /** Mirrors AccountProfile.MaxNameLength on the backend, which has the last word. */
@@ -195,27 +195,6 @@ export function credentialChangeLabel(change: CredentialChange): string {
   return CREDENTIAL_LABELS[change.kind];
 }
 
-const PRIVACY_TEXT: Record<PrivacyLevel, string> = {
-  public: "Public",
-  friends: "Friends only",
-  private: "Private",
-  unknown: "Unknown",
-};
-
-export function privacyText(level: PrivacyLevel): string {
-  return PRIVACY_TEXT[level];
-}
-
-/** The profile parts in the order Steam's privacy page lists them. */
-export const PRIVACY_PARTS: readonly { key: keyof ProfilePrivacy; label: string }[] = [
-  { key: "profile", label: "Profile" },
-  { key: "friends", label: "Friends list" },
-  { key: "inventory", label: "Inventory" },
-  { key: "gifts", label: "Gifts" },
-  { key: "ownedGames", label: "Game details" },
-  { key: "playtime", label: "Playtime" },
-];
-
 /** How far the checklist is, e.g. "4 of 6 ok · 1 to fix". */
 export function checklistSummary(items: readonly ChecklistItem[]): string {
   const ok = items.filter((item) => item.status === "ok").length;
@@ -235,8 +214,8 @@ export function isoOf(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toISOString();
 }
 
-/** The sign-in a link gave, as of now: "sign-in valid until 6/29/2027" or "sign-in expired 6/16/2026". */
+/** The sign-in a link gave, as of now: "sign-in expires in 7 mo" or "sign-in expired 6 mo ago". */
 export function tokenExpiryText(expiresAt: number, nowMs: number): string {
-  const date = new Date(expiresAt * 1000).toLocaleDateString("en-US");
-  return expiresAt * 1000 > nowMs ? `sign-in valid until ${date}` : `sign-in expired ${date}`;
+  const when = formatRelativeTime(isoOf(expiresAt), new Date(nowMs));
+  return expiresAt * 1000 > nowMs ? `sign-in expires ${when}` : `sign-in expired ${when}`;
 }

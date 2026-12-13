@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KeyRound, Trash2, UserPlus } from "lucide-react";
+import { KeyRound, UserPlus } from "lucide-react";
 
 import {
   createUser,
@@ -12,6 +12,7 @@ import {
   updateUser,
 } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import {
   isLastAdmin,
   ROLE_DESCRIPTIONS,
@@ -23,15 +24,18 @@ import {
   usernameProblem,
 } from "@/lib/users";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { RemoveButton } from "@/components/ui/remove-button";
+import { Select } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { SecretField } from "@/components/secret-field";
 import { useMe } from "@/components/session-gate";
-
-const SELECT_CLASS =
-  "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground hover:border-meter disabled:cursor-not-allowed disabled:opacity-50";
+import { LIST_SURFACE, SettingsSection } from "@/components/settings-section";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed";
@@ -44,7 +48,10 @@ interface AccountPickerProps {
   onChange: (selected: string[]) => void;
 }
 
-/** The Steam accounts a visitor may see; a fieldset of checkboxes, so each one has its label. */
+/**
+ * The Steam accounts a visitor may see: toggle chips, each a real checkbox inside
+ * its label, so it keeps the checkbox role, its name and the keyboard.
+ */
 function AccountPicker({
   idPrefix,
   usernames,
@@ -57,19 +64,18 @@ function AccountPicker({
         Accounts they can see
       </legend>
       {usernames.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">No Steam account linked yet.</p>
+        <EmptyState>No Steam account linked yet.</EmptyState>
       ) : (
-        <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-y-auto">
+        <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto p-1">
           {usernames.map((username) => (
             <label
               key={username}
-              className="flex items-center gap-2 text-sm"
+              className="inline-flex h-7 cursor-pointer items-center rounded-full border border-border px-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground has-checked:border-foreground has-checked:bg-foreground has-checked:font-medium has-checked:text-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
               htmlFor={`${idPrefix}-${username}`}
             >
-              <input
+              <Checkbox
+                className="sr-only"
                 id={`${idPrefix}-${username}`}
-                type="checkbox"
-                className="size-4 accent-foreground"
                 checked={selected.includes(username)}
                 onChange={(event) => {
                   onChange(
@@ -100,9 +106,8 @@ function RoleSelect({
   onChange: (role: Role) => void;
 }): React.JSX.Element {
   return (
-    <select
+    <Select
       id={id}
-      className={SELECT_CLASS}
       value={value}
       disabled={disabled}
       onChange={(event) => {
@@ -114,7 +119,7 @@ function RoleSelect({
           {role}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -157,6 +162,7 @@ function UserRow({
   onTemporary,
 }: UserRowProps): React.JSX.Element {
   const [busy, setBusy] = useState(false);
+  const now = new Date();
   const locked = isSelf || isLastAdmin(users, user);
   const lockReason = isSelf
     ? "Manage your own account from the user menu"
@@ -189,9 +195,13 @@ function UserRow({
             {isSelf && <span className="font-normal text-muted-foreground"> · you</span>}
           </p>
           <p className="text-xs text-muted-foreground">
-            {user.mustChangePassword
-              ? "Has not chosen a password yet"
-              : `Since ${new Date(user.createdAt).toLocaleDateString()}`}
+            {user.mustChangePassword ? (
+              "Has not chosen a password yet"
+            ) : (
+              <>
+                Added <RelativeTime iso={user.createdAt} now={now} />
+              </>
+            )}
           </p>
         </div>
         <label htmlFor={`role-${user.id}`} className="sr-only">
@@ -226,23 +236,21 @@ function UserRow({
         >
           <KeyRound aria-hidden /> Reset password
         </Button>
-        <Button
-          size="sm"
-          variant="destructive"
-          aria-label={`Delete ${user.username}`}
+        <RemoveButton
+          label={`Delete ${user.username}`}
+          question={`Delete ${user.username}?`}
+          consequence="They are signed out at once."
+          action="Delete"
           disabled={busy || locked}
-          title={locked ? lockReason : undefined}
-          onClick={() => {
-            if (!window.confirm(`Delete ${user.username}? They are signed out at once.`)) return;
+          hint={locked ? lockReason : undefined}
+          onConfirm={() => {
             void run(async () => {
               await deleteUser(user.id);
               onDeleted(user.id);
               toast(`Deleted ${user.username}.`);
             });
           }}
-        >
-          <Trash2 aria-hidden /> Delete
-        </Button>
+        />
       </div>
       {user.role === "Visitor" && (
         <AccountPicker
@@ -296,10 +304,10 @@ function NewUserForm({
       onSubmit={(event) => {
         void handleSubmit(event);
       }}
-      className="space-y-4 border-t border-divider px-3.5 py-4"
+      className="space-y-4"
     >
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex min-w-48 flex-1 flex-col gap-2">
+        <div className="flex max-w-[360px] min-w-48 flex-1 flex-col gap-2">
           <Label htmlFor="new-user-name">Username</Label>
           <Input
             id="new-user-name"
@@ -316,7 +324,7 @@ function NewUserForm({
           <Label htmlFor="new-user-role">Role</Label>
           <RoleSelect id="new-user-role" value={role} onChange={setRole} />
         </div>
-        <Button type="submit" variant="primary" pending={busy}>
+        <Button type="submit" variant="outline" pending={busy}>
           {!busy && <UserPlus aria-hidden />} Add user
         </Button>
       </div>
@@ -364,64 +372,62 @@ export function UsersPanel(): React.JSX.Element {
   }, []);
 
   return (
-    <Card>
-      <CardHeader className="border-b border-divider px-3.5 py-3">
-        <CardTitle className="text-sm font-semibold">Users</CardTitle>
-        <CardDescription>
-          Who signs in to Presence. Admins do everything; operators run the accounts; visitors only
-          see the accounts linked to them.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="p-0">
-        {loadError && <p className="px-3.5 py-3 text-[13px] text-destructive">{loadError}</p>}
-        {users === null && !loadError && (
-          <div
-            aria-hidden
-            className="m-3.5 h-12 rounded-md bg-secondary motion-safe:animate-pulse"
-          />
-        )}
-        {users && (
-          <ul className="divide-y divide-divider">
-            {users.map((user) => (
-              <UserRow
-                key={user.id}
-                user={user}
-                users={users}
-                usernames={usernames}
-                isSelf={user.id === me?.id}
-                onChanged={(changed) => {
-                  setUsers(
-                    (current) =>
-                      current?.map((other) => (other.id === changed.id ? changed : other)) ?? null,
-                  );
-                }}
-                onDeleted={(id) => {
-                  setUsers((current) => current?.filter((other) => other.id !== id) ?? null);
-                }}
-                onTemporary={(result) => {
-                  setUsers(
-                    (current) =>
-                      current?.map((other) =>
-                        other.id === result.user.id ? result.user : other,
-                      ) ?? null,
-                  );
-                  setTemporary(result);
-                }}
-              />
-            ))}
-          </ul>
-        )}
-        {users && (
-          <NewUserForm
-            usernames={usernames}
-            onCreated={(result) => {
-              setUsers((current) => [...(current ?? []), result.user]);
-              setTemporary(result);
-              toast(`Added ${result.user.username}.`);
-            }}
-          />
-        )}
-      </CardContent>
+    <SettingsSection
+      title="Users"
+      description={
+        <>
+          Who signs in to Presence.
+          <InfoTip label="About roles">
+            Admins do everything; operators run the accounts; visitors only see the accounts linked
+            to them.
+          </InfoTip>
+        </>
+      }
+    >
+      {loadError && <p className="text-[13px] text-destructive">{loadError}</p>}
+      {users === null && !loadError && (
+        <div aria-hidden className="h-12 rounded-md bg-secondary motion-safe:animate-pulse" />
+      )}
+      {users && (
+        <ul className={cn(LIST_SURFACE, "divide-y divide-divider")}>
+          {users.map((user) => (
+            <UserRow
+              key={user.id}
+              user={user}
+              users={users}
+              usernames={usernames}
+              isSelf={user.id === me?.id}
+              onChanged={(changed) => {
+                setUsers(
+                  (current) =>
+                    current?.map((other) => (other.id === changed.id ? changed : other)) ?? null,
+                );
+              }}
+              onDeleted={(id) => {
+                setUsers((current) => current?.filter((other) => other.id !== id) ?? null);
+              }}
+              onTemporary={(result) => {
+                setUsers(
+                  (current) =>
+                    current?.map((other) => (other.id === result.user.id ? result.user : other)) ??
+                    null,
+                );
+                setTemporary(result);
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      {users && (
+        <NewUserForm
+          usernames={usernames}
+          onCreated={(result) => {
+            setUsers((current) => [...(current ?? []), result.user]);
+            setTemporary(result);
+            toast(`Added ${result.user.username}.`);
+          }}
+        />
+      )}
       {temporary && (
         <TemporaryPasswordDialog
           result={temporary}
@@ -430,6 +436,6 @@ export function UsersPanel(): React.JSX.Element {
           }}
         />
       )}
-    </Card>
+    </SettingsSection>
   );
 }

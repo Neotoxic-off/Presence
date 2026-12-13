@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Target } from "lucide-react";
 
 import { updateAccount, type Account } from "@/lib/api";
 import { formatHours } from "@/lib/format";
@@ -78,9 +77,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
       <CardContent className="space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="flex items-center gap-1.5 text-sm font-semibold">
-              <Target className="size-3.5" /> Hour goals
-            </p>
+            <p className="text-[17px] font-semibold">Hour goals</p>
             <p className="mt-1 text-[13px] text-muted-foreground">
               A game that reaches its goal stops being announced. Empty = farm forever.
             </p>
@@ -99,7 +96,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
 
             return (
               <div key={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <GameCapsule appId={appId} className="h-[27px] w-[72px]" />
+                <GameCapsule appId={appId} className="h-[45px] w-[120px]" />
                 <div className="order-3 min-w-0 basis-full xs:order-none xs:basis-auto xs:flex-1">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="truncate text-sm">

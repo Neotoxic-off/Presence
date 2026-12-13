@@ -178,15 +178,6 @@ describe("labels", () => {
     );
   });
 
-  it("names each privacy level", () => {
-    assert.deepEqual(
-      (["public", "friends", "private", "unknown"] as const).map((level) =>
-        tools.privacyText(level),
-      ),
-      ["Public", "Friends only", "Private", "Unknown"],
-    );
-  });
-
   it("names link events", () => {
     assert.equal(tools.linkEventLabel({ kind: "linked", at: 0, tokenExpiresAt: null }), "Linked");
     assert.equal(
@@ -211,16 +202,16 @@ describe("labels", () => {
 
 describe("tokenExpiryText", () => {
   const now = Date.UTC(2026, 11, 12);
-  it("says until when a sign-in is still valid", () => {
+  it("says when a still valid sign-in expires", () => {
     assert.equal(
       tools.tokenExpiryText(Date.UTC(2027, 5, 29, 12) / 1000, now),
-      "sign-in valid until 6/29/2027",
+      "sign-in expires in 7 mo",
     );
   });
   it("says when a sign-in expired", () => {
     assert.equal(
       tools.tokenExpiryText(Date.UTC(2026, 5, 16, 12) / 1000, now),
-      "sign-in expired 6/16/2026",
+      "sign-in expired 6 mo ago",
     );
   });
 });

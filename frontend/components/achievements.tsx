@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ImageFallback } from "@/components/ui/image-fallback";
 
 const FILTERS = ["locked", "unlocked", "all"] as const;
 
@@ -104,15 +105,9 @@ function AchievementIcon({
 
   if (!url || failed) {
     return (
-      <div
-        aria-hidden
-        className={cn(
-          "flex shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground",
-          size,
-        )}
-      >
-        {achievement.unlocked ? <Trophy className="size-4" /> : <Lock className="size-4" />}
-      </div>
+      <ImageFallback className={cn("rounded-md", size)}>
+        {achievement.unlocked ? <Trophy /> : <Lock />}
+      </ImageFallback>
     );
   }
 

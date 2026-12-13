@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Gift } from "lucide-react";
 
 import { claimFreeLicenses, type Account } from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -41,9 +40,7 @@ export function FreeLicenses({
     <Card>
       <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-sm font-semibold">
-            <Gift className="size-3.5" aria-hidden /> Free licenses
-          </p>
+          <p className="text-[17px] font-semibold">Free licenses</p>
           <p className="mt-1 text-[13px] text-muted-foreground">
             Adds the announced free-to-play games to this Steam account, so their playtime counts.
           </p>

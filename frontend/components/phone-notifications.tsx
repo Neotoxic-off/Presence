@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Trash2 } from "lucide-react";
+import { Check } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
@@ -31,10 +31,10 @@ import {
   type PushSupport,
 } from "@/lib/push";
 import { Button } from "@/components/ui/button";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { RemoveButton } from "@/components/ui/remove-button";
+import { Select } from "@/components/ui/select";
 import { ErrorBanner } from "@/components/error-banner";
-
-const SELECT_CLASS =
-  "h-8 rounded-md border border-input bg-background px-2 text-[13px] text-foreground hover:border-meter disabled:cursor-not-allowed disabled:opacity-50";
 
 const SUPPORT_MESSAGES: Partial<Record<PushSupport, string>> = {
   insecure: "Phone notifications need HTTPS: see README → Phone.",
@@ -121,11 +121,13 @@ function DeviceRow({
           {label}
           {isCurrent && <span className="font-normal text-muted-foreground"> · this device</span>}
         </p>
-        <p className="text-xs text-muted-foreground">Added {device.createdAt.slice(0, 10)}</p>
+        <p className="text-xs text-muted-foreground">
+          Added <RelativeTime iso={device.createdAt} now={new Date()} />
+        </p>
       </div>
-      <select
+      <Select
         aria-label={`What ${label} gets`}
-        className={SELECT_CLASS}
+        className="h-8 text-[13px]"
         value={device.preset}
         disabled={busy}
         onChange={(event) => {
@@ -137,16 +139,15 @@ function DeviceRow({
             {PRESET_LABELS[preset]}
           </option>
         ))}
-      </select>
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label={`Remove ${label}`}
+      </Select>
+      <RemoveButton
+        label={`Remove ${label}`}
+        question={`Remove ${label}?`}
+        consequence="It stops getting phone notifications."
+        action="Remove"
         disabled={busy}
-        onClick={onRemove}
-      >
-        <Trash2 aria-hidden />
-      </Button>
+        onConfirm={onRemove}
+      />
     </li>
   );
 }

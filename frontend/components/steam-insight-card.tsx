@@ -90,7 +90,6 @@ function FailureState({
 interface InsightCardProps<T> {
   id: string;
   title: string;
-  icon: React.ReactNode;
   load: InsightLoad<T>;
   /** Controls at the end of the title row, shown once there is data. */
   actions?: React.ReactNode;
@@ -104,7 +103,6 @@ interface InsightCardProps<T> {
 export function InsightCard<T>({
   id,
   title,
-  icon,
   load,
   actions,
   children,
@@ -118,12 +116,7 @@ export function InsightCard<T>({
       className="flex flex-col rounded-lg border border-border bg-card"
     >
       <div className="flex min-h-11 items-center justify-between gap-3 border-b border-divider px-3.5 py-1.5">
-        <h2
-          id={id}
-          tabIndex={-1}
-          className="flex items-center gap-2 text-sm font-semibold [&_svg]:size-3.5"
-        >
-          {icon}
+        <h2 id={id} tabIndex={-1} className="text-[17px] font-semibold">
           {title}
         </h2>
         {insight.state === "ready" && actions}

@@ -1,120 +1,41 @@
 "use client";
 
-import Image from "next/image";
 import { useState } from "react";
-import { Backpack, Gamepad2, Gift, RefreshCw, Sparkles, TriangleAlert, Users } from "lucide-react";
+import { Gamepad2, RefreshCw, TriangleAlert } from "lucide-react";
 
-import type { Account } from "@/lib/api";
+import { isOnlineStatus, updateAccount, type Account, type OnlineStatus } from "@/lib/api";
+import {
+  getProfile,
+  personaNameError,
+  renamePersona,
+  STEAM_AVATAR_URL,
+  type Profile,
+} from "@/lib/account-tools";
+import { isLive } from "@/lib/account-summary";
 import { formatMoney, formatRelativeTime } from "@/lib/format";
 import {
-  claimPointsItems,
   estimateNote,
   getFamily,
   getInventory,
-  getPoints,
   insightFailureOf,
   type BorrowedApp,
   type FamilyReport,
-  type FamilyRole,
-  type FreePointsItem,
   type InventoryReport,
 } from "@/lib/steam-insights";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { ONLINE_STATUS_OPTIONS } from "@/components/account-settings";
 import { GameCapsule } from "@/components/game-capsule";
-import { TileBadge } from "@/components/game-tile";
+import { ExternalSteamLink } from "@/components/security-section";
+import { useCan } from "@/components/session-gate";
 import { StatStrip } from "@/components/stat-strip";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
-import { DiscoveryCard, LevelCard, PrivacyCard } from "@/components/steam-progress-cards";
-import { SecurityCard } from "@/components/steam-security-card";
-import { WishlistCard } from "@/components/wishlist-card";
+import { LevelCard } from "@/components/steam-progress-cards";
+import { TitledSection } from "@/components/titled-section";
 import { Button } from "@/components/ui/button";
-
-function ItemImage({ item }: { item: FreePointsItem }): React.JSX.Element {
-  const [failed, setFailed] = useState(false);
-
-  if (item.imageUrl === null || failed) {
-    return <span aria-hidden className="size-10 shrink-0 rounded-md bg-background" />;
-  }
-  return (
-    // Steam CDN artwork, already sized for the shop: served as is.
-    <Image
-      unoptimized
-      src={item.imageUrl}
-      alt=""
-      width={40}
-      height={40}
-      className="size-10 shrink-0 rounded-md object-contain"
-      onError={() => {
-        setFailed(true);
-      }}
-    />
-  );
-}
-
-function PointsCard({ username }: { username: string }): React.JSX.Element {
-  const load = useInsight(username, getPoints);
-  const [claiming, setClaiming] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  async function claim(): Promise<void> {
-    setClaiming(true);
-    try {
-      setMessage(null);
-      toast((await claimPointsItems(username)).message);
-      load.reload();
-    } catch (error) {
-      const failure = insightFailureOf(error);
-      setMessage(
-        failure.kind === "not-running" ? "Start the account to claim items." : failure.message,
-      );
-    } finally {
-      setClaiming(false);
-    }
-  }
-
-  return (
-    <InsightCard id="steam-points-heading" title="Points Shop" icon={<Sparkles />} load={load}>
-      {(points) => (
-        <>
-          <p className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-semibold tabular-nums">
-              {points.balance.toLocaleString("en-US")}
-            </span>
-            <span className="text-[13px] text-muted-foreground">points</span>
-          </p>
-          {points.freeItems.length === 0 ? (
-            <p className="text-[13px] text-muted-foreground">No free item to claim right now.</p>
-          ) : (
-            <ul aria-label="Free items" className="grid gap-2 xs:grid-cols-2">
-              {points.freeItems.map((item) => (
-                <li
-                  key={item.defid}
-                  className="flex items-center gap-2.5 rounded-lg bg-secondary px-2.5 py-2"
-                >
-                  <ItemImage item={item} />
-                  <div className="min-w-0">
-                    <p className="truncate text-[13px] font-medium">{item.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">{item.type}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Button size="sm" className="self-start" pending={claiming} onClick={() => void claim()}>
-            {!claiming && <Gift />} Claim free items
-          </Button>
-          <p role="status" className="text-[13px] empty:hidden">
-            {message}
-          </p>
-          <p className="text-[13px] text-muted-foreground">
-            Free items are also claimed automatically once a day on every running account.
-          </p>
-        </>
-      )}
-    </InsightCard>
-  );
-}
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 
 function fetchedText(fetchedAt: string): string {
   return `Read ${formatRelativeTime(fetchedAt, new Date())}`;
@@ -142,7 +63,6 @@ function InventoryCard({ username }: { username: string }): React.JSX.Element {
     <InsightCard
       id="steam-inventory-heading"
       title="Inventory"
-      icon={<Backpack />}
       load={load}
       actions={
         <Button
@@ -176,12 +96,6 @@ function InventoryCard({ username }: { username: string }): React.JSX.Element {
   );
 }
 
-const ROLE_TONES: Record<FamilyRole, "lavender" | "peach" | "mint"> = {
-  adult: "lavender",
-  child: "peach",
-  member: "mint",
-};
-
 function gameNameOf(account: Account, appId: number): string {
   if (appId === account.appId && account.gameName) {
     return account.gameName;
@@ -211,7 +125,7 @@ function BorrowedWarning({
       <ul className="flex flex-col gap-2">
         {family.borrowedIdledApps.map((app: BorrowedApp) => (
           <li key={app.appId} className="flex items-center gap-3">
-            <GameCapsule appId={app.appId} className="h-[27px] w-[72px]" />
+            <GameCapsule appId={app.appId} className="h-[45px] w-[120px]" />
             <span className="min-w-0 truncate text-[13px]">
               {gameNameOf(account, app.appId)}
               <span className="text-muted-foreground">
@@ -239,7 +153,7 @@ function FamilyCard({
   const load = useInsight(account.username, getFamily);
 
   return (
-    <InsightCard id="steam-family-heading" title="Family" icon={<Users />} load={load}>
+    <InsightCard id="steam-family-heading" title="Family" load={load}>
       {(family) => (
         <>
           {family.borrowedIdledApps.length > 0 && (
@@ -264,7 +178,9 @@ function FamilyCard({
                     <span className="min-w-0 truncate text-sm">
                       {member.name ?? member.steamId}
                     </span>
-                    <TileBadge tone={ROLE_TONES[member.role]}>{member.role}</TileBadge>
+                    <span className="shrink-0 text-[13px] text-muted-foreground capitalize">
+                      {member.role}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -278,27 +194,169 @@ function FamilyCard({
   );
 }
 
+function NameForm({
+  username,
+  profile,
+}: {
+  username: string;
+  profile: Profile;
+}): React.JSX.Element {
+  const [name, setName] = useState(profile.personaName ?? "");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const error = personaNameError(name, profile.personaName);
+
+  async function save(): Promise<void> {
+    setSaving(true);
+    setMessage(null);
+    try {
+      await renamePersona(username, name.trim());
+      toast("New profile name sent to Steam.");
+      setMessage("Sent — the name changes once Steam confirms it.");
+    } catch (failure) {
+      const result = insightFailureOf(failure);
+      setMessage(result.kind === "not-running" ? "Start the account first." : result.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (error === null) void save();
+      }}
+    >
+      <Label htmlFor="persona-name" className="text-[13px]">
+        Profile name
+      </Label>
+      <div className="flex items-center gap-2">
+        <Input
+          id="persona-name"
+          value={name}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={error !== null && name !== (profile.personaName ?? "")}
+          aria-describedby="persona-name-status"
+          className="h-8"
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
+        />
+        <Button size="sm" type="submit" disabled={error !== null} pending={saving}>
+          Rename
+        </Button>
+      </div>
+      <p
+        id="persona-name-status"
+        role="status"
+        className="text-[13px] text-muted-foreground empty:hidden"
+      >
+        {message ?? (name.trim() === (profile.personaName ?? "") ? null : error)}
+      </p>
+    </form>
+  );
+}
+
+function OnlineStatusField({ account }: { account: Account }): React.JSX.Element {
+  const [saving, setSaving] = useState(false);
+
+  async function change(status: OnlineStatus): Promise<void> {
+    setSaving(true);
+    try {
+      await updateAccount(account.username, { onlineStatus: status });
+      toast("Online status saved.");
+    } catch (failure) {
+      toast(failure instanceof Error ? failure.message : "Request failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="online-status" className="text-[13px]">
+        Online status shown to friends
+      </Label>
+      <Select
+        id="online-status"
+        value={account.onlineStatus}
+        disabled={saving}
+        aria-busy={saving}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (isOnlineStatus(next)) void change(next);
+        }}
+        className="h-8 w-full"
+      >
+        {ONLINE_STATUS_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+      <p className="text-[13px] text-muted-foreground">
+        The game stays announced whatever the status.
+      </p>
+    </div>
+  );
+}
+
+function ProfileCard({ account }: { account: Account }): React.JSX.Element {
+  const load = useInsight(account.username, getProfile);
+  const canRename = useCan("editProfile");
+
+  return (
+    <InsightCard id="account-profile-heading" title="Steam profile" load={load}>
+      {(profile) => (
+        <>
+          {canRename ? (
+            <NameForm username={account.username} profile={profile} />
+          ) : (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Profile name </span>
+              {profile.personaName ?? "Unknown"}
+            </p>
+          )}
+          <OnlineStatusField account={account} />
+          <p>
+            <ExternalSteamLink href={STEAM_AVATAR_URL}>Change avatar on Steam</ExternalSteamLink>
+          </p>
+        </>
+      )}
+    </InsightCard>
+  );
+}
+
 /**
- * What the live Steam session knows about the account. Mounted only while the
- * tab is open, so each card loads its data then, and fails on its own.
+ * What friends see of the account. The cards that read the live session
+ * remount when it goes live or drops, so they load fresh data.
  */
-export function SteamTab({
+export function ProfileSection({
   account,
   onPickGames,
 }: {
   account: Account;
   onPickGames: () => void;
 }): React.JSX.Element {
+  const session = isLive(account.status) ? "live" : "off";
+
   return (
-    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-      <SecurityCard username={account.username} />
-      <PointsCard username={account.username} />
-      <InventoryCard username={account.username} />
-      <FamilyCard account={account} onPickGames={onPickGames} />
-      <WishlistCard username={account.username} />
-      <LevelCard username={account.username} />
-      <PrivacyCard username={account.username} />
-      <DiscoveryCard username={account.username} />
-    </div>
+    <>
+      <TitledSection title="Level and badges">
+        <LevelCard key={session} username={account.username} />
+      </TitledSection>
+      <TitledSection title="Inventory">
+        <InventoryCard key={session} username={account.username} />
+      </TitledSection>
+      <TitledSection title="Family">
+        <FamilyCard key={session} account={account} onPickGames={onPickGames} />
+      </TitledSection>
+      <TitledSection title="Steam name and online status">
+        <ProfileCard account={account} />
+      </TitledSection>
+    </>
   );
 }

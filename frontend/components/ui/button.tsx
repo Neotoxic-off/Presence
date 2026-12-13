@@ -9,9 +9,11 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-secondary text-foreground shadow-surface hover:bg-border",
-        // Pink fill: the one main action of a screen.
+        // White fill: the one main action of a screen.
         primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
         destructive: "border border-destructive/40 text-destructive hover:bg-destructive/10",
+        // Row-level delete, revoke or remove: an icon that turns red on hover. Needs an aria-label.
+        remove: "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
         outline: "border border-border bg-card text-foreground hover:bg-secondary",
         secondary: "border border-border bg-card text-foreground hover:bg-secondary",
         ghost: "text-muted-foreground hover:bg-secondary hover:text-foreground",

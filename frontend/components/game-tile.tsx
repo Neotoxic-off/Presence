@@ -3,23 +3,21 @@ import { ViewTransition } from "react";
 
 import { cn } from "@/lib/utils";
 
-type TileSize = "large" | "medium" | "small";
+/** fill: shares the row's width with its row-mates, one art height so every name sits on one line. */
+type TileSize = "fill" | "small";
 
 const TILE_WIDTHS: Record<TileSize, string> = {
-  large: "w-[min(460px,85vw)]",
-  medium: "w-[min(320px,75vw)]",
+  fill: "min-w-[min(300px,80vw)] flex-1 basis-0",
   small: "w-[min(300px,75vw)]",
 };
 
 const ART_HEIGHTS: Record<TileSize, string> = {
-  large: "h-[min(258px,48vw)]",
-  medium: "h-[min(180px,42vw)]",
+  fill: "h-[clamp(160px,15vw,210px)]",
   small: "h-[140px]",
 };
 
 const NAME_SIZES: Record<TileSize, string> = {
-  large: "text-lg",
-  medium: "text-base",
+  fill: "text-base",
   small: "text-[15px]",
 };
 
@@ -28,14 +26,14 @@ interface GameTileProps {
   art: React.ReactNode;
   /** Shown under the art, which often already carries the game's logo. */
   name: React.ReactNode;
-  /** A second line under the name, e.g. the lead session's facts. */
+  /** One line under the name, e.g. the session's facts. */
   caption?: React.ReactNode;
   size?: TileSize;
   /** A live session: breathing dot in the chip, pink glow on hover and focus. */
   live?: boolean;
   /** Small dark chip over the bottom-left corner, e.g. "kestrel · 6.5 h today". */
   chip?: React.ReactNode;
-  /** Pill over the top-right corner, e.g. FREE. */
+  /** An ArtBadge over the bottom-left corner, above the chip, e.g. FREE-TO-PLAY. */
   badge?: React.ReactNode;
   href?: string;
   /** Opens `href` in a new tab, as a store page. */
@@ -68,7 +66,7 @@ export function GameTile({
   art,
   name,
   caption,
-  size = "medium",
+  size = "fill",
   live = false,
   chip,
   badge,
@@ -83,16 +81,18 @@ export function GameTile({
         <span className={ART}>{art}</span>
         {chip && <span aria-hidden className="tile-scrim absolute inset-0" />}
       </span>
-      {badge && <span className="absolute top-3 right-3">{badge}</span>}
-      {chip && (
-        <span className="absolute inset-x-3 bottom-3 flex">
-          <span
-            title={typeof chip === "string" ? chip : undefined}
-            className="inline-flex min-w-0 items-center gap-2 rounded-full bg-background/80 px-3 py-1 text-[13px] text-foreground backdrop-blur-sm"
-          >
-            {live && <span aria-hidden className="live-dot" />}
-            <span className="truncate">{chip}</span>
-          </span>
+      {(badge !== undefined || chip !== undefined) && (
+        <span className="absolute inset-x-3 bottom-3 flex flex-col items-start gap-1.5">
+          {badge}
+          {chip && (
+            <span
+              title={typeof chip === "string" ? chip : undefined}
+              className="inline-flex max-w-full min-w-0 items-center gap-2 rounded-full bg-background/80 py-1 pr-3 pl-1 text-[13px] text-foreground backdrop-blur-sm"
+            >
+              {live && <span aria-hidden className="live-dot ml-1.5" />}
+              <span className="flex min-w-0 items-center gap-2 truncate">{chip}</span>
+            </span>
+          )}
         </span>
       )}
     </span>
@@ -110,7 +110,7 @@ export function GameTile({
       <span className="flex min-w-0 flex-col px-1 leading-tight">
         <span className={cn("truncate font-semibold", NAME_SIZES[size])}>{name}</span>
         {caption && (
-          <span className="mt-1 line-clamp-2 text-[13px] text-muted-foreground tabular-nums">
+          <span className="mt-1 truncate text-[13px] text-muted-foreground tabular-nums">
             {caption}
           </span>
         )}
@@ -142,11 +142,11 @@ export function GameTile({
   );
 }
 
+/** Mint = OK or a discount, peach = needs action, neutral = a plain fact. */
 const BADGE_TONES = {
-  live: "bg-live text-primary-foreground",
-  mint: "bg-mint text-background",
-  peach: "bg-peach text-background",
-  lavender: "bg-lavender text-background",
+  mint: "bg-success text-background",
+  peach: "bg-warning text-background",
+  neutral: "bg-background/85 text-muted-foreground",
 } as const;
 
 interface TileBadgeProps {
@@ -155,7 +155,7 @@ interface TileBadgeProps {
   children: React.ReactNode;
 }
 
-/** Solid pastel pill with dark text (over 8:1), for tile corners. */
+/** Small pill for tile corners: a solid status colour with dark text, or a quiet neutral one (all over 8:1). */
 export function TileBadge({ tone, title, children }: TileBadgeProps): React.JSX.Element {
   return (
     <span
@@ -165,6 +165,33 @@ export function TileBadge({ tone, title, children }: TileBadgeProps): React.JSX.
         BADGE_TONES[tone],
       )}
     >
+      {children}
+    </span>
+  );
+}
+
+/** On art the status colour shrinks to a dot: the label stays white on dark glass over any picture. */
+const ART_BADGE_DOTS = {
+  mint: "bg-success",
+  peach: "bg-warning",
+  neutral: null,
+} as const;
+
+interface ArtBadgeProps {
+  tone?: keyof typeof ART_BADGE_DOTS;
+  title?: string | undefined;
+  children: React.ReactNode;
+}
+
+/** Caption over game art, e.g. UPDATED: small white caps on dark glass, for a corner away from the art's subject. */
+export function ArtBadge({ tone = "neutral", title, children }: ArtBadgeProps): React.JSX.Element {
+  const dot = ART_BADGE_DOTS[tone];
+  return (
+    <span
+      title={title}
+      className="inline-flex items-center gap-1.5 rounded-[4px] bg-[rgb(8_7_11/0.7)] px-1.5 py-1 text-[11px] leading-none font-bold tracking-[0.06em] text-white uppercase backdrop-blur-sm"
+    >
+      {dot && <span aria-hidden className={cn("size-1.5 rounded-full", dot)} />}
       {children}
     </span>
   );
