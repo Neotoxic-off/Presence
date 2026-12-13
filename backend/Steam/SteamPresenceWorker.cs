@@ -4,6 +4,7 @@ using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Notifications;
 using Presence.Stats;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
 using Serilog;
 using SteamKit2;
@@ -15,7 +16,7 @@ namespace Presence.Steam;
 /// Owns one Steam client lifecycle for one account: connect, authenticate,
 /// announce presence, and reconnect until cancellation. One instance per run.
 /// </summary>
-internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
+internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, IActivityHost
 {
     private const string LiveSession =
         "SteamKit2 callback or timer of a live Steam CM session, which tests cannot open; "
@@ -129,6 +130,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         GameNameResolver gameNames,
         EventLog events,
         AchievementRates achievementRates,
+        TimeProvider clock,
         ILogger logger,
         bool claimOnly = false)
     {
@@ -188,6 +190,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             _callbacks.Subscribe<SteamUser.WalletInfoCallback>(OnWalletInfo);
             _callbacks.Subscribe<SteamApps.VACStatusCallback>(OnVacStatus);
             _callbacks.Subscribe<LimitedAccountHandler.LimitedAccountCallback>(OnLimitedAccount);
+
+            _activity = new AccountActivity(_client, _callbacks, this, clock, logger);
         }
 
         // Apps that already met their goal are never announced again, so a
@@ -1496,6 +1500,22 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         IReadOnlyList<(string Name, string Value)>? fields = null,
         string? titleUrl = null) =>
         NotifyEvent(title, description, color, fields: fields, titleUrl: titleUrl);
+
+    #endregion
+
+    #region Account activity
+
+    /// <summary>Keys, pending items, card-drop and message pings; null in a claim-only session.</summary>
+    private readonly AccountActivity? _activity;
+
+    /// <summary>Null until logged on, like <see cref="Live"/>.</summary>
+    public IAccountActivity? Activity => Live is null ? null : _activity;
+
+    ILiveAccount IActivityHost.Account => _live;
+
+    bool IActivityHost.IncludeMessageText => _account.IncludeMessageText;
+
+    Task<IReadOnlyList<uint>> IActivityHost.RefreshCardDropsAsync() => _farmer.RefreshAfterNewItemsAsync(_runToken);
 
     #endregion
 

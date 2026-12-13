@@ -32,7 +32,8 @@ internal sealed record AccountDto(
     AccountHealth? Health,
     bool FarmCards,
     IReadOnlyList<CardDropGame>? CardDrops,
-    OnlineStatus OnlineStatus)
+    OnlineStatus OnlineStatus,
+    bool IncludeMessageText)
 {
     public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
@@ -63,7 +64,8 @@ internal sealed record AccountDto(
         snapshot.Health,
         account.FarmCards,
         snapshot.CardDrops,
-        account.OnlineStatus);
+        account.OnlineStatus,
+        account.IncludeMessageText);
 }
 
 /// <summary>Pins the achievement to chase, or clears it when the name is empty.</summary>
@@ -99,4 +101,6 @@ internal sealed record UpdateAccountRequest(
     // Card-drop farming on/off; absent keeps the stored value.
     bool? FarmCards = null,
     // auto | online | away | invisible | offline; absent keeps the stored value.
-    string? OnlineStatus = null);
+    string? OnlineStatus = null,
+    // Private-message pings quote the text; absent keeps the stored value.
+    bool? IncludeMessageText = null);

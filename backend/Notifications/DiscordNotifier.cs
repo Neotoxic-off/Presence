@@ -138,7 +138,8 @@ internal sealed partial class DiscordNotifier(
         string text = embed.Description.Length > 0
             ? embed.Description
             : string.Join(" · ", (embed.Fields ?? []).Select(field => $"{field.Name}: {field.Value}"));
-        string plain = MarkdownLink().Replace(text, "$1").Replace("**", string.Empty, StringComparison.Ordinal);
+        string plain = MarkdownEscape().Replace(
+            MarkdownLink().Replace(text, "$1").Replace("**", string.Empty, StringComparison.Ordinal), "$1");
 
         return plain.Length <= MaxDetailLength ? plain : plain[..(MaxDetailLength - 1)] + "…";
     }
@@ -146,6 +147,10 @@ internal sealed partial class DiscordNotifier(
     /// <summary>Discord's [text](url).</summary>
     [GeneratedRegex(@"\[([^\]]*)\]\([^)]*\)")]
     private static partial Regex MarkdownLink();
+
+    /// <summary>A markdown character escaped for Discord, as in "my\_acct".</summary>
+    [GeneratedRegex(@"\\([\\*_~`|>\[\]()#-])")]
+    private static partial Regex MarkdownEscape();
 
     private EmbedPayload BuildEmbed(Embed spec) => new(
         NullIfBlank(spec.Title),

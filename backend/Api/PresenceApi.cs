@@ -7,6 +7,7 @@ using Presence.Notifications;
 using Presence.Security;
 using Presence.Setup;
 using Presence.Steam;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
 using Serilog;
 
@@ -81,6 +82,9 @@ internal static class PresenceApi
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
         services.AddSingleton<ILiveAccounts>(
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        services.AddSingleton<IAccountActivities>(
+            serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        services.AddSingleton(serviceProvider => new KeyRedeemer(serviceProvider.GetRequiredService<TimeProvider>()));
         string dataDirectory = Path.GetDirectoryName(options.StatsPath) ?? "/data";
         services.AddSingleton(serviceProvider => new InventoryValuation(
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
@@ -96,6 +100,10 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<PointsShop>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InsightsWatcher>()));
+        services.AddSingleton(serviceProvider => new SteamBellWatcher(
+            serviceProvider.GetRequiredService<IAccountActivities>(),
+            new AccountIdStore(Path.Combine(dataDirectory, "steam-notifications-seen.json"), Log.ForContext<AccountIdStore>()),
+            Log.ForContext<SteamBellWatcher>()));
         services.AddSingleton<ISteamQrLogin, SteamQrLogin>();
         services.AddSingleton(serviceProvider => new QrLinkSessions(
             serviceProvider.GetRequiredService<ISteamQrLogin>(),
@@ -120,6 +128,7 @@ internal static class PresenceApi
         app.MapAuthEndpoints(adminKey, failedLogins, sessions);
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
+        app.MapActivityEndpoints();
         app.MapAppSearchEndpoints();
         app.MapAppCatalogEndpoints();
         app.MapAppImageEndpoints();

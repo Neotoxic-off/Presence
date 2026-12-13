@@ -146,6 +146,7 @@ internal static class AccountEndpoints
                 CustomGameTitle = request.CustomGameTitle is null ? existing.CustomGameTitle : customTitle,
                 FarmCards = request.FarmCards ?? existing.FarmCards,
                 OnlineStatus = onlineStatus ?? existing.OnlineStatus,
+                IncludeMessageText = request.IncludeMessageText ?? existing.IncludeMessageText,
             };
 
             repository.Upsert(updated);

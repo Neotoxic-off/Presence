@@ -53,6 +53,7 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
   const [profile, setProfile] = useState<BehaviorProfile>(account.profile);
   const [humanizeHours, setHumanizeHours] = useState(String(account.humanizeHours));
   const [farmCards, setFarmCards] = useState(account.farmCards);
+  const [includeMessageText, setIncludeMessageText] = useState(account.includeMessageText);
   const [richPresence, setRichPresence] = useState(formatRichPresence(account.richPresence));
   const [customTitle, setCustomTitle] = useState(account.customGameTitle ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +70,7 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
         profile,
         humanizeHours: Math.min(Math.max(Number(humanizeHours) || 0, 0), MAX_HUMANIZE_HOURS),
         farmCards,
+        includeMessageText,
         richPresence: parseRichPresence(richPresence),
         // Always sent: the field shows the stored title, so blank means "off".
         customGameTitle: customTitle.trim(),
@@ -167,6 +169,25 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
           />
           Farm trading card drops
         </label>
+
+        <div className="space-y-1">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-foreground"
+              checked={includeMessageText}
+              aria-describedby="includeMessageTextHint"
+              onChange={(event) => {
+                setIncludeMessageText(event.target.checked);
+              }}
+            />
+            Quote private messages in pings
+          </label>
+          <p id="includeMessageTextHint" className={HINT_CLASS}>
+            Off: a new message only says who wrote. On: its first 200 characters are quoted in the
+            webhook post. Messages are never marked read.
+          </p>
+        </div>
 
         <details className="rounded-md border border-border">
           <summary className="cursor-pointer px-3 py-2 text-[13px] font-medium text-muted-foreground">

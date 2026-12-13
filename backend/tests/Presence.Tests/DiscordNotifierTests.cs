@@ -1,6 +1,7 @@
 using System.Net;
 using Presence.Notifications;
 using Presence.Security;
+using Presence.Steam.Activity;
 using Serilog;
 using Serilog.Events;
 using Serilog.Core;
@@ -228,6 +229,20 @@ public sealed class DiscordNotifierTests : IDisposable
         await Notifier().SendAsync([new DiscordNotifier.Embed("T", description, DiscordNotifier.Pink, Fields: fields)]);
 
         Assert.Equal(expected, Assert.Single(Feed().Page().Items).Detail);
+    }
+
+    [Fact]
+    public async Task SendAsync_EscapedNames_StayEscapedOnDiscordAndPlainInTheFeed()
+    {
+        string description = MessagePing.Description("my_acct", "[TAG] Bob");
+
+        await Notifier().SendAsync([new DiscordNotifier.Embed(MessagePing.Title, description, DiscordNotifier.Pink)]);
+
+        Assert.Contains(
+            @"""description"":""New message on **my\\_acct** from **\\[TAG\\] Bob**.""",
+            Assert.Single(_discord.Requests).Body,
+            StringComparison.Ordinal);
+        Assert.Equal("New message on my_acct from [TAG] Bob.", Assert.Single(Feed().Page().Items).Detail);
     }
 
     [Fact]
