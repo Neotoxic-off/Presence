@@ -205,6 +205,19 @@ public sealed class WebhookFormatTests
             """, body, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Discord_EveryEmbedOfEveryMessage_CarriesTheAppIconInItsFooter()
+    {
+        DiscordNotifier.Embed[] batch = [Rich, Simple with { FooterText = "Custom" }, .. Enumerable.Repeat(Simple, 10)];
+
+        string?[] icons = [.. Format(WebhookKind.Discord, batch)
+            .SelectMany(request => JsonNode.Parse(request.Body)?["embeds"]?.AsArray() ?? [])
+            .Select(embed => embed?["footer"]?["icon_url"]?.GetValue<string>())];
+
+        Assert.Equal(batch.Length, icons.Length);
+        Assert.All(icons, icon => Assert.Equal(DiscordWebhook.IconUrl, icon));
+    }
+
     [Theory]
     [InlineData(nameof(WebhookKind.Telegram), "href=\"(https?://[^\"]+)\"")]
     [InlineData(nameof(WebhookKind.Slack), @"<(https?://[^|>]+)\|")]

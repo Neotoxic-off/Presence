@@ -70,9 +70,11 @@ describe("page proxy matcher", () => {
     ["/auth/login", false],
     ["/_next/static/chunk.js", false],
     ["/favicon.ico", false],
-    ["/icon.svg", false],
+    ["/icon.png", false],
+    ["/apple-icon.png", false],
     ["/icon-192.png", false],
     ["/icon-512.png", false],
+    ["/icon-maskable.png", false],
     ["/manifest.webmanifest", false],
     ["/sw.js", false],
   ];

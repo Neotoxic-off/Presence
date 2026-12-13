@@ -65,7 +65,7 @@ public sealed class DiscordNotifierTests : IDisposable
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal(WebhookUrl, request.Uri?.ToString());
         Assert.Equal(
-            $$$"""{"embeds":[{"title":"Title","description":"Description","color":15548997,"timestamp":"2026-12-01T12:00:00.0000000{{{EscapedPlus}}}00:00","footer":{"text":"Footer"},"url":"https://store.test/app/400","image":{"url":"https://img.test/wide.jpg"},"thumbnail":{"url":"https://img.test/thumb.jpg"},"fields":[{"name":"Game","value":"Portal","inline":true},{"name":"Hours","value":"12","inline":true}],"author":{"name":"alice","icon_url":"https://img.test/avatar.jpg","url":"https://steamcommunity.test/id/alice"}}]}""",
+            $$$"""{"embeds":[{"title":"Title","description":"Description","color":15548997,"timestamp":"2026-12-01T12:00:00.0000000{{{EscapedPlus}}}00:00","footer":{"text":"Footer","icon_url":"https://raw.githubusercontent.com/Neotoxic-off/Presence/master/docs/icon.png"},"url":"https://store.test/app/400","image":{"url":"https://img.test/wide.jpg"},"thumbnail":{"url":"https://img.test/thumb.jpg"},"fields":[{"name":"Game","value":"Portal","inline":true},{"name":"Hours","value":"12","inline":true}],"author":{"name":"alice","icon_url":"https://img.test/avatar.jpg","url":"https://steamcommunity.test/id/alice"}}]}""",
             request.Body);
     }
 
@@ -75,7 +75,7 @@ public sealed class DiscordNotifierTests : IDisposable
         await Notifier().SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Gray)]);
 
         Assert.Equal(
-            $$$"""{"embeds":[{"title":"T","description":"D","color":9807270,"timestamp":"2026-12-01T12:00:00.0000000{{{EscapedPlus}}}00:00","footer":{"text":"Presence"}}]}""",
+            $$$"""{"embeds":[{"title":"T","description":"D","color":9807270,"timestamp":"2026-12-01T12:00:00.0000000{{{EscapedPlus}}}00:00","footer":{"text":"Presence","icon_url":"https://raw.githubusercontent.com/Neotoxic-off/Presence/master/docs/icon.png"}}]}""",
             Assert.Single(_discord.Requests).Body);
     }
 

@@ -77,7 +77,9 @@ internal sealed class SlackWebhook : IWebhookService
             yield return MessageText.Object(("type", "image"), ("image_url", embed.ImageUrl), ("alt_text", MessageText.Plain(embed.Title)));
         }
 
-        yield return Context(null, Mrkdwn($"{embed.FooterText ?? "Presence"} · <!date^{now.ToUnixTimeSeconds()}^{{date_short_pretty}} {{time}}|{MessageText.FormatDate(now)}>"));
+        yield return Context(
+            MessageText.Object(("type", "image"), ("image_url", DiscordWebhook.IconUrl), ("alt_text", "Presence")),
+            Mrkdwn($"{embed.FooterText ?? "Presence"} · <!date^{now.ToUnixTimeSeconds()}^{{date_short_pretty}} {{time}}|{MessageText.FormatDate(now)}>"));
     }
 
     private static JsonObject Context(JsonNode? image, JsonNode text) => MessageText.Object(
