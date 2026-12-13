@@ -78,7 +78,8 @@ internal sealed class AccountLibrary
             .ToList();
     }
 
-    private async Task<IReadOnlySet<uint>?> OwnedAppsAsync()
+    /// <summary>Every app of the owned-games list (DLC left out); null when it could not be read.</summary>
+    public async Task<IReadOnlySet<uint>?> OwnedAppsAsync()
     {
         Task<IReadOnlySet<uint>?> read;
 

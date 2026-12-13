@@ -5,7 +5,7 @@ export const STEP_LABELS: Record<SetupStep, string> = {
   admin: "Admin account",
   welcome: "Welcome",
   link: "Steam account",
-  notify: "Discord",
+  notify: "Notifications",
   preferences: "Preferences",
   done: "Done",
 };

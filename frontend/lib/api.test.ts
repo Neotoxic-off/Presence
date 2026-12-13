@@ -100,9 +100,20 @@ const LINK_START: api.LinkStart = {
 
 const WEBHOOK: api.Webhook = {
   id: "w1",
+  kind: "discord",
   name: "Main",
   hint: "discord.com/…/1234",
+  enabled: true,
   createdAt: "2026-12-12T10:00:00Z",
+  lastDelivery: { ok: false, at: "2026-12-12T10:05:00Z", error: "HTTP 404" },
+};
+
+const SIGNED_WEBHOOK: api.Webhook = {
+  ...WEBHOOK,
+  kind: "generic",
+  hint: "hooks.test · signed",
+  lastDelivery: null,
+  signingSecret: "ab12",
 };
 
 const USER: User = {
@@ -198,11 +209,26 @@ describe("endpoints", () => {
       expected: [WEBHOOK],
     },
     {
-      name: "addWebhook posts the name and URL and reads the entry",
-      call: () => api.addWebhook("Main", "https://discord.com/api/webhooks/1/t"),
+      name: "addWebhook posts the integration and reads the entry with its one-time secret",
+      call: () =>
+        api.addWebhook({ kind: "generic", name: "Main", url: "https://hooks.test/", signed: true }),
       method: "POST",
       url: "/api/settings/webhooks",
-      body: JSON.stringify({ name: "Main", url: "https://discord.com/api/webhooks/1/t" }),
+      body: JSON.stringify({
+        kind: "generic",
+        name: "Main",
+        url: "https://hooks.test/",
+        signed: true,
+      }),
+      reply: SIGNED_WEBHOOK,
+      expected: SIGNED_WEBHOOK,
+    },
+    {
+      name: "updateWebhook puts the change by escaped id",
+      call: () => api.updateWebhook("a/b", { enabled: false }),
+      method: "PUT",
+      url: "/api/settings/webhooks/a%2Fb",
+      body: JSON.stringify({ enabled: false }),
       reply: WEBHOOK,
       expected: WEBHOOK,
     },

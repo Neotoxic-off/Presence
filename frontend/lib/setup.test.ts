@@ -32,7 +32,7 @@ describe("resolveStep", () => {
     ["asks for the first account once the disclaimer is accepted", null, ACCEPTED, 0, "link"],
     ["never lets a deep link skip the first account", "notify", ACCEPTED, 0, "link"],
     ["lets a refresh go back to the disclaimer", "welcome", ACCEPTED, 0, "welcome"],
-    ["resumes on Discord once an account exists", null, ACCEPTED, 1, "notify"],
+    ["resumes on notifications once an account exists", null, ACCEPTED, 1, "notify"],
     ["keeps a refresh on the preferences", "preferences", ACCEPTED, 2, "preferences"],
     ["keeps a refresh on the linked account", "link", ACCEPTED, 1, "link"],
     ["ignores an unknown step", "nope", ACCEPTED, 1, "notify"],

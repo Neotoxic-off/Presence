@@ -324,6 +324,10 @@ public sealed class FreeGamesEndpointsTests : IAsyncLifetime
 
         public IReadOnlyList<uint>? KnownOwnedAmong(string username, IReadOnlyList<uint> appIds) => null;
 
+        public IReadOnlyCollection<uint> RemovedByOwner(string username) => [];
+
+        public int TakeLicenseRequests(string username, int wanted) => wanted;
+
         public async Task<FreeLicenseResult> WithClaimSessionAsync(
             string username,
             Func<Task<FreeLicenseResult>> claim,

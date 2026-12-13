@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Mvc;
 using Presence.Accounts;
+using Presence.Authentication;
 using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
@@ -14,11 +15,12 @@ namespace Presence.Api;
 /// <summary>
 /// Zip export/import of the state that can't be rebuilt: accounts, per-account
 /// goals, stats, activity log, resolved game names, the Discord webhooks (still
-/// encrypted), the in-app notifications, the first-run setup state, the users
-/// (password hashes only) and the refresh tokens. Sessions stay out: a restore signs everyone out whose
-/// user or stamp changed.
+/// encrypted), the in-app notifications, the first-run setup state, the link
+/// history, the users (password hashes only) and the refresh tokens. Sessions
+/// stay out: a restore signs everyone out but the person restoring.
 /// Artwork and the Steam app catalog are left out — they re-download on their
-/// own and would dwarf the archive.
+/// own and would dwarf the archive. So are the sign-in detail change times: older
+/// ones would raise false "Not you?" alerts, and the next logon rebuilds them silently.
 /// </summary>
 internal static class BackupEndpoints
 {
@@ -46,6 +48,7 @@ internal static class BackupEndpoints
             ["notifications.json"] = options.NotificationsPath,
             ["setup.json"] = options.SetupPath,
             ["users.json"] = options.UsersPath,
+            ["link-history.json"] = options.LinkHistoryPath,
         };
     }
 
@@ -94,6 +97,7 @@ internal static class BackupEndpoints
             SetupStore setup,
             UserStore users,
             SessionStore sessions,
+            LinkHistory links,
             SecretCipher cipher) =>
         {
             // A form post or a no-cors fetch cannot send this type.
@@ -150,6 +154,8 @@ internal static class BackupEndpoints
             setup.Reload();
             users.Reload();
             sessions.RevokeAllExcept(httpRequest.Headers[SessionAuthenticationHandler.SessionHeader].ToString());
+            // A backup from before this file restores without it: the current one stays.
+            links.Reload();
             await manager.StartAllAutoStartAsync(CancellationToken.None).ConfigureAwait(false);
 
             return Results.Ok(new { restored = plan.Files.Count });

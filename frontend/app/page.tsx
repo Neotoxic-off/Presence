@@ -198,7 +198,8 @@ function FleetDashboard(): React.JSX.Element {
   const router = useRouter();
   const canLink = useCan("linkAccounts");
   const { accounts, error } = useAccountsStream();
-  const [scanning, setScanning] = useState(false);
+  // Who the QR dialog signs in: null for a new account, a username to re-link it.
+  const [linkTarget, setLinkTarget] = useState<{ username: string | null } | null>(null);
   const hasAccounts = accounts !== null && accounts.length > 0;
   const stats = hasAccounts ? derive(accounts, new Date()) : null;
 
@@ -217,7 +218,12 @@ function FleetDashboard(): React.JSX.Element {
 
         {hasAccounts && (
           <>
-            <AttentionCard accounts={accounts} />
+            <AttentionCard
+              accounts={accounts}
+              onRelink={(account) => {
+                setLinkTarget({ username: account.username });
+              }}
+            />
             <NowPlayingShelf accounts={accounts} />
             <FreeGamesCard accounts={accounts} />
           </>
@@ -228,7 +234,7 @@ function FleetDashboard(): React.JSX.Element {
           onAdd={
             canLink
               ? (): void => {
-                  setScanning(true);
+                  setLinkTarget({ username: null });
                 }
               : undefined
           }
@@ -245,16 +251,18 @@ function FleetDashboard(): React.JSX.Element {
         )}
       </main>
 
-      {scanning && (
+      {linkTarget && (
         <LinkDialog
-          username={null}
+          username={linkTarget.username}
           onClose={() => {
-            setScanning(false);
+            setLinkTarget(null);
           }}
           onLinked={(username) => {
-            setScanning(false);
-            // A new account picks its games next, from its own page.
-            if (username) router.push(`/accounts/${encodeURIComponent(username)}`);
+            setLinkTarget(null);
+            // A new account picks its games next, from its own page; a re-linked one keeps its own.
+            if (username && linkTarget.username === null) {
+              router.push(`/accounts/${encodeURIComponent(username)}`);
+            }
           }}
         />
       )}

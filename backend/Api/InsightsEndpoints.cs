@@ -72,7 +72,8 @@ internal static class InsightsEndpoints
             .RequireRole(Role.Operator);
     }
 
-    private static async Task<IResult> WithLiveAccountAsync(
+    /// <summary>Runs <paramref name="action"/> on the account's live session: 404 when unknown, 409 when stopped.</summary>
+    public static async Task<IResult> WithLiveAccountAsync(
         LiveAccountRoute route,
         Func<ILiveAccount, Task<IResult>> action)
     {
@@ -86,6 +87,6 @@ internal static class InsightsEndpoints
             : Results.Conflict(new { error = $"{account.Username} is not running" });
     }
 
-    private static IResult SteamDidNotAnswer(string what) =>
+    internal static IResult SteamDidNotAnswer(string what) =>
         Results.Json(new { error = $"Steam did not answer for {what} — try again later" }, statusCode: StatusCodes.Status502BadGateway);
 }

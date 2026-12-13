@@ -44,6 +44,12 @@ internal sealed record PresenceOptions
 
     public string? ResetAdminUser { get; init; }
 
+    /// <summary>Per account: when it was linked and re-linked, and the sign-in each link gave.</summary>
+    public string LinkHistoryPath => Path.Combine(DataDirectory, "link-history.json");
+
+    /// <summary>Per account: the last sign-in detail change times Steam reported.</summary>
+    public string CredentialChangesPath => Path.Combine(DataDirectory, "credential-changes.json");
+
     /// <summary>Where the files without a path setting of their own live: next to the stats.</summary>
     private string DataDirectory => Path.GetDirectoryName(StatsPath) ?? "/data";
 

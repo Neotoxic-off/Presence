@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Presence.Steam.Activity;
 using Serilog;
 
 namespace Presence.Steam;
@@ -70,6 +71,9 @@ internal sealed class CardFarmer
     /// <summary>Games still dropping cards at the last badges read; null until read.</summary>
     public IReadOnlyList<CardDropGame>? CardDrops { get; private set; }
 
+    /// <summary>XP and card sets from the same badges read, so the progress view need not read them again.</summary>
+    public BadgeSnapshot? Badges { get; private set; }
+
     /// <summary>The last read found no drop left; cleared when the loop starts again.</summary>
     public bool IsDone { get; private set; }
 
@@ -140,6 +144,22 @@ internal sealed class CardFarmer
         return new FarmToggle(OwnsAnnouncedSet: _farmApps is not null, TurnedOff: false);
     }
 
+    /// <summary>
+    /// A new item reached the inventory while farming: re-reads the badges now
+    /// instead of at the next check. The games whose remaining drops went down;
+    /// empty when not farming or the read failed.
+    /// </summary>
+    public async Task<IReadOnlyList<uint>> RefreshAfterNewItemsAsync(CancellationToken runToken)
+    {
+        if (_farmApps is null || CardDrops is not { } before)
+        {
+            return [];
+        }
+
+        await CheckAsync(runToken).ConfigureAwait(false);
+        return CardDropAlerts.Dropped(before, CardDrops);
+    }
+
     /// <summary>A title set mid-run needs a games-played entry: drops the last farmed app when the list is full.</summary>
     public void FitTitle()
     {
@@ -185,6 +205,8 @@ internal sealed class CardFarmer
     private async Task<IReadOnlyList<CardDropGame>?> ReadDropsAsync(CancellationToken runToken)
     {
         List<CardDropGame> drops = [];
+        List<CardSet>? sets = [];
+        long? xp = null;
         int pages = 1;
 
         try
@@ -202,7 +224,9 @@ internal sealed class CardFarmer
                 }
 
                 pages = page == 1 ? BadgePage.ParsePageCount(html) : pages;
+                xp = page == 1 ? BadgePage.ParseXp(html) : xp;
                 drops.AddRange(BadgePage.ParseDrops(html));
+                sets = BadgePage.AddCardSets(sets, html);
             }
         }
         catch (HttpRequestException exception)
@@ -217,6 +241,7 @@ internal sealed class CardFarmer
             return null;
         }
 
+        Badges = new BadgeSnapshot(xp, sets, DateTimeOffset.UtcNow);
         return drops;
     }
 

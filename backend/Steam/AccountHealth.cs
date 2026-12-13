@@ -14,7 +14,13 @@ internal sealed record AccountHealth(
     IReadOnlyList<uint>? VacBannedApps = null,
     bool? IsLimited = null,
     // Family View (parental controls) on; null until read.
-    bool? FamilyView = null);
+    bool? FamilyView = null,
+    // The account's email address is verified, as Steam sends it at logon.
+    bool? EmailVerified = null,
+    // mobile | email | none | unknown, read once per logon (see AccountSecurity).
+    string? SteamGuard = null,
+    bool? PhoneVerified = null,
+    uint? SteamLevel = null);
 
 /// <summary>Changes between two health readings that deserve an alert.</summary>
 internal sealed record HealthAlerts(IReadOnlyList<uint> NewVacBans, bool BecameLimited, bool FamilyViewOn = false);

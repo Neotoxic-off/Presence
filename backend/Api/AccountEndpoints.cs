@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Presence.Accounts;
+using Presence.Authentication;
 using Presence.Security;
 using Presence.Steam;
+using Presence.Steam.Insights;
 using Presence.Users;
 
 namespace Presence.Api;
@@ -146,6 +148,7 @@ internal static class AccountEndpoints
                 CustomGameTitle = request.CustomGameTitle is null ? existing.CustomGameTitle : customTitle,
                 FarmCards = request.FarmCards ?? existing.FarmCards,
                 OnlineStatus = onlineStatus ?? existing.OnlineStatus,
+                IncludeMessageText = request.IncludeMessageText ?? existing.IncludeMessageText,
             };
 
             repository.Upsert(updated);
@@ -161,7 +164,9 @@ internal static class AccountEndpoints
             string username,
             IAccountRepository repository,
             PresenceManager manager,
-            UserStore users) =>
+            UserStore users,
+            LinkHistory links,
+            PerAccountStore<CredentialTimes> credentials) =>
         {
             if (repository.Find(username) is null)
             {
@@ -175,6 +180,8 @@ internal static class AccountEndpoints
 
             repository.Delete(username);
             users.UnlinkAccount(username);
+            await links.ForgetAsync(username).ConfigureAwait(false);
+            await credentials.RemoveAsync(username).ConfigureAwait(false);
             return Results.NoContent();
         }).RequireRole(Role.Admin);
 

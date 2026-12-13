@@ -6,6 +6,7 @@ using Presence.Notifications;
 using Presence.Security;
 using Presence.Setup;
 using Presence.Steam;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
 using Presence.Users;
 using Serilog;
@@ -29,7 +30,20 @@ internal static class PresenceApi
             hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
         services.AddHttpClient();
         // The default client logging writes each URL, and a webhook URL holds its token in the path.
-        services.AddHttpClient(DiscordNotifier.HttpClientName).RemoveAllLoggers();
+        // No redirects: a post (and its auth header) must reach the host that was checked, or nowhere.
+        services.AddHttpClient(DiscordNotifier.HttpClientName)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler((handler, _) =>
+            {
+                if (handler is SocketsHttpHandler sockets)
+                {
+                    sockets.AllowAutoRedirect = false;
+                }
+                else if (handler is HttpClientHandler client)
+                {
+                    client.AllowAutoRedirect = false;
+                }
+            });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(cipher);
@@ -86,13 +100,39 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             serviceProvider.GetRequiredService<DiscordNotifier>(),
-            Log.ForContext<PresenceManager>()));
+            Log.ForContext<PresenceManager>())
+        {
+            Ledger = serviceProvider.GetRequiredService<StoreLedger>(),
+            Budget = serviceProvider.GetRequiredService<LicenseBudget>(),
+        });
+        services.AddSingleton(serviceProvider => new LicenseBudget(serviceProvider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(serviceProvider => new StoreLedger(
+            Path.Combine(Path.GetDirectoryName(options.StatsPath) ?? "/data", "store-ledger.json"),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<StoreLedger>()));
+        services.AddSingleton(serviceProvider => new PicsPromoWatcher(
+            serviceProvider.GetRequiredService<FreeGamesWatcher>(),
+            Path.Combine(Path.GetDirectoryName(options.StatsPath) ?? "/data", "pics-change-number.txt"),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<PicsPromoWatcher>()));
+        services.AddSingleton<IStoreSessions>(
+            serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        services.AddSingleton(serviceProvider => new FreeDlcClaimer(
+            serviceProvider.GetRequiredService<IFreeLicenseClaimer>(),
+            serviceProvider.GetRequiredService<IStoreSessions>(),
+            serviceProvider.GetRequiredService<StoreLedger>(),
+            serviceProvider.GetRequiredService<LicenseBudget>(),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<FreeDlcClaimer>()));
         services.AddSingleton<IFreeLicenseClaimer>(
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
         services.AddSingleton<IAvatarHashSource>(
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
         services.AddSingleton<ILiveAccounts>(
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        services.AddSingleton<IAccountActivities>(
+            serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        services.AddSingleton(serviceProvider => new KeyRedeemer(serviceProvider.GetRequiredService<TimeProvider>()));
         string dataDirectory = Path.GetDirectoryName(options.StatsPath) ?? "/data";
         services.AddSingleton(serviceProvider => new InventoryValuation(
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
@@ -102,17 +142,30 @@ internal static class PresenceApi
         services.AddSingleton(serviceProvider => new PointsShop(
             new AccountIdStore(Path.Combine(dataDirectory, "points-owned.json"), Log.ForContext<PointsShop>()),
             serviceProvider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(new PerAccountStore<CredentialTimes>(
+            options.CredentialChangesPath, Log.ForContext<InsightsWatcher>()));
+        services.AddSingleton(new LinkHistory(new PerAccountStore<LinkEvent[]>(
+            options.LinkHistoryPath, Log.ForContext<LinkHistory>())));
+        services.AddSingleton<ProfileEdits>();
         services.AddSingleton(serviceProvider => new InsightsWatcher(
             serviceProvider.GetRequiredService<ILiveAccounts>(),
             new AccountIdStore(Path.Combine(dataDirectory, "known-sessions.json"), Log.ForContext<AccountIdStore>()),
             serviceProvider.GetRequiredService<PointsShop>(),
+            serviceProvider.GetRequiredService<PerAccountStore<CredentialTimes>>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InsightsWatcher>()));
+        services.AddInsightsPlusServices(dataDirectory);
+        services.AddProgressServices(dataDirectory);
+        services.AddSingleton(serviceProvider => new SteamBellWatcher(
+            serviceProvider.GetRequiredService<IAccountActivities>(),
+            new AccountIdStore(Path.Combine(dataDirectory, "steam-notifications-seen.json"), Log.ForContext<AccountIdStore>()),
+            Log.ForContext<SteamBellWatcher>()));
         services.AddSingleton<ISteamQrLogin, SteamQrLogin>();
         services.AddSingleton(serviceProvider => new QrLinkSessions(
             serviceProvider.GetRequiredService<ISteamQrLogin>(),
             serviceProvider.GetRequiredService<IAccountRepository>(),
             serviceProvider.GetRequiredService<PresenceManager>(),
+            serviceProvider.GetRequiredService<LinkHistory>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<QrLinkSessions>()));
         return services;
@@ -130,12 +183,17 @@ internal static class PresenceApi
         app.MapUserEndpoints();
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
+        app.MapInsightsPlusEndpoints();
+        app.MapProgressEndpoints();
+        app.MapActivityEndpoints();
+        app.MapAccountToolsEndpoints();
         app.MapAppSearchEndpoints();
         app.MapAppCatalogEndpoints();
         app.MapAppImageEndpoints();
         app.MapLinkEndpoints();
         app.MapBackupEndpoints();
         app.MapFreeGamesEndpoints();
+        app.MapStoreEndpoints();
         app.MapWebhookEndpoints();
         app.MapNotificationEndpoints();
         app.MapSetupEndpoints();

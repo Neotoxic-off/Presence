@@ -90,4 +90,10 @@ internal sealed record AccountRecord
     /// are announced instead of the configured ones and their goals.
     /// </summary>
     public bool FarmCards { get; init; }
+
+    /// <summary>
+    /// Private-message pings quote the message text. Off by default: the text
+    /// is a third party's.
+    /// </summary>
+    public bool IncludeMessageText { get; init; }
 }

@@ -232,6 +232,49 @@ public sealed class LinkEndpointsTests : IAsyncLifetime
         Assert.Null(StoredToken("mallory"));
     }
 
+    [Fact]
+    public async Task Relink_ApprovedByAnotherSteamId_FailsAndKeepsTheStoredToken()
+    {
+        string stored = SteamTokensTests.Jwt(1_900_000_000, subject: "76561198000000001");
+        SaveToken("alice", stored);
+        _steam.ApproveAs = "alice";
+        _steam.RefreshToken = SteamTokensTests.Jwt(1_900_000_000, subject: "76561198000000002");
+
+        JsonElement link = await GetLinkAsync(await StartedIdAsync("alice"));
+
+        Assert.Equal(
+            ("failed", "the QR code was approved by another Steam account (SteamID 76561198000000002) than the one linked to 'alice' (SteamID 76561198000000001); nothing was changed"),
+            (link.GetProperty("status").GetString(), link.GetProperty("error").GetString()));
+        Assert.Equal(stored, StoredToken("alice"));
+        Assert.Empty(History.Get("alice"));
+    }
+
+    [Fact]
+    public async Task Relink_BySameSteamId_ReplacesTheTokenAndRecordsTheRelinkWithItsExpiry()
+    {
+        SaveToken("alice", SteamTokensTests.Jwt(1_800_000_000, subject: "76561198000000001"));
+        _steam.ApproveAs = "alice";
+        _steam.RefreshToken = SteamTokensTests.Jwt(1_900_000_000, subject: "76561198000000001");
+
+        JsonElement link = await GetLinkAsync(await StartedIdAsync("alice"));
+
+        Assert.Equal("linked", link.GetProperty("status").GetString());
+        Assert.Equal(_steam.RefreshToken, StoredToken("alice"));
+        Assert.Equal(
+            [new LinkEvent(LinkKind.Relinked, ManualClock.Start.ToUnixTimeSeconds(), 1_900_000_000)],
+            History.Get("alice"));
+    }
+
+    [Fact]
+    public async Task Approval_OfANewAccount_RecordsTheFirstLink()
+    {
+        _steam.ApproveAs = "bob";
+
+        await GetLinkAsync(await StartedIdAsync(null));
+
+        Assert.Equal([new LinkEvent(LinkKind.Linked, ManualClock.Start.ToUnixTimeSeconds(), null)], History.Get("bob"));
+    }
+
     [Theory]
     [InlineData("ab")]
     [InlineData("../evil")]
@@ -306,6 +349,14 @@ public sealed class LinkEndpointsTests : IAsyncLifetime
         return await JsonOf(response);
     }
 
+    private LinkHistory History => Host.Services.GetRequiredService<LinkHistory>();
+
+    private void SaveToken(string username, string token) =>
+        Assert.True(new FileTokenStore(
+            Path.Combine(Host.DataDirectory, "tokens", $"{username}.token"),
+            new SecretCipher("test-key", Logger.None),
+            Logger.None).Save(token));
+
     private string? StoredToken(string username) =>
         new FileTokenStore(
             Path.Combine(Host.DataDirectory, "tokens", $"{username}.token"),
@@ -325,6 +376,9 @@ public sealed class LinkEndpointsTests : IAsyncLifetime
         public Exception? FailAfterQr { get; set; }
 
         public string? ApproveAs { get; set; }
+
+        /// <summary>The refresh token Steam hands out on approval; null = a plain "refresh-name".</summary>
+        public string? RefreshToken { get; set; }
 
         public int Logins { get; private set; }
 
@@ -351,7 +405,7 @@ public sealed class LinkEndpointsTests : IAsyncLifetime
             }
 
             return ApproveAs is { } accountName
-                ? Task.FromResult(new SteamLogin(accountName, $"refresh-{accountName}"))
+                ? Task.FromResult(new SteamLogin(accountName, RefreshToken ?? $"refresh-{accountName}"))
                 : new TaskCompletionSource<SteamLogin>().Task.WaitAsync(cancellationToken);
         }
     }

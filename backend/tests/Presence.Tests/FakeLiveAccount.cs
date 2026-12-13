@@ -42,6 +42,12 @@ internal sealed class FakeLiveAccount : ILiveAccount
 
     public long? PointsBalance { get; set; }
 
+    public CCredentials_LastCredentialChangeTime_Response? CredentialTimes { get; set; }
+
+    public CPlayer_GetPrivacySettings_Response? Privacy { get; set; }
+
+    public List<string> Renames { get; } = [];
+
     /// <summary>The whole shop, answered as one page; null = Steam silent.</summary>
     public List<LoyaltyRewardDefinition>? ShopItems { get; set; }
 
@@ -100,6 +106,13 @@ internal sealed class FakeLiveAccount : ILiveAccount
 
     public Task<CTwoFactor_Status_Response?> GetTwoFactorStatusAsync() => Task.FromResult(TwoFactor);
 
+    public Task<CCredentials_LastCredentialChangeTime_Response?> GetCredentialChangeTimesAsync() =>
+        Task.FromResult(CredentialTimes);
+
+    public Task<CPlayer_GetPrivacySettings_Response?> GetPrivacySettingsAsync() => Task.FromResult(Privacy);
+
+    public void SetPersonaName(string name) => Renames.Add(name);
+
     public Task<long?> GetPointsBalanceAsync() => Task.FromResult(PointsBalance);
 
     public Task<CLoyaltyRewards_QueryRewardItems_Response?> QueryRewardItemsAsync(
@@ -138,6 +151,55 @@ internal sealed class FakeLiveAccount : ILiveAccount
 
     public Task<CFamilyGroups_GetSharedLibraryApps_Response?> GetSharedLibraryAppsAsync(ulong familyGroupId) =>
         Task.FromResult(Library);
+
+    /// <summary>The store's items by app id; null = the store is silent. Unknown ids are left out of answers.</summary>
+    public Dictionary<uint, SteamKit2.Internal.StoreItem>? StoreItems { get; set; } = [];
+
+    /// <summary>The app-id batches the store was asked for.</summary>
+    public List<IReadOnlyList<uint>> StoreReads { get; } = [];
+
+    public CPlayer_GetOwnedGames_Response? OwnedGames { get; set; }
+
+    public int OwnedGamesReads { get; private set; }
+
+    public Task<SteamKit2.Internal.CStoreBrowse_GetItems_Response?> GetStoreItemsAsync(IReadOnlyList<uint> appIds)
+    {
+        StoreReads.Add(appIds);
+
+        if (StoreItems is null)
+        {
+            return Task.FromResult<SteamKit2.Internal.CStoreBrowse_GetItems_Response?>(null);
+        }
+
+        SteamKit2.Internal.CStoreBrowse_GetItems_Response response = new();
+        response.store_items.AddRange(appIds.Where(StoreItems.ContainsKey).Select(appId => StoreItems[appId]));
+        return Task.FromResult<SteamKit2.Internal.CStoreBrowse_GetItems_Response?>(response);
+    }
+
+    public Task<CPlayer_GetOwnedGames_Response?> GetOwnedGamesAsync()
+    {
+        OwnedGamesReads++;
+        return Task.FromResult(OwnedGames);
+    }
+
+    /// <summary>A store item sold at <paramref name="finalCents"/> instead of <paramref name="originalCents"/>.</summary>
+    public static SteamKit2.Internal.StoreItem Priced(uint appId, int discountPercent, long finalCents = 499, long originalCents = 1999) => new()
+    {
+        appid = appId,
+        success = 1,
+        name = $"Game {appId}",
+        best_purchase_option = new SteamKit2.Internal.StoreItem.PurchaseOption
+        {
+            discount_pct = discountPercent,
+            final_price_in_cents = finalCents,
+            original_price_in_cents = originalCents,
+            formatted_final_price = Euros(finalCents),
+            formatted_original_price = discountPercent > 0 ? Euros(originalCents) : string.Empty,
+        },
+    };
+
+    private static string Euros(long cents) =>
+        (cents / 100m).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "€";
 
     public static LoyaltyRewardDefinition ShopItem(uint defid, long cost, string title) => new()
     {

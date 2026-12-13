@@ -1,0 +1,242 @@
+// Checking and managing one account: its checklist, QR link history and Steam profile.
+// Mirrors backend/Api/AccountToolsEndpoints.cs and backend/Steam/Insights/AccountChecklist.cs.
+
+import { ensureOk, readJson, type Account } from "@/lib/api";
+import {
+  arrayOf,
+  type Guard,
+  isNumber,
+  isString,
+  nullable,
+  objectOf,
+  oneOf,
+} from "@/lib/json-guards";
+
+const CHECK_STATUSES = ["ok", "fix", "unknown"] as const;
+export type CheckStatus = (typeof CHECK_STATUSES)[number];
+
+const CREDENTIAL_KINDS = ["password", "email", "reset"] as const;
+export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
+
+const LINK_KINDS = ["linked", "relinked"] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
+
+const PRIVACY_LEVELS = ["public", "friends", "private", "unknown"] as const;
+export type PrivacyLevel = (typeof PRIVACY_LEVELS)[number];
+
+/** One check of the account, with how to fix it and Steam's page about it. */
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+  fix: string;
+  helpUrl: string;
+}
+
+/** A sign-in detail Steam saw change, at a Unix time in seconds. */
+export interface CredentialChange {
+  kind: CredentialKind;
+  at: number;
+}
+
+export interface Checklist {
+  items: ChecklistItem[];
+  steamLevel: number | null;
+  /** Newest first. */
+  credentialChanges: CredentialChange[];
+}
+
+/** One QR link of the account; times in Unix seconds. */
+export interface LinkEvent {
+  kind: LinkKind;
+  at: number;
+  tokenExpiresAt: number | null;
+}
+
+export interface ProfilePrivacy {
+  profile: PrivacyLevel;
+  inventory: PrivacyLevel;
+  gifts: PrivacyLevel;
+  ownedGames: PrivacyLevel;
+  playtime: PrivacyLevel;
+  friends: PrivacyLevel;
+}
+
+export interface Profile {
+  personaName: string | null;
+  /** Null when Steam did not answer. */
+  privacy: ProfilePrivacy | null;
+}
+
+/** Steam's own pages for what Presence cannot change: privacy writes and avatar uploads. */
+export const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
+export const STEAM_AVATAR_URL = "https://steamcommunity.com/my/edit/avatar";
+
+/** Mirrors AccountProfile.MaxNameLength on the backend, which has the last word. */
+export const PERSONA_NAME_MAX_LENGTH = 32;
+
+const isChecklist: Guard<Checklist> = objectOf<Checklist>({
+  items: arrayOf(
+    objectOf<ChecklistItem>({
+      id: isString,
+      label: isString,
+      status: oneOf(CHECK_STATUSES),
+      detail: isString,
+      fix: isString,
+      // Only an https link reaches an <a href>.
+      helpUrl: (value): value is string => isString(value) && value.startsWith("https://"),
+    }),
+  ),
+  steamLevel: nullable(isNumber),
+  credentialChanges: arrayOf(
+    objectOf<CredentialChange>({ kind: oneOf(CREDENTIAL_KINDS), at: isNumber }),
+  ),
+});
+
+const isLinkHistory: Guard<LinkEvent[]> = arrayOf(
+  objectOf<LinkEvent>({
+    kind: oneOf(LINK_KINDS),
+    at: isNumber,
+    tokenExpiresAt: nullable(isNumber),
+  }),
+);
+
+const isPrivacyLevel = oneOf(PRIVACY_LEVELS);
+
+const isProfile: Guard<Profile> = objectOf<Profile>({
+  personaName: nullable(isString),
+  privacy: nullable(
+    objectOf<ProfilePrivacy>({
+      profile: isPrivacyLevel,
+      inventory: isPrivacyLevel,
+      gifts: isPrivacyLevel,
+      ownedGames: isPrivacyLevel,
+      playtime: isPrivacyLevel,
+      friends: isPrivacyLevel,
+    }),
+  ),
+});
+
+function accountUrl(username: string, path: string): string {
+  return `/api/accounts/${encodeURIComponent(username)}/${path}`;
+}
+
+async function getJson<T>(username: string, path: string, guard: Guard<T>): Promise<T> {
+  const response = await ensureOk(await fetch(accountUrl(username, path), { cache: "no-store" }));
+  return readJson(response, guard);
+}
+
+export function getChecklist(username: string): Promise<Checklist> {
+  return getJson(username, "checklist", isChecklist);
+}
+
+export function getLinkHistory(username: string): Promise<LinkEvent[]> {
+  return getJson(username, "links", isLinkHistory);
+}
+
+export function getProfile(username: string): Promise<Profile> {
+  return getJson(username, "profile", isProfile);
+}
+
+/** Asks Steam to rename the profile; the new name shows once Steam confirms it. */
+export async function renamePersona(username: string, name: string): Promise<void> {
+  await ensureOk(
+    await fetch(accountUrl(username, "profile/name"), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
+  );
+}
+
+/** Why a profile name would be refused, checked before the round trip; null when it is fine. */
+export function personaNameError(name: string, current: string | null): string | null {
+  const trimmed = name.trim();
+  // Code points, as the backend counts them: an emoji is one character.
+  const length = Array.from(trimmed).length;
+  if (length === 0) return "Enter a name";
+  if (length > PERSONA_NAME_MAX_LENGTH) return `At most ${PERSONA_NAME_MAX_LENGTH} characters`;
+  if (/\p{Cc}/u.test(trimmed)) return "No control characters";
+  if (trimmed === current) return "That is already the name";
+  return null;
+}
+
+/** The accounts-table badge: how many checks need a fix, and which; null when none does. */
+export function checklistBadge(
+  account: Pick<Account, "checklistToFix">,
+): { label: string; title: string } | null {
+  const toFix = account.checklistToFix;
+  if (toFix.length === 0) return null;
+  return { label: `${toFix.length} to fix`, title: `Account checks to fix: ${toFix.join(" · ")}` };
+}
+
+/** Why the account should be re-linked now, or null while its token is fine. */
+export function relinkReason(account: Pick<Account, "tokenState">): string | null {
+  switch (account.tokenState) {
+    case "ok":
+      return null;
+    case "expiring":
+      return "Its sign-in expires soon";
+    case "expired":
+      return "Its sign-in expired";
+    case "missing":
+      return "Steam refused its sign-in, or none is stored";
+  }
+}
+
+const CREDENTIAL_LABELS: Record<CredentialKind, string> = {
+  password: "Password changed",
+  email: "Email changed",
+  reset: "Password reset",
+};
+
+export function credentialChangeLabel(change: CredentialChange): string {
+  return CREDENTIAL_LABELS[change.kind];
+}
+
+const PRIVACY_TEXT: Record<PrivacyLevel, string> = {
+  public: "Public",
+  friends: "Friends only",
+  private: "Private",
+  unknown: "Unknown",
+};
+
+export function privacyText(level: PrivacyLevel): string {
+  return PRIVACY_TEXT[level];
+}
+
+/** The profile parts in the order Steam's privacy page lists them. */
+export const PRIVACY_PARTS: readonly { key: keyof ProfilePrivacy; label: string }[] = [
+  { key: "profile", label: "Profile" },
+  { key: "friends", label: "Friends list" },
+  { key: "inventory", label: "Inventory" },
+  { key: "gifts", label: "Gifts" },
+  { key: "ownedGames", label: "Game details" },
+  { key: "playtime", label: "Playtime" },
+];
+
+/** How far the checklist is, e.g. "4 of 6 ok · 1 to fix". */
+export function checklistSummary(items: readonly ChecklistItem[]): string {
+  const ok = items.filter((item) => item.status === "ok").length;
+  const toFix = items.filter((item) => item.status === "fix").length;
+  if (ok + toFix === 0) return "Not read yet: the checks run when the account logs on";
+  const summary = `${ok} of ${items.length} ok`;
+  return toFix === 0 ? summary : `${summary} · ${toFix} to fix`;
+}
+
+/** A link event as one line, e.g. "Re-linked" or "Linked". */
+export function linkEventLabel(event: LinkEvent): string {
+  return event.kind === "linked" ? "Linked" : "Re-linked";
+}
+
+/** ISO date of a Unix time in seconds, for formatRelativeTime. */
+export function isoOf(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toISOString();
+}
+
+/** The sign-in a link gave, as of now: "sign-in valid until 6/29/2027" or "sign-in expired 6/16/2026". */
+export function tokenExpiryText(expiresAt: number, nowMs: number): string {
+  const date = new Date(expiresAt * 1000).toLocaleDateString("en-US");
+  return expiresAt * 1000 > nowMs ? `sign-in valid until ${date}` : `sign-in expired ${date}`;
+}
