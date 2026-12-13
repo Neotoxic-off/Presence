@@ -4,7 +4,7 @@ using Presence.Configuration;
 using Presence.Security;
 using Presence.Steam;
 using Presence.Steam.Insights;
-using System.Threading.RateLimiting;
+using Presence.Users;
 using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.SystemConsole.Themes;
@@ -30,13 +30,9 @@ internal static class Program
             WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
             builder.Host.UseSerilog();
 
-            string? adminKey = Environment.GetEnvironmentVariable("ADMIN_KEY");
-            if (!AuthEndpoints.IsUsableKey(adminKey))
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ADMIN_KEY")))
             {
-                Log.Fatal(
-                    "ADMIN_KEY is unset, shorter than {MinimumLength} characters or still the .env.example placeholder; refusing to start. Generate one with: openssl rand -base64 32",
-                    AuthEndpoints.MinimumKeyLength);
-                return 1;
+                Log.Warning("ADMIN_KEY is set but ignored: Presence signs in with user accounts now; remove the variable");
             }
 
             var options = PresenceOptions.FromEnvironment();
@@ -45,16 +41,17 @@ internal static class Program
                 ? SecretsKeyFile.LoadOrCreate(options.SecretsKeyPath, Log.ForContext<SecretCipher>())
                 : options.SecretsKey;
             SecretCipher cipher = new(secretsKey, Log.ForContext<SecretCipher>());
-            SessionStore sessions = new(options.SessionsPath, adminKey, TimeProvider.System, Log.ForContext<SessionStore>());
 
             builder.Services.AddPresenceServices(options, cipher);
 
             WebApplication app = builder.Build();
 
-            using PartitionedRateLimiter<string> failedLogins = AuthEndpoints.CreateFailedLoginLimiter(
-                AuthEndpoints.MaxFailedLoginsPerClient, AuthEndpoints.MaxFailedLoginsOverall, TimeSpan.FromMinutes(1));
+            app.MapPresenceApi();
 
-            app.MapPresenceApi(adminKey, failedLogins, sessions);
+            UserStore users = app.Services.GetRequiredService<UserStore>();
+            AdminPasswordReset.Apply(
+                users, options.ResetAdminPassword, options.ResetAdminUser, secretsKey, Log.ForContext(typeof(AdminPasswordReset)));
+            app.Services.GetRequiredService<BootstrapCode>().IssueAndLogIfNeeded(users, Log.ForContext<BootstrapCode>());
 
             PresenceManager manager = app.Services.GetRequiredService<PresenceManager>();
             FreeGamesWatcher freeGames = app.Services.GetRequiredService<FreeGamesWatcher>();

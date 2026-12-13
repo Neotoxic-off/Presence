@@ -2,6 +2,7 @@ import { INDICATOR_STEPS, SETUP_STEPS, type SetupStep } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 
 export const STEP_LABELS: Record<SetupStep, string> = {
+  admin: "Admin account",
   welcome: "Welcome",
   link: "Steam account",
   notify: "Discord",

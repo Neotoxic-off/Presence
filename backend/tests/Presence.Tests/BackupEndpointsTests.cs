@@ -7,6 +7,7 @@ using Presence.Accounts;
 using Presence.Notifications;
 using Presence.Setup;
 using Presence.Steam;
+using Presence.Users;
 using Xunit;
 
 namespace Presence.Tests;
@@ -38,17 +39,17 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
         Assert.Matches(@"^presence-backup-\d{8}-\d{4}\.zip$", response.Content.Headers.ContentDisposition?.FileName);
         Assert.Equal(
-            ["accounts.json", "events.json", "gamenames.json", "stats.json", "tokens/alice.token", "webhooks.json"],
+            ["accounts.json", "events.json", "gamenames.json", "stats.json", "tokens/alice.token", "users.json", "webhooks.json"],
             archive.Entries.Select(entry => entry.FullName).Order());
     }
 
     [Fact]
-    public async Task Backup_OfAFreshDataFolder_HoldsOnlyTheEmptyWebhookList()
+    public async Task Backup_OfAFreshDataFolder_HoldsOnlyTheUsersAndTheEmptyWebhookList()
     {
         byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
 
         using ZipArchive archive = new(new MemoryStream(zip));
-        Assert.Equal("webhooks.json", Assert.Single(archive.Entries).FullName);
+        Assert.Equal(["users.json", "webhooks.json"], archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -64,9 +65,27 @@ public sealed class BackupEndpointsTests : ApiTest
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         // accounts.json, webhooks.json and the token
-        Assert.Equal(3, (await JsonOf(response)).GetProperty("restored").GetInt32());
+        Assert.Equal(4, (await JsonOf(response)).GetProperty("restored").GetInt32());
         Assert.Equal("CS2", Host.Accounts.Find("alice")?.GameName);
         Assert.Equal("refresh", await File.ReadAllTextAsync(Path.Combine(TokenDirectory, "alice.token")));
+    }
+
+    [Fact]
+    public async Task Restore_OfOlderUsers_EndsEverySessionButTheCallers()
+    {
+        HttpClient operatorClient = Host.ClientFor(Role.Operator);
+        UserRecord operatorUser = Host.Users.FindByUsername("Operator-2") ?? throw new InvalidOperationException("no operator");
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        // Revoked by the role change; the backup still holds the old security stamp.
+        Host.Users.Update(operatorUser.Id, Role.Visitor, []);
+
+        using HttpResponseMessage restored = await RestoreAsync(zip);
+        using HttpResponseMessage revived = await operatorClient.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+        using HttpResponseMessage caller = await Host.Client.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+
+        Assert.Equal(
+            (HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.OK),
+            (restored.StatusCode, revived.StatusCode, caller.StatusCode));
     }
 
     [Fact]
@@ -241,6 +260,43 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal(2, snapshot.EmulatedMinutes);
         Assert.Equal("Team Fortress 2", snapshot.ResolvedGameName);
         Assert.Equal("restored", Assert.Single(manager.GetRecentEvents(10)).Message);
+    }
+
+    [Fact]
+    public async Task Restore_OfABackupFromBeforeUsers_KeepsTheCurrentUsersSignedIn()
+    {
+        byte[] zip = ZipWithContent(("gamenames.json", """{"440":"Team Fortress 2"}"""));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+        using HttpResponseMessage after = await Host.Client.GetAsync(new Uri("/api/users", UriKind.Relative));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (response.StatusCode, after.StatusCode));
+    }
+
+    [Theory]
+    [InlineData("""{"users":[]}""")]
+    [InlineData("""{"users":[{"id":"1","username":"viewer","passwordHash":"plain","role":"Visitor","accounts":["alice"],"securityStamp":"s"}]}""")]
+    public async Task Restore_WithAnEmptyOrBrokenUserList_IsRefusedBeforeAnyWrite(string users)
+    {
+        using HttpResponseMessage response = await RestoreAsync(ZipWithContent(("users.json", users)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith("users.json is not a valid user list", await ErrorOf(response), StringComparison.Ordinal);
+        Assert.NotNull(Host.Users.FindById(Host.Admin.Id));
+    }
+
+    [Fact]
+    public async Task Restore_OfAnotherInstancesUsers_SignsOutTheRestoringSession()
+    {
+        string otherUsers = await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "users.json"));
+        Host.Users.SetPassword(Host.Admin.Id, ApiHost.PasswordHash, mustChangePassword: false);
+        HttpClient fresh = Host.SignedIn(Host.Sessions.Create(Host.Users.FindById(Host.Admin.Id) ?? Host.Admin));
+
+        using ByteArrayContent backup = new(ZipWithContent(("users.json", otherUsers))) { Headers = { ContentType = new("application/zip") } };
+        using HttpResponseMessage response = await fresh.PostAsync(new Uri("/api/restore", UriKind.Relative), backup);
+        using HttpResponseMessage after = await fresh.GetAsync(new Uri("/api/users", UriKind.Relative));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized), (response.StatusCode, after.StatusCode));
     }
 
     [Fact]

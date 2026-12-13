@@ -1,0 +1,248 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Presence.Api;
+using Presence.Security;
+using Presence.Users;
+using Serilog.Events;
+using Xunit;
+
+namespace Presence.Tests;
+
+/// <summary>Sign-in with a username and password, the session it opens, sign-out, who am I and the own password change.</summary>
+public sealed class AuthEndpointsTests : ApiTest
+{
+    private const string ClientA = "203.0.113.10";
+    private const string ClientB = "203.0.113.20";
+
+    private readonly ManualClock _clock = new();
+    private readonly LogCapture _log = new();
+
+    [Theory]
+    [InlineData("Admin-1")]
+    [InlineData("ADMIN-1")]
+    public async Task Login_WithTheRightPassword_ReturnsATokenThatOpensTheApi(string username)
+    {
+        using HttpResponseMessage login = await LoginAsync(username, ApiHost.Password, ClientA);
+        string token = (await JsonOf(login)).GetProperty("token").GetString() ?? string.Empty;
+
+        using HttpResponseMessage response = await Host.SignedIn(token).GetAsync(new Uri("/api/accounts", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Admin-1", "wrong-password-123")]
+    [InlineData("nobody", ApiHost.Password)]
+    [InlineData("not a valid name!", ApiHost.Password)]
+    [InlineData("Admin-1", "")]
+    public async Task Login_WithWrongCredentials_AnswersOneGenericError(string username, string password)
+    {
+        using HttpResponseMessage response = await LoginAsync(username, password, ClientA);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(AuthEndpoints.WrongCredentials, await ErrorOf(response));
+    }
+
+    [Fact]
+    public async Task Login_PastTheFreeFailures_AsksToWaitEvenWithTheRightPassword()
+    {
+        await FailLoginsAsync("Admin-1", ClientA, LoginThrottle.FreeFailuresPerName);
+
+        using HttpResponseMessage response = await LoginAsync("Admin-1", ApiHost.Password, ClientA);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(AuthEndpoints.TooManyAttempts, await ErrorOf(response));
+        Assert.Equal(TimeSpan.FromSeconds(1), response.Headers.RetryAfter?.Delta);
+    }
+
+    [Fact]
+    public async Task Login_OnceTheWaitIsOver_AcceptsTheRightPassword()
+    {
+        await FailLoginsAsync("Admin-1", ClientA, LoginThrottle.FreeFailuresPerName + 30);
+
+        _clock.Now += LoginThrottle.MaxDelay;
+        using HttpResponseMessage response = await LoginAsync("Admin-1", ApiHost.Password, ClientA);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_ForASlowedName_WaitsFromEveryClient()
+    {
+        await FailLoginsAsync("Admin-1", ClientA, LoginThrottle.FreeFailuresPerName);
+
+        using HttpResponseMessage response = await LoginAsync("admin-1", ApiHost.Password, ClientB);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_FromAClientGuessingManyNames_SlowsThatClientOnly()
+    {
+        for (int name = 0; name < LoginThrottle.FreeFailuresPerClient; name++)
+        {
+            await FailLoginsAsync($"guess-{name}", ClientA, 1);
+        }
+
+        using HttpResponseMessage slowed = await LoginAsync("Admin-1", ApiHost.Password, ClientA);
+        using HttpResponseMessage other = await LoginAsync("Admin-1", ApiHost.Password, ClientB);
+
+        Assert.Equal((HttpStatusCode.TooManyRequests, HttpStatusCode.OK), (slowed.StatusCode, other.StatusCode));
+    }
+
+    [Fact]
+    public async Task Login_FromAddressesOfOneIpv6Slash64_CountsAsOneClient()
+    {
+        for (int name = 0; name < LoginThrottle.FreeFailuresPerClient; name++)
+        {
+            await FailLoginsAsync($"guess-{name}", $"2001:db8:1:2::{name + 1:x}", 1);
+        }
+
+        using HttpResponseMessage response = await LoginAsync("Admin-1", ApiHost.Password, "2001:db8:1:2:abcd::1");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_ThatFails_LogsTheNameAndClientButNeverThePassword()
+    {
+        await LoginAsync("Admin-1", "hunter2-hunter2-secret", ClientA);
+
+        string logged = string.Join('\n', _log.Messages(LogEventLevel.Warning));
+        Assert.Contains("\"Admin-1\" from \"203.0.113.10\"", logged, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", logged, StringComparison.Ordinal);
+    }
+
+    private protected override Task<ApiHost> StartHostAsync() =>
+        ApiHost.StartAsync(replaceServices: services => services.AddSingleton(new LoginThrottle(_clock, _log.Logger)));
+
+    [Fact]
+    public async Task Api_WithoutASession_AnswersSignInFirst()
+    {
+        using HttpResponseMessage response = await Host.Anonymous().GetAsync(new Uri("/api/events", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("sign in first", await ErrorOf(response));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-session-token")]
+    public async Task Api_WithADeadToken_Returns401(string token)
+    {
+        using HttpResponseMessage response = await Host.SignedIn(token).GetAsync(new Uri("/api/events", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_RevokesTheSession()
+    {
+        HttpClient client = Host.SignedIn(Host.Sessions.Create(Host.Admin));
+
+        using HttpResponseMessage logout = await client.PostAsync(new Uri("/api/auth/logout", UriKind.Relative), null);
+        using HttpResponseMessage after = await client.GetAsync(new Uri("/api/events", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+    }
+
+    [Fact]
+    public async Task Me_DescribesTheSignedInUser()
+    {
+        HttpClient visitor = Host.ClientFor(Role.Visitor, "alice");
+
+        JsonElement me = await visitor.GetFromJsonAsync<JsonElement>(new Uri("/api/auth/me", UriKind.Relative));
+
+        Assert.Equal(
+            ("Visitor", "alice", false),
+            (me.GetProperty("role").GetString(), me.GetProperty("accounts")[0].GetString(), me.GetProperty("mustChangePassword").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task ChangePassword_WithAWrongCurrentPassword_KeepsTheOldOne()
+    {
+        using HttpResponseMessage response = await ChangePasswordAsync(Host.Client, "wrong-password-123", "a-brand-new-password");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("the current password is wrong", await ErrorOf(response));
+        Assert.Equal(ApiHost.PasswordHash, Host.Users.FindById(Host.Admin.Id)?.PasswordHash);
+    }
+
+    [Theory]
+    [InlineData("short-pass1")]
+    [InlineData(ApiHost.Password)]
+    public async Task ChangePassword_ToATooShortOrUnchangedPassword_Returns400(string newPassword)
+    {
+        using HttpResponseMessage response = await ChangePasswordAsync(Host.Client, ApiHost.Password, newPassword);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangePassword_KeepsThisSessionAndSignsOutTheOthers()
+    {
+        HttpClient other = Host.SignedIn(Host.Sessions.Create(Host.Admin));
+
+        using HttpResponseMessage change = await ChangePasswordAsync(Host.Client, ApiHost.Password, "a-brand-new-password");
+        using HttpResponseMessage mine = await Host.Client.GetAsync(new Uri("/api/events", UriKind.Relative));
+        using HttpResponseMessage theirs = await other.GetAsync(new Uri("/api/events", UriKind.Relative));
+
+        Assert.Equal(
+            (HttpStatusCode.NoContent, HttpStatusCode.OK, HttpStatusCode.Unauthorized),
+            (change.StatusCode, mine.StatusCode, theirs.StatusCode));
+    }
+
+    [Fact]
+    public async Task MustChangePassword_AllowsOnlyMeAndThePasswordChange()
+    {
+        (_, UserRecord? user) = Host.Users.Add("newcomer", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: true);
+        HttpClient client = Host.SignedIn(Host.Sessions.Create(user ?? throw new InvalidOperationException()));
+
+        using HttpResponseMessage blocked = await client.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+        using HttpResponseMessage me = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative));
+        using HttpResponseMessage change = await ChangePasswordAsync(client, ApiHost.Password, "a-brand-new-password");
+        using HttpResponseMessage unblocked = await client.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+
+        Assert.Equal("change your password first", await ErrorOf(blocked));
+        Assert.Equal(
+            (HttpStatusCode.Forbidden, HttpStatusCode.OK, HttpStatusCode.NoContent, HttpStatusCode.OK),
+            (blocked.StatusCode, me.StatusCode, change.StatusCode, unblocked.StatusCode));
+    }
+
+    [Fact]
+    public async Task Backup_HoldsTheUsersButNeitherSessionsNorTheSecretsKey()
+    {
+        await File.WriteAllTextAsync(Path.Combine(Host.DataDirectory, "secrets.key"), "key");
+
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.Relative));
+
+        using ZipArchive archive = new(new MemoryStream(zip));
+        Assert.Contains(archive.Entries, entry => entry.Name == "users.json");
+        Assert.DoesNotContain(archive.Entries, entry => entry.Name is "secrets.key" or "sessions.json");
+    }
+
+    private async Task FailLoginsAsync(string username, string client, int count)
+    {
+        for (int attempt = 0; attempt < count; attempt++)
+        {
+            using HttpResponseMessage response = await LoginAsync(username, "wrong-password-123", client);
+        }
+    }
+
+    private async Task<HttpResponseMessage> LoginAsync(string username, string password, string clientAddress)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { username, password }),
+        };
+        request.Headers.Add(AuthEndpoints.ClientAddressHeader, clientAddress);
+        return await Host.Anonymous().SendAsync(request);
+    }
+
+    private static Task<HttpResponseMessage> ChangePasswordAsync(HttpClient client, string currentPassword, string newPassword) =>
+        client.PostAsJsonAsync(new Uri("/api/auth/password", UriKind.Relative), new { currentPassword, newPassword });
+}

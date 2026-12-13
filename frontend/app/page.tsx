@@ -20,6 +20,9 @@ import { GoalsCard } from "@/components/goals-card";
 import { LinkDialog } from "@/components/link-dialog";
 import { TrendChart } from "@/components/trend-chart";
 import { GameBreakdown } from "@/components/game-breakdown";
+import { can } from "@/lib/users";
+import { useCan, useMe } from "@/components/session-gate";
+import { VisitorDashboard } from "@/components/visitor-dashboard";
 
 /** Two or more sections side by side once each gets 320 px. */
 const SECTION_GRID =
@@ -175,8 +178,25 @@ function Headline({
   );
 }
 
+/** A visitor gets a read-only view of their own accounts; the others get the full dashboard. */
 export default function Dashboard(): React.JSX.Element {
+  const me = useMe();
+  if (me === null) {
+    return (
+      <div className="min-h-dvh">
+        <SiteHeader accountCount={null} />
+        <main className={`${PAGE_CONTAINER} pt-6`}>
+          <div aria-hidden className="h-[118px] rounded-tile bg-card motion-safe:animate-pulse" />
+        </main>
+      </div>
+    );
+  }
+  return can(me.role, "viewFleet") ? <FleetDashboard /> : <VisitorDashboard />;
+}
+
+function FleetDashboard(): React.JSX.Element {
   const router = useRouter();
+  const canLink = useCan("linkAccounts");
   const { accounts, error } = useAccountsStream();
   const [scanning, setScanning] = useState(false);
   const hasAccounts = accounts !== null && accounts.length > 0;
@@ -205,9 +225,13 @@ export default function Dashboard(): React.JSX.Element {
 
         <AccountsTable
           accounts={accounts}
-          onAdd={() => {
-            setScanning(true);
-          }}
+          onAdd={
+            canLink
+              ? (): void => {
+                  setScanning(true);
+                }
+              : undefined
+          }
         />
 
         {hasAccounts && stats && (

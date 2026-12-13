@@ -12,9 +12,11 @@ import {
   type SetupState,
   type SetupStep,
   setupDoneCookie,
+  setupScreen,
   stepDirection,
   stepUrl,
 } from "./setup.ts";
+import type { Role } from "./users.ts";
 
 const FRESH: SetupState = { disclaimerAcceptedAt: null, completedAt: null };
 const ACCEPTED: SetupState = { disclaimerAcceptedAt: "2026-12-12T10:00:00Z", completedAt: null };
@@ -33,7 +35,8 @@ describe("resolveStep", () => {
     ["resumes on Discord once an account exists", null, ACCEPTED, 1, "notify"],
     ["keeps a refresh on the preferences", "preferences", ACCEPTED, 2, "preferences"],
     ["keeps a refresh on the linked account", "link", ACCEPTED, 1, "link"],
-    ["ignores an unknown step", "admin", ACCEPTED, 1, "notify"],
+    ["ignores an unknown step", "nope", ACCEPTED, 1, "notify"],
+    ["never reopens the admin step once a user exists", "admin", ACCEPTED, 1, "notify"],
     [
       "never shows the done screen before the backend closed the setup",
       "done",
@@ -71,10 +74,27 @@ describe("owesOnlyDisclaimer", () => {
   }
 });
 
+describe("setupScreen", () => {
+  const cases: [string, Role, SetupState, "closed" | "pending" | "wizard"][] = [
+    ["opens the wizard to an admin", "Admin", ACCEPTED, "wizard"],
+    ["makes an operator wait for an admin", "Operator", FRESH, "pending"],
+    ["makes a visitor wait for an admin", "Visitor", ACCEPTED, "pending"],
+    ["sends a visitor to the dashboard once the setup is closed", "Visitor", COMPLETED, "closed"],
+    ["sends an admin to the dashboard once the setup is closed", "Admin", COMPLETED, "closed"],
+  ];
+
+  for (const [name, role, state, expected] of cases) {
+    it(name, () => {
+      assert.equal(setupScreen(role, state), expected);
+    });
+  }
+});
+
 describe("canContinue", () => {
   const cases: [SetupStep, boolean, number, boolean][] = [
     ["welcome", false, 3, false],
     ["welcome", true, 0, true],
+    ["admin", true, 1, false],
     ["link", true, 0, false],
     ["link", false, 1, true],
     ["notify", false, 0, true],
@@ -90,7 +110,7 @@ describe("canContinue", () => {
 
 describe("step order", () => {
   it("lists every step but done in the indicator", () => {
-    assert.deepEqual(INDICATOR_STEPS, ["welcome", "link", "notify", "preferences"]);
+    assert.deepEqual(INDICATOR_STEPS, ["admin", "welcome", "link", "notify", "preferences"]);
   });
 
   it("moves forward and stops at the end", () => {
@@ -101,7 +121,10 @@ describe("step order", () => {
   });
 
   it("moves back and has nothing before the welcome step", () => {
-    assert.deepEqual([previousStep("notify"), previousStep("welcome")], ["link", null]);
+    assert.deepEqual(
+      [previousStep("notify"), previousStep("welcome"), previousStep("admin")],
+      ["link", null, null],
+    );
   });
 
   it("slides forward to a later step and back to an earlier one", () => {
@@ -119,7 +142,10 @@ describe("step order", () => {
   });
 
   it("keeps the bare path for the welcome step and a query for the others", () => {
-    assert.deepEqual([stepUrl("welcome"), stepUrl("notify")], ["/setup", "/setup?step=notify"]);
+    assert.deepEqual(
+      [stepUrl("admin"), stepUrl("welcome"), stepUrl("notify")],
+      ["/setup", "/setup", "/setup?step=notify"],
+    );
   });
 });
 

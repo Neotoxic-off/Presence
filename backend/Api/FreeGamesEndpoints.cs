@@ -1,5 +1,8 @@
+using System.Security.Claims;
 using Presence.Accounts;
+using Presence.Security;
 using Presence.Steam;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -30,8 +33,18 @@ internal static class FreeGamesEndpoints
 {
     public static void MapFreeGamesEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/free-games", async (FreeGamesWatcher watcher, IFreeLicenseClaimer manager) =>
-            Results.Ok(await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false)));
+        app.MapGet("/api/free-games", async (FreeGamesWatcher watcher, IFreeLicenseClaimer manager, ClaimsPrincipal user) =>
+        {
+            FreeGamesResponse response = await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false);
+            var scope = AccountScope.Of(user);
+
+            return Results.Ok(response with
+            {
+                Owned = response.Owned
+                    .Where(pair => scope.Includes(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value),
+            });
+        }).RequireRole(Role.Visitor);
 
         // Manual sweep, for when you don't want to wait for the next cycle.
         app.MapPost("/api/free-games/refresh", async (
@@ -41,7 +54,8 @@ internal static class FreeGamesEndpoints
             Results.Ok(await ResponseAsync(
                 watcher,
                 manager,
-                await watcher.RefreshAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)));
+                await watcher.RefreshAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)))
+            .RequireRole(Role.Operator);
 
         app.MapPost("/api/free-games/auto-claim", async (
             AutoClaimRequest request,
@@ -50,7 +64,7 @@ internal static class FreeGamesEndpoints
         {
             watcher.SetAutoClaim(request.Enabled);
             return Results.Ok(await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false));
-        });
+        }).RequireRole(Role.Operator);
 
         app.MapPost("/api/free-games/claim", async (
             ClaimFreeGamesRequest request,
@@ -76,7 +90,7 @@ internal static class FreeGamesEndpoints
             return result.Ok
                 ? Results.Ok(result)
                 : Results.BadRequest(new { error = result.Message });
-        });
+        }).RequireRole(Role.Operator);
     }
 
     /// <summary>

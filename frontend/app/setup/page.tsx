@@ -11,7 +11,15 @@ import {
 } from "react";
 import { ArrowLeft, ArrowRight, CornerDownLeft } from "lucide-react";
 
-import { acceptDisclaimer, completeSetup, getSetup, listAccounts, type Account } from "@/lib/api";
+import {
+  acceptDisclaimer,
+  completeSetup,
+  getMe,
+  getSetup,
+  isBootstrapNeeded,
+  listAccounts,
+  type Account,
+} from "@/lib/api";
 import {
   canContinue,
   INDICATOR_STEPS,
@@ -22,12 +30,15 @@ import {
   type SetupState,
   type SetupStep,
   setupDoneCookie,
+  setupScreen,
   stepDirection,
   stepUrl,
 } from "@/lib/setup";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/error-banner";
 import { LogoMark } from "@/components/site-header";
+import { CreateAdminStep } from "@/components/create-admin-step";
+import { SetupPending } from "@/components/setup-pending";
 import { STEP_LABELS, StepIndicator } from "@/components/setup-progress";
 import {
   DoneStep,
@@ -46,6 +57,29 @@ const OWN_ENTER = "a, button, select, textarea, form, input:not([type=checkbox])
 interface Snapshot {
   setup: SetupState;
   accounts: Account[];
+}
+
+type FirstScreen =
+  | { kind: "admin" }
+  | { kind: "pending" }
+  | { kind: "closed" }
+  | { kind: "wizard"; snapshot: Snapshot };
+
+/** The admin step while no user exists (no session needed); else by role and setup state. */
+async function loadFirstScreen(): Promise<FirstScreen> {
+  if (await isBootstrapNeeded()) return { kind: "admin" };
+  const [me, setup] = await Promise.all([getMe(), getSetup()]);
+  const screen = setupScreen(me.role, setup);
+  // Only an admin reads the full account list: a visitor's has another shape.
+  return screen === "wizard"
+    ? { kind: screen, snapshot: { setup, accounts: await listAccounts() } }
+    : { kind: screen };
+}
+
+/** Needs a session: a 401 goes to /login. */
+async function fetchSnapshot(): Promise<Snapshot> {
+  const [setup, accounts] = await Promise.all([getSetup(), listAccounts()]);
+  return { setup, accounts };
 }
 
 function messageOf(err: unknown): string {
@@ -82,29 +116,50 @@ export default function SetupPage(): React.JSX.Element {
   const [webhookCount, setWebhookCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
   function openDashboard(): void {
     rememberSetupDone();
     router.replace("/");
   }
 
+  /** Keeps the server state and picks the step it allows; null when the setup is already closed. */
+  function applySnapshot(loaded: Snapshot, requested: string | null): SetupStep | null {
+    if (loaded.setup.completedAt !== null) {
+      // Done on another browser (or before the upgrade): only this one's cookie was missing.
+      rememberSetupDone();
+      router.replace("/");
+      return null;
+    }
+    setSnapshot(loaded);
+    setUnderstood(loaded.setup.disclaimerAcceptedAt !== null);
+    return resolveStep(requested, loaded.setup, loaded.accounts.length);
+  }
+
+  const showFirstStep = useEffectEvent((first: FirstScreen): void => {
+    if (first.kind === "pending") {
+      setPending(true);
+      return;
+    }
+    if (first.kind === "closed") {
+      // Done on another browser: only this one's cookie was missing.
+      openDashboard();
+      return;
+    }
+    const resolved =
+      first.kind === "admin"
+        ? "admin"
+        : applySnapshot(first.snapshot, new URLSearchParams(window.location.search).get("step"));
+    if (resolved === null) return;
+    window.history.replaceState(null, "", stepUrl(resolved));
+    setStep(resolved);
+  });
+
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getSetup(), listAccounts()]).then(
-      ([setup, accounts]) => {
-        if (cancelled) return;
-        if (setup.completedAt !== null) {
-          // Done on another browser: only this one's cookie was missing.
-          rememberSetupDone();
-          router.replace("/");
-          return;
-        }
-        const requested = new URLSearchParams(window.location.search).get("step");
-        const resolved = resolveStep(requested, setup, accounts.length);
-        window.history.replaceState(null, "", stepUrl(resolved));
-        setSnapshot({ setup, accounts });
-        setUnderstood(setup.disclaimerAcceptedAt !== null);
-        setStep(resolved);
+    loadFirstScreen().then(
+      (first) => {
+        if (!cancelled) showFirstStep(first);
       },
       (err: unknown) => {
         if (!cancelled) setError(messageOf(err));
@@ -113,7 +168,16 @@ export default function SetupPage(): React.JSX.Element {
     return (): void => {
       cancelled = true;
     };
-  }, [router]);
+  }, []);
+
+  async function handleAdminCreated(): Promise<void> {
+    try {
+      const resolved = applySnapshot(await fetchSnapshot(), null);
+      if (resolved !== null) go(resolved);
+    } catch (err) {
+      setError(messageOf(err));
+    }
+  }
 
   const accountCount = snapshot?.accounts.length ?? 0;
   const disclaimerOnly = snapshot !== null && owesOnlyDisclaimer(snapshot.setup, accountCount);
@@ -200,6 +264,8 @@ export default function SetupPage(): React.JSX.Element {
     }
   }
 
+  if (pending) return <SetupPending />;
+
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="mx-auto flex h-[76px] w-full max-w-[1120px] items-center gap-8 px-5 sm:px-10">
@@ -207,15 +273,23 @@ export default function SetupPage(): React.JSX.Element {
           <LogoMark className="size-8" />
           <span className="hidden xs:inline">Presence</span>
         </span>
-        {snapshot && !disclaimerOnly && <StepIndicator current={step} />}
+        {(snapshot !== null || step === "admin") && !disclaimerOnly && (
+          <StepIndicator current={step} />
+        )}
       </header>
 
       <main
-        aria-labelledby={snapshot ? SETUP_HEADING_ID : undefined}
+        aria-labelledby={snapshot || step === "admin" ? SETUP_HEADING_ID : undefined}
         className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-6 px-5 pt-8 pb-10 sm:px-10 sm:pt-14"
       >
         <ErrorBanner message={error} />
-        {snapshot === null ? (
+        {step === "admin" ? (
+          <ViewTransition key="admin" enter={STEP_MOTION} exit={STEP_MOTION} default="none">
+            <div className="flex flex-1 flex-col">
+              <CreateAdminStep onCreated={() => void handleAdminCreated()} />
+            </div>
+          </ViewTransition>
+        ) : snapshot === null ? (
           !error && (
             <div aria-hidden className="flex flex-col gap-4">
               <div className="h-4 w-40 rounded-full bg-card motion-safe:animate-pulse" />
@@ -284,7 +358,7 @@ export default function SetupPage(): React.JSX.Element {
       )}
 
       <p aria-live="polite" className="sr-only">
-        {snapshot ? announcement(step, accountCount > 0 ? linked : null) : ""}
+        {snapshot || step === "admin" ? announcement(step, accountCount > 0 ? linked : null) : ""}
       </p>
     </div>
   );

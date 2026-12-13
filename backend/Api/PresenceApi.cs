@@ -1,4 +1,3 @@
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HostFiltering;
 using Presence.Accounts;
 using Presence.Authentication;
@@ -8,6 +7,7 @@ using Presence.Security;
 using Presence.Setup;
 using Presence.Steam;
 using Presence.Steam.Insights;
+using Presence.Users;
 using Serilog;
 
 namespace Presence.Api;
@@ -24,7 +24,7 @@ internal static class PresenceApi
         SecretCipher cipher)
     {
         // The backend listens on loopback behind the frontend proxy: rejecting
-        // other Host values blocks DNS rebinding on top of the admin key.
+        // other Host values blocks DNS rebinding on top of the sign-in.
         services.Configure<HostFilteringOptions>(
             hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
         services.AddHttpClient();
@@ -33,6 +33,18 @@ internal static class PresenceApi
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(cipher);
+
+        UserStore users = new(options.UsersPath, TimeProvider.System, Log.ForContext<UserStore>());
+        services.AddSingleton(users);
+        services.AddSingleton(serviceProvider => new SessionStore(
+            options.SessionsPath,
+            users,
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<SessionStore>()));
+        services.AddSingleton<BootstrapCode>();
+        services.AddSingleton(serviceProvider => new LoginThrottle(
+            serviceProvider.GetRequiredService<TimeProvider>(), Log.ForContext<LoginThrottle>()));
+        services.AddRoleAuthorization();
 
         // Before the account store loads: it drops the per-account webhooks imported here.
         WebhookStore webhooks = new(options.WebhooksPath, cipher, TimeProvider.System, Log.ForContext<WebhookStore>());
@@ -106,18 +118,16 @@ internal static class PresenceApi
         return services;
     }
 
-    public static void MapPresenceApi(
-        this WebApplication app,
-        string adminKey,
-        PartitionedRateLimiter<string> failedLogins,
-        SessionStore sessions)
+    public static void MapPresenceApi(this WebApplication app)
     {
         // A page in the local browser must not reach 127.0.0.1:1011 with a
         // simple cross-origin post (e.g. while running `npm run dev`).
         app.UseCrossOriginGuard();
-        app.UseSessionAuth(sessions);
+        app.UseAuthentication();
+        app.UseAuthorization();
 
-        app.MapAuthEndpoints(adminKey, failedLogins, sessions);
+        app.MapAuthEndpoints();
+        app.MapUserEndpoints();
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
         app.MapAppSearchEndpoints();

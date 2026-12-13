@@ -58,11 +58,8 @@ services:
   presence:
     image: ghcr.io/neotoxic-off/presence:latest
     restart: unless-stopped
-    environment:
-      # Required. Replace it with the output of: openssl rand -base64 32
-      # (the app refuses to start with this placeholder).
-      ADMIN_KEY: change-me-to-a-long-random-key
-      # AUTO_CLAIM_FREE_GAMES: "true"
+    # environment:
+    #   AUTO_CLAIM_FREE_GAMES: "true"
     ports:
       - "1010:1010"
     volumes:
@@ -78,27 +75,53 @@ Then run `docker compose up -d`. Update with
 Tags: `latest` follows `master`, `1.2.3` and `1.2` follow release tags, and
 `sha-<commit>` pins one build.
 
-Open `http://<host>:1010`, sign in with your `ADMIN_KEY`, press **Add account**
-and scan the QR code with the Steam mobile app (Steam Guard → scan). Pick the
-games and press **Start**. Presence keeps the refresh token and renews it, so
+Open `http://<host>:1010`. The setup wizard first creates the admin account:
+it asks for the one-time setup code printed in the container logs
+(`docker compose logs presence`, banner "No Presence user exists yet"; a
+restart prints a new one). Then it links the first account: scan the QR code
+with the Steam mobile app (Steam Guard → scan), pick the games and press
+**Start**. Presence keeps the refresh token and renews it, so
 it never sees nor stores a password.
 
 To build from source instead: clone the repository, copy `.env.example` to
-`.env`, set `ADMIN_KEY` and run `docker compose up -d --build`. On **Dokploy**,
-create a *Docker Compose* app from this repository, paste `.env.example` into
-the *Environment* tab, set `ADMIN_KEY`, and deploy.
+`.env` and run `docker compose up -d --build`. On **Dokploy**, create a
+*Docker Compose* app from this repository, paste `.env.example` into the
+*Environment* tab, and deploy.
 
-Discord webhooks and backup / restore live on the **Settings** page.
+Users, Discord webhooks and backup / restore live on the **Settings** page.
+
+### Users and roles
+
+- **Admin**: everything, including users, linking and deleting accounts,
+  webhooks and backups.
+- **Operator**: starts and stops accounts, picks games, goals, card farming
+  and claims; reads everything. Nothing destructive or sensitive.
+- **Visitor**: read-only view of the Steam accounts linked to them (status,
+  games, hours, achievements), without devices, wallet, tokens or security.
+
+An admin creates users from **Settings → Users**; each gets a temporary
+password, shown once, and picks their own at the first sign-in.
+
+Lost the admin password? Set `RESET_ADMIN_PASSWORD` (15+ characters, and
+`RESET_ADMIN_USER` to pick an admin other than the oldest), restart, sign in
+with it and choose a new one, then remove the variable. A value is applied
+once: restarting with the same one does not reset again.
+
+Upgrading from a version with `ADMIN_KEY`: the variable is now ignored. On
+the first start no user exists, so the wizard asks for the setup code from
+the logs; accounts and data stay as they are.
 
 ## Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ADMIN_KEY` | **required** | Login key, at least 16 characters |
+| `RESET_ADMIN_PASSWORD` | unset | Sets this password on an admin at start-up, once per value (see above) |
+| `RESET_ADMIN_USER` | oldest admin | The admin `RESET_ADMIN_PASSWORD` applies to |
 | `PRESENCE_PORT` | `1010` | Port of the web UI when built from source (with the image, edit `ports:`) |
 | `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" webhook, on the first start of a version with the Settings page; ignored after that |
 | `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games and DLC on from the start (free Points Shop items are always claimed) |
 | `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens |
+| `TRUSTED_PROXIES` | unset (trust none) | Comma-separated addresses or CIDR subnets of your reverse proxies; their `X-Forwarded-For` names the client for the sign-in throttle |
 
 All data lives in the `presence-data` volume.
 
@@ -106,9 +129,17 @@ All data lives in the `presence-data` volume.
 
 - The UI is meant for your LAN. It speaks plain HTTP, so do not expose it to
   the internet. For HTTPS, put a reverse proxy in front that sends
-  `X-Forwarded-Proto: https`.
-- Login uses a random session token in an `httpOnly`, `SameSite=Strict`
-  cookie. Failed logins are rate-limited and writes are CSRF-checked.
+  `X-Forwarded-Proto: https`, and list its address in `TRUSTED_PROXIES`:
+  otherwise every client looks like the proxy to the sign-in throttle.
+- Passwords are 15 to 128 characters, hashed with PBKDF2-SHA-512 and a
+  per-user salt. Login uses a
+  random session token in an `httpOnly`, `SameSite=Strict` cookie, with idle
+  and absolute expiry; a password or role change signs that user out
+  everywhere. Failed sign-ins slow down further tries, per username and per
+  client (an IPv6 client by its /64), with a wait that doubles up to one
+  minute, never a lockout; each is logged with the name and address. Writes
+  are CSRF-checked. Every API route is admin-only unless it declares a
+  lower role.
 - Accounts are added only by QR code, approved in the owner's Steam mobile
   app: a leaked password cannot put an account into Presence.
 - Refresh tokens and Discord webhook URLs are encrypted at rest (AES-256-GCM).
@@ -124,8 +155,8 @@ your own risk.
 ## Development
 
 ```bash
-cd backend && ADMIN_KEY=<16+ chars> dotnet run   # API on :1011
-cd frontend && npm run dev                       # UI on :1010
+cd backend && dotnet run          # API on :1011; prints the first-admin setup code
+cd frontend && npm run dev        # UI on :1010
 cd backend/tests/Presence.Tests && dotnet test
 ```
 

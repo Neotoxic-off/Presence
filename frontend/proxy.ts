@@ -13,9 +13,11 @@ export function proxy(request: NextRequest): NextResponse {
   const path = request.nextUrl.pathname;
   const hasKey = request.cookies.has(SESSION_COOKIE);
   const isLogin = path === "/login";
+  const isSetup = path === SETUP_PATH;
 
+  // The wizard opens without a session: its first step creates the first admin (it sends to /login once one exists).
   if (!hasKey) {
-    return isLogin ? NextResponse.next() : redirect(request, "/login");
+    return isLogin || isSetup ? NextResponse.next() : redirect(request, "/login");
   }
   if (isLogin) {
     return redirect(request, "/");
@@ -23,7 +25,6 @@ export function proxy(request: NextRequest): NextResponse {
 
   // Optimistic, from the cookie only: the setup page reads the real state from the backend.
   const setupDone = request.cookies.get(SETUP_COOKIE)?.value === SETUP_DONE;
-  const isSetup = path === SETUP_PATH;
   if (!setupDone && !isSetup) {
     return redirect(request, SETUP_PATH);
   }

@@ -36,6 +36,13 @@ internal sealed record PresenceOptions
 
     /// <summary>The first-run wizard: disclaimer accepted, setup completed.</summary>
     public string SetupPath => Path.Combine(DataDirectory, "setup.json");
+    /// <summary>The people who sign in, with their roles and password hashes.</summary>
+    public string UsersPath => Path.Combine(DataDirectory, "users.json");
+
+    /// <summary>RESET_ADMIN_PASSWORD: applied once at start-up to <see cref="ResetAdminUser"/> (default: the oldest admin).</summary>
+    public string? ResetAdminPassword { get; init; }
+
+    public string? ResetAdminUser { get; init; }
 
     /// <summary>Where the files without a path setting of their own live: next to the stats.</summary>
     private string DataDirectory => Path.GetDirectoryName(StatsPath) ?? "/data";
@@ -72,6 +79,8 @@ internal sealed record PresenceOptions
         FreeGamesPath = lookup("FREE_GAMES_PATH") ?? "/data/free-games.json",
         DiscordWebhookUrl = WebhookUrl(lookup("DISCORD_WEBHOOK_URL")),
         SecretsKey = lookup("PRESENCE_SECRETS_KEY"),
+        ResetAdminPassword = lookup("RESET_ADMIN_PASSWORD"),
+        ResetAdminUser = lookup("RESET_ADMIN_USER"),
         AutoClaimFreeGames =
             lookup("AUTO_CLAIM_FREE_GAMES") is "1" or "true" or "TRUE",
     };
