@@ -15,13 +15,22 @@ public sealed class InstantClock : TimeProvider
 
     public Action<TimeSpan>? OnWait { get; set; }
 
+    // Set by StopAt: from then on no timer fires, so a delay ends only through its cancellation
+    // and a loop cannot run one more turn by winning the race against the cancel.
+    private volatile bool _stopped;
+
     public override DateTimeOffset GetUtcNow() => Now;
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         Waits.Enqueue(dueTime);
         OnWait?.Invoke(dueTime);
-        ThreadPool.QueueUserWorkItem(_ => callback(state));
+
+        if (!_stopped)
+        {
+            ThreadPool.QueueUserWorkItem(_ => callback(state));
+        }
+
         return new FiredTimer();
     }
 
@@ -40,6 +49,7 @@ public sealed class InstantClock : TimeProvider
 
             if (Interlocked.Increment(ref seen) == occurrence)
             {
+                _stopped = true;
                 stop.Cancel();
             }
         };
