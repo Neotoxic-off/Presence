@@ -184,7 +184,10 @@ volumes:
 Users, integrations and backup / restore live on the **Settings** page.
 
 Update with `docker compose pull && docker compose up -d`. Tags: `latest`
-follows `master`, `dev` follows `dev`, and `sha-<commit>` pins one build.
+follows `master`; `1.0.0`, `1.0` and `1` pin a version, its minor or its
+major; `dev` follows `dev`; and `sha-<commit>` pins one build. What changed
+in each version is in [CHANGELOG.md](CHANGELOG.md), and Settings shows the
+version you run.
 
 To build from source instead: clone the repository, copy `.env.example` to
 `.env` and run `docker compose up -d --build`. On **Dokploy**, create a
@@ -391,11 +394,14 @@ cd backend/tests/Presence.Tests && dotnet test
 Backend: .NET 10 + [SteamKit2](https://github.com/SteamRE/SteamKit).
 Frontend: Next.js, Tailwind CSS and shadcn/ui. CI (GitHub Actions) checks
 format, lint and tests on every push and pull request, then publishes the
-image from `master` (`latest`), `dev` (`dev`) and `v*` tags.
+image from `master` (`latest` and the version in `VERSION`) and `dev` (`dev`).
 
 Branches: `master` and `dev` take no direct push. Work on a branch cut from
 `dev`, open a pull request into `dev`, then merge `dev` into `master` with a
-pull request (merge commit) to publish `latest`. Both need a green CI.
+pull request (merge commit) to publish `latest`. Both need a green CI. In that
+`dev` → `master` pull request, bump `VERSION` (semver) and move the
+`[Unreleased]` notes of [CHANGELOG.md](CHANGELOG.md) under a new
+`## [X.Y.Z] - YYYY-MM-DD` section: CI fails without one.
 
 ## License
 

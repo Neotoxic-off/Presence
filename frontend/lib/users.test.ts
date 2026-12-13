@@ -158,7 +158,14 @@ describe("isLastAdmin", () => {
 describe("isMe", () => {
   it("refuses an unknown role", () => {
     assert.equal(
-      isMe({ id: "1", username: "a", role: "Root", accounts: [], mustChangePassword: false }),
+      isMe({
+        id: "1",
+        username: "a",
+        role: "Root",
+        accounts: [],
+        mustChangePassword: false,
+        version: "1.0.0",
+      }),
       false,
     );
   });
