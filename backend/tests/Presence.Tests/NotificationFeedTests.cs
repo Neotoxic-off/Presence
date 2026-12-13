@@ -23,10 +23,34 @@ public sealed class NotificationFeedTests : IDisposable
 
         feed.Add([Draft("first"), Draft("second")]);
 
-        Assert.Equal(
-            [(3L, "first"), (2L, "second"), (1L, "old")],
-            feed.Page().Items.Select(item => (item.Id, item.Title)));
-        Assert.Equal(ManualClock.Start.AddMinutes(1), feed.Page().Items[0].At);
+        IReadOnlyList<AppNotification> items = feed.Page().Items;
+        Assert.Equal(["first", "second", "old"], items.Select(item => item.Title));
+        Assert.Equal(items.Select(item => item.Id).OrderDescending(), items.Select(item => item.Id));
+        Assert.Equal(items.Count, items.Select(item => item.Id).Distinct().Count());
+        Assert.Equal(ManualClock.Start.AddMinutes(1), items[0].At);
+    }
+
+    [Fact]
+    public void Add_IdsBetweenTwoVisibleItems_DoNotCountTheHiddenOnes()
+    {
+        long withoutHidden = VisibleIdGap(hidden: 0);
+
+        long withHidden = VisibleIdGap(hidden: 3);
+
+        Assert.Equal(withoutHidden, withHidden);
+    }
+
+    [Fact]
+    public void Add_WhenTheClockGoesBack_StillNumbersAboveTheNewest()
+    {
+        NotificationFeed feed = Open();
+        feed.Add([Draft("a")]);
+        _clock.Advance(TimeSpan.FromMinutes(-5));
+
+        feed.Add([Draft("b")]);
+
+        IReadOnlyList<AppNotification> items = feed.Page().Items;
+        Assert.True(items[0].Id > items[1].Id);
     }
 
     [Fact]
@@ -67,24 +91,25 @@ public sealed class NotificationFeedTests : IDisposable
         feed.Add([Draft("a"), Draft("b")]);
         Assert.Equal(2, feed.Page().Unread);
 
-        feed.MarkReadUpTo(2);
+        feed.MarkReadUpTo(NewestId(feed));
         feed.Add([Draft("c")]);
 
         Assert.Equal(1, feed.Page().Unread);
     }
 
     [Theory]
-    [InlineData(1, 2)]
-    [InlineData(3, 0)]
-    [InlineData(99, 0)]
-    public void MarkReadUpTo_NeverMarksAnItemTheClientDidNotSee(long upTo, int unread)
+    [InlineData(2, 0, 2)]
+    [InlineData(0, 0, 0)]
+    [InlineData(0, 1_000_000, 0)]
+    public void MarkReadUpTo_NeverMarksAnItemTheClientDidNotSee(int seenIndex, long beyond, int unread)
     {
         NotificationFeed feed = Open();
         feed.Add([Draft("a"), Draft("b"), Draft("c")]);
 
-        feed.MarkReadUpTo(upTo);
+        feed.MarkReadUpTo(feed.Page().Items[seenIndex].Id + beyond);
+        feed.Add([Draft("later")]);
 
-        Assert.Equal(unread, feed.Page().Unread);
+        Assert.Equal(unread + 1, feed.Page().Unread);
     }
 
     [Fact]
@@ -92,9 +117,9 @@ public sealed class NotificationFeedTests : IDisposable
     {
         NotificationFeed feed = Open();
         feed.Add([Draft("a"), Draft("b")]);
-        feed.MarkReadUpTo(2);
+        feed.MarkReadUpTo(NewestId(feed));
 
-        feed.MarkReadUpTo(1);
+        feed.MarkReadUpTo(feed.Page().Items[^1].Id);
 
         Assert.Equal(0, feed.Page().Unread);
     }
@@ -104,11 +129,11 @@ public sealed class NotificationFeedTests : IDisposable
     {
         NotificationFeed feed = Open();
         feed.Add([Draft("a")]);
-        feed.MarkReadUpTo(1);
+        feed.MarkReadUpTo(NewestId(feed));
         DateTime written = File.GetLastWriteTimeUtc(FeedPath).AddHours(-1);
         File.SetLastWriteTimeUtc(FeedPath, written);
 
-        feed.MarkReadUpTo(1);
+        feed.MarkReadUpTo(NewestId(feed));
 
         Assert.Equal(written, File.GetLastWriteTimeUtc(FeedPath));
     }
@@ -118,7 +143,7 @@ public sealed class NotificationFeedTests : IDisposable
     {
         NotificationFeed feed = Open();
         feed.Add([new NotificationDraft("alice", "Title", "Detail", NotificationFeed.Warning)]);
-        feed.MarkReadUpTo(1);
+        feed.MarkReadUpTo(NewestId(feed));
         feed.Add([Draft("later")]);
 
         NotificationPage page = Open().Page();
@@ -130,12 +155,15 @@ public sealed class NotificationFeedTests : IDisposable
     [Fact]
     public void Add_AfterEveryItemWasRead_KeepsNumberingAboveTheReadMarker()
     {
-        File.WriteAllText(FeedPath, """{"lastReadId":7,"items":[]}""");
+        // A marker above the clock's numbering, as a file written by a later clock leaves it.
+        long marker = (ManualClock.Start.ToUnixTimeMilliseconds() * 1000) + 5_000_000;
+        File.WriteAllText(FeedPath, $$"""{"lastReadId":{{marker}},"items":[]}""");
         NotificationFeed feed = Open();
 
         feed.Add([Draft("new")]);
 
-        Assert.Equal((8L, 1), (feed.Page().Items[0].Id, feed.Page().Unread));
+        Assert.True(feed.Page().Items[0].Id > marker);
+        Assert.Equal(1, feed.Page().Unread);
     }
 
     [Theory]
@@ -174,6 +202,26 @@ public sealed class NotificationFeedTests : IDisposable
     }
 
     private static NotificationDraft Draft(string title) => new(null, title, string.Empty, NotificationFeed.Info);
+
+    private static long NewestId(NotificationFeed feed) => feed.Page().Items[0].Id;
+
+    /// <summary>
+    /// The id gap a visitor of alice sees between two of her items, a second
+    /// apart, with <paramref name="hidden"/> items of bob added in between.
+    /// </summary>
+    private long VisibleIdGap(int hidden)
+    {
+        ManualClock clock = new();
+        NotificationFeed feed = new(Path.Combine(_directory, $"gap-{hidden}.json"), clock, Logger.None);
+        feed.Add([new NotificationDraft("alice", "First", string.Empty, NotificationFeed.Info)]);
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        feed.Add([.. Enumerable.Repeat(new NotificationDraft("bob", "Hidden", string.Empty, NotificationFeed.Info), hidden)]);
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        feed.Add([new NotificationDraft("alice", "Second", string.Empty, NotificationFeed.Info)]);
+
+        IReadOnlyList<AppNotification> visible = feed.Page("visitor", item => item.Username == "alice").Items;
+        return visible[0].Id - visible[1].Id;
+    }
 
     private NotificationFeed Open() => new(FeedPath, _clock, Logger.None);
 }

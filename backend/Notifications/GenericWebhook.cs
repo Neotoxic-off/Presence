@@ -56,7 +56,7 @@ internal sealed class GenericWebhook : IWebhookService
 
     private static JsonObject Notification(DiscordNotifier.Embed embed, string at) => MessageText.Object(
         ("title", embed.Title),
-        ("description", MessageText.Markdown(embed.Description)),
+        ("description", MessageText.WithoutEscapes(embed.Description)),
         ("level", MessageText.Level(embed.Color)),
         ("color", MessageText.Hex(embed.Color)),
         ("url", MessageText.UrlOrNull(embed.Url)),
@@ -69,7 +69,7 @@ internal sealed class GenericWebhook : IWebhookService
                 ("url", MessageText.UrlOrNull(embed.AuthorUrl)))),
         ("fields", new JsonArray([.. (embed.Fields ?? []).Select(field => MessageText.Object(
             ("name", field.Name),
-            ("value", MessageText.Markdown(field.Value)),
+            ("value", MessageText.WithoutEscapes(field.Value)),
             ("inline", embed.InlineFields)))])),
         ("footer", embed.FooterText ?? "Presence"),
         ("timestamp", at));

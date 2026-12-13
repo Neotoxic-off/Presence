@@ -309,6 +309,11 @@ describe("API proxy route", () => {
     ["auth", "%6Cogin"],
     ["auth", "%256Cogin"],
     ["AUTH%2Flogin"],
+    ["auth", "login?"],
+    ["auth", "login#"],
+    ["auth", "login%3F"],
+    ["users", "bootstrap?"],
+    ["users", "bootstrap#x"],
   ]) {
     it(`answers 404 to a POST on /api/${path.join("/")}, so no session token reaches a script`, async () => {
       const response = await apiRoute.POST(
@@ -321,6 +326,23 @@ describe("API proxy route", () => {
       );
 
       assert.deepEqual([response.status, received.length], [404, 0]);
+    });
+  }
+
+  // Next hands the segments over decoded: each one must reach the backend as one segment.
+  const encodedTargets: [string[], string][] = [
+    [["auth", "login?"], "/api/auth/login%3F"],
+    [["auth", "login#"], "/api/auth/login%23"],
+    [["accounts", "a/../../b"], "/api/accounts/a%2F..%2F..%2Fb"],
+    [["players", "Jean Dupont", "avatar"], "/api/players/Jean%20Dupont/avatar"],
+    [["players", "élodie 日本", "avatar"], "/api/players/%C3%A9lodie%20%E6%97%A5%E6%9C%AC/avatar"],
+  ];
+
+  for (const [path, url] of encodedTargets) {
+    it(`forwards /api/${path.join("/")} to the backend as ${url}`, async () => {
+      await proxied(path, new NextRequest(`${SITE}/api/proxied`));
+
+      assert.equal(onlyRequest().url, url);
     });
   }
 

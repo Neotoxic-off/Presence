@@ -21,7 +21,8 @@ async function proxy(
   if (request.method === "POST" && isTokenRoute(path)) {
     return Response.json({ error: "Not found" }, { status: 404 });
   }
-  const target = `${BACKEND_URL}/api/${path.join("/")}${request.nextUrl.search}`;
+  // Re-encoded: a decoded ?, # or / would otherwise end or split the path the block judged.
+  const target = `${BACKEND_URL}/api/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
 
   const contentType = request.headers.get("content-type");
   const hasBody = request.method !== "GET" && request.method !== "HEAD";

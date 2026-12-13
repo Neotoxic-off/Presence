@@ -101,7 +101,8 @@ internal static class AuthEndpoints
         return Results.Ok(new { token = sessions.Create(user), user.MustChangePassword });
     }
 
-    private static IResult ChangePassword(
+    /// <summary>Internal so a test can land a credential change between the session check and this handler.</summary>
+    internal static IResult ChangePassword(
         ChangePasswordRequest request,
         ClaimsPrincipal principal,
         HttpRequest http,
@@ -112,6 +113,14 @@ internal static class AuthEndpoints
         if (users.FindById(UserIdOf(principal)) is not { } user)
         {
             return Results.NotFound();
+        }
+
+        // The stamp this session was signed in with: a reset or role change since then revoked it.
+        string sessionStamp = principal.FindFirstValue(SessionAuthenticationHandler.StampClaim) ?? string.Empty;
+
+        if (user.SecurityStamp != sessionStamp)
+        {
+            return AccountChanged();
         }
 
         string? client = ClientOf(http);
@@ -138,8 +147,15 @@ internal static class AuthEndpoints
             return Results.BadRequest(new { error = "the new password must differ from the current one" });
         }
 
-        if (users.SetPassword(user.Id, PasswordHasher.Hash(request.NewPassword), mustChangePassword: false) != UserChange.Done
-            || users.FindById(user.Id) is not { } changed)
+        (UserChange change, UserRecord? changed) =
+            users.ChangeOwnPassword(user.Id, sessionStamp, PasswordHasher.Hash(request.NewPassword));
+
+        if (change == UserChange.NotFound)
+        {
+            return AccountChanged();
+        }
+
+        if (change != UserChange.Done || changed is null)
         {
             return UserEndpoints.NotSaved();
         }
@@ -147,4 +163,7 @@ internal static class AuthEndpoints
         sessions.Rebind(http.Headers[SessionAuthenticationHandler.SessionHeader].ToString(), changed);
         return Results.NoContent();
     }
+
+    private static IResult AccountChanged() =>
+        Results.Json(new { error = "your account changed meanwhile: sign in again" }, statusCode: StatusCodes.Status401Unauthorized);
 }

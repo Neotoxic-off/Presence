@@ -47,7 +47,8 @@ internal static class VisitorRedaction
     private static readonly string[] SensitiveWords =
         [
             "token", "sign-in", "signed in", "device", "QR", "wallet", "Steam Guard", "VAC", "limited", "Family View", "re-link",
-            "password", "email", "phone", "privacy", "private", "New message", "redeem", "License removed",
+            "password", "email", "phone", "privacy", "private", "New message", "redeem", "Keys activated",
+            "License removed", "Licenses removed", "License not removed", "Logon failed",
         ];
 
     // A key redeemer result reads "Key XXXXX-…: outcome".

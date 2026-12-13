@@ -23,6 +23,9 @@ internal sealed class SessionAuthenticationHandler(
     public const string AccountClaim = "presence:account";
     public const string MustChangePasswordClaim = "presence:must-change-password";
 
+    /// <summary>The security stamp the session was checked against, so a later credential change can be told apart.</summary>
+    public const string StampClaim = "presence:stamp";
+
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (Request.Headers[SessionHeader].FirstOrDefault() is not { Length: > 0 } token)
@@ -57,6 +60,7 @@ internal sealed class SessionAuthenticationHandler(
             new(ClaimTypes.NameIdentifier, user.Id),
             new(ClaimTypes.Name, user.Username),
             new(ClaimTypes.Role, user.Role.ToString()),
+            new(StampClaim, user.SecurityStamp),
             .. user.Accounts.Select(account => new Claim(AccountClaim, account)),
         ];
 

@@ -21,11 +21,13 @@ function decoded(segment: string): string {
 
 /**
  * The path as the backend would route it: ASP.NET ignores case and empty
- * segments, and fetch resolves dot segments before sending.
+ * segments, fetch resolves dot segments before sending, and the path ends at
+ * the first ? or #.
  */
 export function routeOf(path: readonly string[]): string {
+  const [pathPart = ""] = decoded(path.join("/")).split(/[?#]/);
   const segments: string[] = [];
-  for (const segment of decoded(path.join("/")).toLowerCase().split(/[/\\]/)) {
+  for (const segment of pathPart.toLowerCase().split(/[/\\]/)) {
     if (segment === "..") {
       segments.pop();
     } else if (segment !== "" && segment !== ".") {

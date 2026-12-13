@@ -59,7 +59,9 @@ internal sealed class NotificationFeed
 
         lock (_gate)
         {
-            long firstId = Math.Max(NewestId, _lastReadId) + drafts.Count;
+            // Ids follow the clock (milliseconds x 1000), not a dense count, so a visitor's gaps say nothing about hidden items.
+            // shortcut: adds in the same millisecond, and drafts of one batch, still get consecutive ids; use a per-reader cursor if that matters.
+            long firstId = Math.Max(Math.Max(NewestId, _lastReadId), now.ToUnixTimeMilliseconds() * 1000) + drafts.Count;
 
             // The first draft gets the highest id, so a batch reads in its own order, newest first.
             IEnumerable<AppNotification> added = drafts.Select((draft, index) => new AppNotification(

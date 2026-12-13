@@ -270,7 +270,7 @@ internal static class AccountEndpoints
             string username,
             FreeLicenseRequest? request,
             IAccountRepository repository,
-            PresenceManager manager,
+            IFreeLicenseClaimer manager,
             FreeGamesWatcher freeGames) =>
         {
             AccountRecord? account = repository.Find(username);
@@ -287,10 +287,11 @@ internal static class AccountEndpoints
                 .Distinct()
                 .ToArray();
 
+            // Like every claim path: never a license the owner removed, and within the shared hourly budget.
             // A giveaway spotted by the sweep carries its free package, which
             // lets the worker claim it on the store when the session refuses it.
-            FreeLicenseResult result = await manager.RequestFreeLicensesAsync(
-                username, appIds, FreeGamesEndpoints.FreePackages(freeGames.Current)).ConfigureAwait(false);
+            FreeLicenseResult result = await FreeGamesEndpoints.ClaimAppsAsync(
+                manager, username, appIds, FreeGamesEndpoints.FreePackages(freeGames.Current)).ConfigureAwait(false);
 
             return result.Ok
                 ? Results.Ok(result)

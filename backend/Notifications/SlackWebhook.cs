@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Presence.Steam.Activity;
 
 namespace Presence.Notifications;
 
@@ -52,7 +53,9 @@ internal sealed class SlackWebhook : IWebhookService
                 MessageText.IsWebUrl(embed.AuthorAvatarUrl)
                     ? MessageText.Object(("type", "image"), ("image_url", embed.AuthorAvatarUrl), ("alt_text", embed.AuthorName))
                     : null,
-                Mrkdwn(MessageText.Slack(MessageText.IsWebUrl(embed.AuthorUrl) ? $"[{embed.AuthorName}]({embed.AuthorUrl})" : embed.AuthorName)));
+                Mrkdwn(MessageText.Slack(MessageText.IsWebUrl(embed.AuthorUrl)
+                    ? $"[{DiscordText.Escape(embed.AuthorName)}]({embed.AuthorUrl})"
+                    : DiscordText.Escape(embed.AuthorName))));
         }
 
         string text = MessageText.Slack(MessageText.Section(embed with { Fields = null }, withTitle: true));
@@ -66,7 +69,7 @@ internal sealed class SlackWebhook : IWebhookService
         {
             yield return MessageText.Object(
                 ("type", "section"),
-                ("fields", new JsonArray([.. fields.Select(field => Mrkdwn(MessageText.Truncate(MessageText.Slack($"**{field.Name}**\n{field.Value}"), 2000)))])));
+                ("fields", new JsonArray([.. fields.Select(field => Mrkdwn(MessageText.Truncate(MessageText.Slack($"**{DiscordText.Escape(field.Name)}**\n{field.Value}"), 2000)))])));
         }
 
         if (MessageText.IsWebUrl(embed.ImageUrl))

@@ -5,7 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
 using Presence.Notifications;
 using Presence.Steam;
+using Presence.Steam.Insights;
 using Presence.Users;
+using SteamKit2.Internal;
 using Xunit;
 
 namespace Presence.Tests;
@@ -125,6 +127,8 @@ public sealed class VisitorScopeTests : ApiTest
             new ActivityEvent("2026-12-01T12:00:02Z", "alice", "success", "Key AAAAA-BBBBB-CCCCC: Activated"),
             new ActivityEvent("2026-12-01T12:00:02Z", "alice", "info", "License removed — Some DLC"),
             new ActivityEvent("2026-12-01T12:00:02Z", "alice", "warning", "Email changed"),
+            new ActivityEvent("2026-12-01T12:00:02Z", "alice", "warning", "License not removed — App 20 — Steam refused it (AccessDenied)"),
+            new ActivityEvent("2026-12-01T12:00:02Z", "alice", "error", "Logon failed: AccessDenied"),
             new ActivityEvent("2026-12-01T12:00:01Z", "bob", "info", "Playing Dota 2"),
         }));
         Host.Services.GetRequiredService<PresenceManager>().ReloadData();
@@ -143,6 +147,13 @@ public sealed class VisitorScopeTests : ApiTest
             new NotificationDraft("alice", "New sign-in", "A new device signed in", NotificationFeed.Warning),
             new NotificationDraft("alice", "New message", "From Kim: see you tonight", NotificationFeed.Info),
             new NotificationDraft("alice", "Password changed", "Steam reports a change to this account's sign-in details.", NotificationFeed.Warning),
+            new NotificationDraft("alice", "Keys activated", "2 keys activated on Steam.", NotificationFeed.Success),
+            new NotificationDraft(
+                "alice",
+                "Licenses removed",
+                "Licenses Presence had added were removed from the account; each can come back only while it is still free.",
+                NotificationFeed.Info),
+            new NotificationDraft("alice", "Logon failed", "Steam refused the logon.", NotificationFeed.Error),
             new NotificationDraft("bob", "Goal reached", "Dota 2: 5 h", NotificationFeed.Success),
             new NotificationDraft(null, "Free game", "Something is free", NotificationFeed.Info),
         ]);
@@ -159,11 +170,46 @@ public sealed class VisitorScopeTests : ApiTest
         NotificationFeed feed = Host.Services.GetRequiredService<NotificationFeed>();
         feed.Add([new NotificationDraft("alice", "Goal reached", "CS2: 10 h", NotificationFeed.Success)]);
 
-        using HttpResponseMessage read = await Visitor.PostAsJsonAsync(new Uri("/api/notifications/read", UriKind.Relative), new { upTo = 1 });
+        using HttpResponseMessage read = await Visitor.PostAsJsonAsync(
+            new Uri("/api/notifications/read", UriKind.Relative), new { upTo = feed.Page().Items[0].Id });
         JsonElement visitorPage = await Visitor.GetFromJsonAsync<JsonElement>(new Uri("/api/notifications", UriKind.Relative));
         JsonElement adminPage = await Host.Client.GetFromJsonAsync<JsonElement>(new Uri("/api/notifications", UriKind.Relative));
 
         Assert.Equal((0, 1), (visitorPage.GetProperty("unread").GetInt32(), adminPage.GetProperty("unread").GetInt32()));
+    }
+
+    [Fact]
+    public async Task News_HoldsOnlyTheGamesOfTheLinkedAccounts()
+    {
+        await ReadNewsAsync();
+
+        JsonElement headlines = await Visitor.GetFromJsonAsync<JsonElement>(new Uri("/api/news", UriKind.Relative));
+
+        Assert.Equal([440u, 730u], headlines.EnumerateArray().Select(headline => headline.GetProperty("appId").GetUInt32()).Order());
+    }
+
+    [Theory]
+    [InlineData(570u)]
+    [InlineData(220u)]
+    [InlineData(999u)]
+    public async Task News_OfAnotherAccountsOrAnUnreadGame_AnswersTheSame404(uint appId)
+    {
+        await ReadNewsAsync();
+
+        using HttpResponseMessage response = await Visitor.GetAsync(new Uri($"/api/news/{appId}", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("""{"error":"no news read for this game yet"}""", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task News_OfALinkedAccountsRecentGame_IsReachable()
+    {
+        await ReadNewsAsync();
+
+        using HttpResponseMessage response = await Visitor.GetAsync(new Uri("/api/news/440", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -173,6 +219,23 @@ public sealed class VisitorScopeTests : ApiTest
 
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         Assert.Empty(Host.Users.GetAll().Single(user => user.Role == Role.Visitor).Accounts);
+    }
+
+    /// <summary>News of alice's 730 and recent 440, and of bob's 570 and recent 220.</summary>
+    private async Task ReadNewsAsync()
+    {
+        LibraryPlaytime playtime = Host.Services.GetRequiredService<LibraryPlaytime>();
+        await playtime.ReadAsync(new FakeLiveAccount { Username = "alice", OwnedGames = RecentlyPlayed(440) });
+        await playtime.ReadAsync(new FakeLiveAccount { Username = "bob", OwnedGames = RecentlyPlayed(220) });
+        Host.Http.Respond = _ => StubHttp.Json("""{"appnews":{"newsitems":[{"gid":"5","title":"Patch 5","url":"https://store.steampowered.com/news/5","contents":"Fixes","date":1765000000}]}}""");
+        await Host.Services.GetRequiredService<NewsWatcher>().TickAsync(CancellationToken.None);
+    }
+
+    private static CPlayer_GetOwnedGames_Response RecentlyPlayed(int appId)
+    {
+        CPlayer_GetOwnedGames_Response owned = new();
+        owned.games.Add(new CPlayer_GetOwnedGames_Response.Game { appid = appId, name = $"App {appId}", playtime_forever = 60, playtime_2weeks = 60 });
+        return owned;
     }
 
     private (UserRecord User, string Token) SignIn(Role role, params string[] accounts)

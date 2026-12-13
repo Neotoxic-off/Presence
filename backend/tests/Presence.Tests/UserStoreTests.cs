@@ -1,3 +1,4 @@
+using Presence.Security;
 using Presence.Users;
 using Serilog.Core;
 using Xunit;
@@ -169,6 +170,36 @@ public sealed class UserStoreTests : IDisposable
         store.Reload();
 
         Assert.Equal("applied", store.ResetFingerprint);
+    }
+
+    [Fact]
+    public void ChangeOwnPassword_AfterAnAdminResetSinceTheCheck_FailsAndKeepsTheReset()
+    {
+        UserStore store = Open();
+        UserRecord checkedUser = Add(store, "viewer", Role.Visitor);
+        string temporaryHash = PasswordHasher.Hash("temporary-password-from-the-admin");
+        store.SetPassword(checkedUser.Id, temporaryHash, mustChangePassword: true);
+
+        (UserChange change, UserRecord? changed) = store.ChangeOwnPassword(checkedUser.Id, checkedUser.SecurityStamp, ApiHost.PasswordHash);
+
+        UserRecord? stored = store.FindById(checkedUser.Id);
+        Assert.Equal((UserChange.NotFound, (UserRecord?)null), (change, changed));
+        Assert.Equal((temporaryHash, true), (stored?.PasswordHash, stored?.MustChangePassword));
+    }
+
+    [Fact]
+    public void ChangeOwnPassword_WithTheCheckedStamp_ReturnsTheStoredRecordWithANewStamp()
+    {
+        UserStore store = Open();
+        UserRecord checkedUser = Add(store, "viewer", Role.Visitor);
+        string newHash = PasswordHasher.Hash("a-brand-new-password");
+
+        (UserChange change, UserRecord? changed) = store.ChangeOwnPassword(checkedUser.Id, checkedUser.SecurityStamp, newHash);
+
+        Assert.Equal(UserChange.Done, change);
+        Assert.Equal(store.FindById(checkedUser.Id), changed);
+        Assert.Equal((newHash, false), (changed?.PasswordHash, changed?.MustChangePassword));
+        Assert.NotEqual(checkedUser.SecurityStamp, changed?.SecurityStamp);
     }
 
     private UserStore Open() => new(StorePath, new ManualClock(), Logger.None);

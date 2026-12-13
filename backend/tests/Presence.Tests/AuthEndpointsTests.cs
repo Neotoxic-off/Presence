@@ -1,7 +1,9 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Api;
 using Presence.Security;
@@ -194,6 +196,30 @@ public sealed class AuthEndpointsTests : ApiTest
         Assert.Equal(
             (HttpStatusCode.NoContent, HttpStatusCode.OK, HttpStatusCode.Unauthorized),
             (change.StatusCode, mine.StatusCode, theirs.StatusCode));
+    }
+
+    [Fact]
+    public void ChangePassword_AfterARoleChangeSinceTheSessionWasChecked_Returns401AndDoesNotRebind()
+    {
+        (_, UserRecord? user) = Host.Users.Add("runner", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: false);
+        Assert.NotNull(user);
+        string token = Host.Sessions.Create(user);
+        ClaimsPrincipal checkedSession = SessionAuthenticationHandler.PrincipalOf(Host.Sessions.Resolve(token) ?? user);
+        Host.Users.Update(user.Id, Role.Visitor, []);
+        DefaultHttpContext http = new();
+        http.Request.Headers[SessionAuthenticationHandler.SessionHeader] = token;
+
+        IResult result = AuthEndpoints.ChangePassword(
+            new ChangePasswordRequest(ApiHost.Password, "a-brand-new-password"),
+            checkedSession,
+            http.Request,
+            Host.Users,
+            Host.Sessions,
+            Host.Services.GetRequiredService<LoginThrottle>());
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, (result as IStatusCodeHttpResult)?.StatusCode);
+        Assert.Null(Host.Sessions.Resolve(token));
+        Assert.Equal(ApiHost.PasswordHash, Host.Users.FindById(user.Id)?.PasswordHash);
     }
 
     [Fact]

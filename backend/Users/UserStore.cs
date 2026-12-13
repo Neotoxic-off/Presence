@@ -136,6 +136,31 @@ internal sealed class UserStore
         }
     }
 
+    /// <summary>
+    /// The user's own change: committed only while the stamp is still <paramref name="verifiedStamp"/>,
+    /// so a reset or role change since the current password was checked wins (NotFound).
+    /// </summary>
+    public (UserChange Change, UserRecord? User) ChangeOwnPassword(string id, string verifiedStamp, string passwordHash)
+    {
+        lock (_gate)
+        {
+            if (FindLocked(id) is not { } user || user.SecurityStamp != verifiedStamp)
+            {
+                return (UserChange.NotFound, null);
+            }
+
+            UserChange change = Commit(Replace(id, existing => existing with
+            {
+                PasswordHash = passwordHash,
+                MustChangePassword = false,
+                SecurityStamp = NewStamp(),
+                UpdatedAt = _clock.GetUtcNow(),
+            }));
+
+            return (change, change == UserChange.Done ? FindLocked(id) : null);
+        }
+    }
+
     /// <summary>A new role also renews the stamp; linked accounts alone do not (they are read on every request).</summary>
     public UserChange Update(string id, Role role, IReadOnlyList<string> accounts)
     {

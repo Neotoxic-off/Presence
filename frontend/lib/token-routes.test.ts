@@ -13,6 +13,12 @@ describe("routeOf", () => {
     [["a", ".", "b", "..", "..", "..", "c"], "c"],
     [["%E0%A4%A"], "%e0%a4%a"],
     [["%25252525252541"], "%2541"],
+    [["auth", "login?"], "auth/login"],
+    [["auth", "login%3F"], "auth/login"],
+    [["auth", "login%3fx=1"], "auth/login"],
+    [["auth", "login#"], "auth/login"],
+    [["auth", "login%23"], "auth/login"],
+    [["users", "bootstrap?", "x"], "users/bootstrap"],
   ];
 
   for (const [path, expected] of cases) {

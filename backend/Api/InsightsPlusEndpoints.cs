@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Claims;
 using Presence.Accounts;
 using Presence.Security;
 using Presence.Steam.Insights;
@@ -109,14 +110,27 @@ internal static class InsightsPlusEndpoints
                 : Results.NotFound())
             .RequireRole(Role.Operator);
 
-        // Role: Visitor — patch notes are public game data, not tied to an account.
-        app.MapGet("/api/news", (NewsWatcher news) => Results.Ok(news.Headlines())).RequireRole(Role.Visitor);
+        // Role: Visitor-scoped — which games are read tells what the accounts idle and play.
+        app.MapGet("/api/news", (NewsWatcher news, IAccountRepository repository, LibraryPlaytime playtime, ClaimsPrincipal user) =>
+            VisibleApps(AccountScope.Of(user), repository, playtime) is { } apps
+                ? Results.Ok(news.Headlines().Where(headline => apps.Contains(headline.AppId)).ToList())
+                : Results.Ok(news.Headlines()))
+            .RequireRole(Role.Visitor);
 
-        // Role: Visitor — patch notes are public game data, not tied to an account.
-        app.MapGet("/api/news/{appId}", (uint appId, NewsWatcher news) =>
-            news.Find(appId) is { } appNews
+        // Role: Visitor-scoped — another account's game answers the same 404 as a game without news.
+        app.MapGet("/api/news/{appId}", (uint appId, NewsWatcher news, IAccountRepository repository, LibraryPlaytime playtime, ClaimsPrincipal user) =>
+            (VisibleApps(AccountScope.Of(user), repository, playtime)?.Contains(appId) ?? true) && news.Find(appId) is { } appNews
                 ? Results.Ok(appNews)
                 : Results.NotFound(new { error = "no news read for this game yet" }))
             .RequireRole(Role.Visitor);
     }
+
+    /// <summary>Null for an operator or admin (every app); else the idled and recently played apps of the visitor's own accounts.</summary>
+    private static HashSet<uint>? VisibleApps(AccountScope scope, IAccountRepository repository, LibraryPlaytime playtime) =>
+        scope.IsLimited
+            ? [.. repository.GetAll()
+                .Where(account => scope.Includes(account.Username))
+                .SelectMany(account => account.ExtraAppIds.Prepend(account.AppId)
+                    .Concat(playtime.Cached(account.Username)?.Games.Where(game => game.MinutesTwoWeeks > 0).Select(game => game.AppId) ?? []))]
+            : null;
 }

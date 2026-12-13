@@ -378,6 +378,17 @@ public sealed class PresenceManagerTests : IDisposable
     }
 
     [Fact]
+    public void ComposeRoster_GameNameHoldingALink_LinksOnlyTheStorePageOnTelegram()
+    {
+        AddAccount(appId: 570, gameName: "x](https://e.vil");
+        using PresenceManager manager = NewManager();
+
+        string html = MessageText.Html(manager.ComposeRoster()[1].Description);
+
+        Assert.Equal("""<b>0 min</b> on <a href="https://store.steampowered.com/app/570">x](https://e.vil</a>""", html);
+    }
+
+    [Fact]
     public void ComposeDailyRecap_NoAccount_IsEmpty()
     {
         using PresenceManager manager = NewManager();
