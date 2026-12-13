@@ -39,6 +39,7 @@ public sealed class MetricsEndpointsTests : IAsyncLifetime
             alice.GetProperty("status").GetString(),
             alice.GetProperty("connection").GetString(),
             alice.GetProperty("tokenState").GetString()));
+        Assert.Equal(7, alice.GetProperty("dailyUptime").GetArrayLength());
         JsonElement process = report.GetProperty("process");
         Assert.True(process.GetProperty("activeSessions").GetInt32() >= 1);
         Assert.True(process.GetProperty("memoryBytes").GetInt64() > 0);
@@ -58,7 +59,10 @@ public sealed class MetricsEndpointsTests : IAsyncLifetime
         Assert.DoesNotContain("SECRET-TOKEN", body, StringComparison.Ordinal);
         using var document = JsonDocument.Parse(body);
         JsonElement webhook = document.RootElement.GetProperty("webhooks").EnumerateArray().Single();
-        Assert.Equal(("Main", false), (webhook.GetProperty("name").GetString(), webhook.GetProperty("lastOk").GetBoolean()));
+        Assert.Equal((added.Id, "Main", false), (
+            webhook.GetProperty("id").GetString(),
+            webhook.GetProperty("name").GetString(),
+            webhook.GetProperty("lastOk").GetBoolean()));
     }
 
     private async Task<JsonElement> GetJsonAsync()

@@ -16,6 +16,7 @@ import {
   deliveryLabel,
   gridMove,
   initialValues,
+  integrationAnchor,
   MAX_INTEGRATIONS,
   MAX_NAME_LENGTH,
   requestOf,
@@ -28,8 +29,8 @@ import { cn } from "@/lib/utils";
 import { IntegrationIcon } from "@/components/integration-icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LIST_SURFACE, SettingsSection } from "@/components/settings-section";
 import { InfoTip } from "@/components/ui/info-tip";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { Input } from "@/components/ui/input";
@@ -110,7 +111,8 @@ function IntegrationRow({
 
   return (
     <li
-      className="animate-rise flex flex-wrap items-center gap-x-3.5 gap-y-2 px-3.5 py-3"
+      id={integrationAnchor(integration.id)}
+      className="animate-rise flex scroll-mt-24 flex-wrap items-center gap-x-3.5 gap-y-2 px-3.5 py-3"
       style={{ "--i": index }}
     >
       <span
@@ -321,7 +323,7 @@ function ServicePicker({ onAdded, onCancel }: ServicePickerProps): React.JSX.Ele
   }
 
   return (
-    <div className="animate-fade border-b border-divider px-3.5 py-4">
+    <div className="animate-fade">
       <div className="mb-3 flex items-center justify-between gap-3">
         <p
           id="service-picker-label"
@@ -401,7 +403,7 @@ function AddedNotice({ integration, onTested, onDismiss }: AddedNoticeProps): Re
   return (
     <div
       role="status"
-      className="animate-pop flex flex-col gap-3 border-b border-divider bg-secondary/30 px-3.5 py-3.5"
+      className="animate-pop flex flex-col gap-3 rounded-lg border border-border bg-secondary/30 p-3.5"
     >
       <div className="flex flex-wrap items-center gap-3">
         <IntegrationIcon kind={integration.kind} className="size-5" />
@@ -487,20 +489,29 @@ export function IntegrationsPanel({
 
   const full = (integrations?.length ?? 0) >= MAX_INTEGRATIONS;
 
+  // A link from Home or Fleet names a row by its anchor: the list loads after the page, so scroll once it is there.
+  const loaded = integrations !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    document
+      .getElementById(decodeURIComponent(window.location.hash.slice(1)))
+      ?.scrollIntoView({ block: "center" });
+  }, [loaded]);
+
   return (
-    <Card>
-      <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 border-b border-divider px-3.5 py-3">
-        <div className="min-w-0 flex-1 space-y-1">
-          <CardTitle>Integrations</CardTitle>
-          <CardDescription className="flex items-center gap-2">
-            Where notifications go, besides the bell.
-            <InfoTip label="About integrations">
-              Every notification of every account goes to each enabled integration here (up to{" "}
-              {MAX_INTEGRATIONS}). A URL or token is never shown again once saved.
-            </InfoTip>
-          </CardDescription>
-        </div>
-        {!picking && (
+    <SettingsSection
+      title="Integrations"
+      description={
+        <>
+          Where notifications go, besides the bell.
+          <InfoTip label="About integrations">
+            Every notification of every account goes to each enabled integration here (up to{" "}
+            {MAX_INTEGRATIONS}). A URL or token is never shown again once saved.
+          </InfoTip>
+        </>
+      }
+      action={
+        !picking && (
           <Button
             size="sm"
             variant="outline"
@@ -512,14 +523,11 @@ export function IntegrationsPanel({
           >
             <Plus aria-hidden /> Add integration
           </Button>
-        )}
-      </CardHeader>
-
+        )
+      }
+    >
       {loadError && (
-        <p
-          role="alert"
-          className="border-b border-divider px-3.5 py-3 text-[13px] text-destructive"
-        >
+        <p role="alert" className="text-[13px] text-destructive">
           {loadError}
         </p>
       )}
@@ -548,13 +556,11 @@ export function IntegrationsPanel({
       )}
 
       {integrations?.length === 0 && !picking && (
-        <EmptyState className="px-3.5 py-6">
-          No integration yet: notifications only show under the bell.
-        </EmptyState>
+        <EmptyState>No integration yet: notifications only show under the bell.</EmptyState>
       )}
 
       {integrations && integrations.length > 0 && (
-        <ul className="divide-y divide-divider">
+        <ul className={cn(LIST_SURFACE, "divide-y divide-divider")}>
           {integrations.map((integration, index) => (
             <IntegrationRow
               key={integration.id}
@@ -578,10 +584,10 @@ export function IntegrationsPanel({
       )}
 
       {full && (
-        <p className="border-t border-divider px-3.5 py-3 text-[13px] text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           {MAX_INTEGRATIONS} integrations is the limit: delete one to add another.
         </p>
       )}
-    </Card>
+    </SettingsSection>
   );
 }

@@ -20,7 +20,7 @@ export default function SettingsPage(): React.JSX.Element {
     <div className="min-h-dvh">
       <SiteHeader />
 
-      <main className={`${PAGE_CONTAINER} flex flex-col gap-6 pt-6 pb-16`}>
+      <main className={`${PAGE_CONTAINER} flex flex-col gap-12 pt-6 pb-16`}>
         <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] sm:text-[56px]">
           Settings
         </h1>

@@ -1,4 +1,4 @@
-import type { DeliveryStatus, IntegrationKind, NewIntegration } from "@/lib/api";
+import type { DeliveryStatus, IntegrationKind, NewIntegration, Webhook } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/format";
 
 /** Mirror backend/Notifications/WebhookStore.cs and WebhookRules.cs. */
@@ -215,6 +215,20 @@ export function requestOf(
     request.signed = true;
   }
   return request;
+}
+
+/** The id of an integration's row in Settings: Home and Fleet link to it. */
+export function integrationAnchor(id: string): string {
+  return `integration-row-${id}`;
+}
+
+export function integrationHref(id: string): string {
+  return `/settings#${integrationAnchor(id)}`;
+}
+
+/** Enabled and its last post failed: a human has to fix the URL, token or service. */
+export function isFailing(integration: Pick<Webhook, "enabled" | "lastDelivery">): boolean {
+  return integration.enabled && integration.lastDelivery?.ok === false;
 }
 
 export interface DeliveryLabel {

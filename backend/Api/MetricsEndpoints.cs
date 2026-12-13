@@ -25,16 +25,18 @@ internal static class MetricsEndpoints
             TimeProvider clock) =>
         {
             IReadOnlyList<ActivityEvent> events = manager.GetRecentEvents(EventsScanned);
+            DateTimeOffset now = clock.GetUtcNow();
             List<AccountMetrics> accounts = [.. repository.GetAll().Select(record => AccountMetrics.Of(
                 record.Username,
                 manager.GetSnapshot(record),
                 manager.IsRunning(record.Username),
                 timeline.Segments(record.Username),
-                AccountHealthReport.LastClaimOf(events, record.Username)))];
+                AccountHealthReport.LastClaimOf(events, record.Username),
+                now))];
             using var process = Process.GetCurrentProcess();
             ProcessMetrics processMetrics = new(
                 sessions.ActiveCount(),
-                (long)(clock.GetUtcNow() - process.StartTime.ToUniversalTime()).TotalSeconds,
+                (long)(now - process.StartTime.ToUniversalTime()).TotalSeconds,
                 process.WorkingSet64);
             return Results.Ok(MetricsReport.Of(accounts, webhooks.GetAll(), processMetrics));
         })

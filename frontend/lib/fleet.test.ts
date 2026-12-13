@@ -18,6 +18,7 @@ function account(overrides: Partial<fleet.AccountMetrics>): fleet.AccountMetrics
     sessionConflicts: 0,
     reconnects: 1,
     uptimePercent: 99.5,
+    dailyUptime: [null, null, 100, 100, 99, 98.5, 100],
     lastClaimAt: null,
     ...overrides,
   };
@@ -25,6 +26,7 @@ function account(overrides: Partial<fleet.AccountMetrics>): fleet.AccountMetrics
 
 function webhook(overrides: Partial<fleet.WebhookMetrics>): fleet.WebhookMetrics {
   return {
+    id: "w1",
     name: "Main",
     kind: "discord",
     enabled: true,
@@ -68,6 +70,16 @@ describe("getFleetMetrics", () => {
     await assert.rejects(fleet.getFleetMetrics());
   });
 
+  it("rejects a day of uptime that is not a number", async () => {
+    mock.method(globalThis, "fetch", () =>
+      Promise.resolve(
+        Response.json({ ...REPORT, accounts: [{ ...account({}), dailyUptime: ["99"] }] }),
+      ),
+    );
+
+    await assert.rejects(fleet.getFleetMetrics());
+  });
+
   it("rejects a refusal", async () => {
     mock.method(globalThis, "fetch", () =>
       Promise.resolve(Response.json({ error: "forbidden" }, { status: 403 })),
@@ -93,11 +105,11 @@ describe("accountsNeedingAction", () => {
     ];
 
     assert.deepEqual(fleet.accountsNeedingAction(accounts, NOW), [
-      { username: "dead", reason: "Token expired", rank: 0 },
-      { username: "bob", reason: "Offline", rank: 1 },
-      { username: "zed", reason: "Offline", rank: 1 },
-      { username: "retrying", reason: "Retrying the connection", rank: 2 },
-      { username: "dying", reason: "Token expires in 3 d", rank: 3 },
+      { username: "dead", reason: "Token expired", rank: 0, tone: "failed" },
+      { username: "bob", reason: "Offline", rank: 1, tone: "failed" },
+      { username: "zed", reason: "Offline", rank: 1, tone: "failed" },
+      { username: "retrying", reason: "Retrying the connection", rank: 2, tone: "action" },
+      { username: "dying", reason: "Token expires in 3 d", rank: 3, tone: "action" },
     ]);
   });
 
@@ -131,22 +143,42 @@ describe("webhookSummary", () => {
   }
 });
 
+describe("failingWebhooks", () => {
+  it("keeps the enabled integrations whose last post failed", () => {
+    const failed = webhook({ id: "w2", lastOk: false });
+
+    assert.deepEqual(
+      fleet.failingWebhooks([
+        webhook({}),
+        failed,
+        webhook({ lastOk: null }),
+        webhook({ id: "w3", enabled: false, lastOk: false }),
+      ]),
+      [failed],
+    );
+  });
+});
+
+describe("uptimeTone", () => {
+  const cases: [number | null, fleet.Tone][] = [
+    [100, "ok"],
+    [99, "ok"],
+    [98.9, "action"],
+    [90, "action"],
+    [89.9, "failed"],
+    [0, "failed"],
+    [null, "none"],
+  ];
+
+  for (const [percent, expected] of cases) {
+    it(`colours ${String(percent)} % as ${expected}`, () => {
+      assert.equal(fleet.uptimeTone(percent), expected);
+    });
+  }
+});
+
 describe("formatMegabytes", () => {
   it("rounds to whole megabytes", () => {
     assert.equal(fleet.formatMegabytes(157_286_400), "150 MB");
   });
-});
-
-describe("barPercent", () => {
-  const cases: [number, number, number][] = [
-    [5, 10, 50],
-    [10, 10, 100],
-    [0, 0, 0],
-  ];
-
-  for (const [value, max, expected] of cases) {
-    it(`draws ${String(value)} of ${String(max)} as ${String(expected)} %`, () => {
-      assert.equal(fleet.barPercent(value, max), expected);
-    });
-  }
 });

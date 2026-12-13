@@ -15,8 +15,8 @@ import {
 } from "@/lib/api-tokens";
 import { toast } from "@/lib/toast";
 import { isRole, type Role } from "@/lib/users";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -27,6 +27,7 @@ import { RemoveButton } from "@/components/ui/remove-button";
 import { Select } from "@/components/ui/select";
 import { SecretField } from "@/components/secret-field";
 import { useMe } from "@/components/session-gate";
+import { LIST_SURFACE, SettingsSection } from "@/components/settings-section";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed";
@@ -67,7 +68,7 @@ function NewTokenForm({
       onSubmit={(event) => {
         void handleSubmit(event);
       }}
-      className="space-y-3 border-t border-divider px-3.5 py-4"
+      className="space-y-3"
     >
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex max-w-[360px] min-w-48 flex-1 flex-col gap-2">
@@ -208,41 +209,40 @@ export function ApiTokensPanel(): React.JSX.Element {
   }, []);
 
   return (
-    <Card>
-      <CardHeader className="border-b border-divider px-3.5 py-3">
-        <CardTitle>API tokens</CardTitle>
-        <CardDescription className="flex items-center gap-2">
+    <SettingsSection
+      title="API tokens"
+      description={
+        <>
           For scripts and home automation.
           <InfoTip label="About API tokens">
             Send <code>Authorization: Bearer prs_…</code>. A token never does more than you can, and
             stops when your password or role changes.
           </InfoTip>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="p-0">
-        {loadError && <p className="px-3.5 py-3 text-[13px] text-destructive">{loadError}</p>}
-        {tokens?.length === 0 && <EmptyState className="px-3.5 py-3">No token yet.</EmptyState>}
-        {tokens && tokens.length > 0 && (
-          <ul className="divide-y divide-divider">
-            {tokens.map((token) => (
-              <TokenRow
-                key={token.id}
-                token={token}
-                showOwner={token.userId !== me?.id}
-                onRevoked={(id) => {
-                  setTokens((current) => current?.filter((other) => other.id !== id) ?? null);
-                }}
-              />
-            ))}
-          </ul>
-        )}
-        <NewTokenForm
-          onCreated={(result) => {
-            setTokens((current) => [result.apiToken, ...(current ?? [])]);
-            setCreated(result);
-          }}
-        />
-      </CardContent>
+        </>
+      }
+    >
+      {loadError && <p className="text-[13px] text-destructive">{loadError}</p>}
+      {tokens?.length === 0 && <EmptyState>No token yet.</EmptyState>}
+      {tokens && tokens.length > 0 && (
+        <ul className={cn(LIST_SURFACE, "divide-y divide-divider")}>
+          {tokens.map((token) => (
+            <TokenRow
+              key={token.id}
+              token={token}
+              showOwner={token.userId !== me?.id}
+              onRevoked={(id) => {
+                setTokens((current) => current?.filter((other) => other.id !== id) ?? null);
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      <NewTokenForm
+        onCreated={(result) => {
+          setTokens((current) => [result.apiToken, ...(current ?? [])]);
+          setCreated(result);
+        }}
+      />
       {created && (
         <Dialog
           title={`API token ${created.apiToken.name}`}
@@ -254,6 +254,6 @@ export function ApiTokensPanel(): React.JSX.Element {
           <SecretField label="API token" value={created.token} />
         </Dialog>
       )}
-    </Card>
+    </SettingsSection>
   );
 }
