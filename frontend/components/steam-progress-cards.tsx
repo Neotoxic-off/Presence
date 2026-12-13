@@ -69,7 +69,7 @@ function LevelMeter({ report }: { report: ProgressReport }): React.JSX.Element {
 function CardSetRow({ set }: { set: CardSetProgress }): React.JSX.Element {
   return (
     <li className="flex items-center gap-3 border-b border-divider py-2 last:border-b-0">
-      <GameCapsule appId={set.appId} className="h-[27px] w-[72px]" />
+      <GameCapsule appId={set.appId} className="h-[45px] w-[120px]" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[13px] font-medium">{set.name}</span>
         <span className="text-xs text-muted-foreground tabular-nums">{cardSetLabel(set)}</span>

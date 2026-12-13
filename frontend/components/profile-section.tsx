@@ -1,17 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Backpack, Gamepad2, RefreshCw, TriangleAlert, UserPen, Users } from "lucide-react";
+import { Gamepad2, RefreshCw, TriangleAlert } from "lucide-react";
 
 import { isOnlineStatus, updateAccount, type Account, type OnlineStatus } from "@/lib/api";
 import {
   getProfile,
   personaNameError,
-  PRIVACY_PARTS,
-  privacyText,
   renamePersona,
   STEAM_AVATAR_URL,
-  STEAM_PRIVACY_URL,
   type Profile,
 } from "@/lib/account-tools";
 import { isLive } from "@/lib/account-summary";
@@ -23,14 +20,12 @@ import {
   insightFailureOf,
   type BorrowedApp,
   type FamilyReport,
-  type FamilyRole,
   type InventoryReport,
 } from "@/lib/steam-insights";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { ONLINE_STATUS_OPTIONS } from "@/components/account-settings";
 import { GameCapsule } from "@/components/game-capsule";
-import { TileBadge } from "@/components/game-tile";
 import { ExternalSteamLink } from "@/components/security-section";
 import { useCan } from "@/components/session-gate";
 import { StatStrip } from "@/components/stat-strip";
@@ -68,7 +63,6 @@ function InventoryCard({ username }: { username: string }): React.JSX.Element {
     <InsightCard
       id="steam-inventory-heading"
       title="Inventory"
-      icon={<Backpack />}
       load={load}
       actions={
         <Button
@@ -102,12 +96,6 @@ function InventoryCard({ username }: { username: string }): React.JSX.Element {
   );
 }
 
-const ROLE_TONES: Record<FamilyRole, "lavender" | "peach" | "mint"> = {
-  adult: "lavender",
-  child: "peach",
-  member: "mint",
-};
-
 function gameNameOf(account: Account, appId: number): string {
   if (appId === account.appId && account.gameName) {
     return account.gameName;
@@ -137,7 +125,7 @@ function BorrowedWarning({
       <ul className="flex flex-col gap-2">
         {family.borrowedIdledApps.map((app: BorrowedApp) => (
           <li key={app.appId} className="flex items-center gap-3">
-            <GameCapsule appId={app.appId} className="h-[27px] w-[72px]" />
+            <GameCapsule appId={app.appId} className="h-[45px] w-[120px]" />
             <span className="min-w-0 truncate text-[13px]">
               {gameNameOf(account, app.appId)}
               <span className="text-muted-foreground">
@@ -165,7 +153,7 @@ function FamilyCard({
   const load = useInsight(account.username, getFamily);
 
   return (
-    <InsightCard id="steam-family-heading" title="Family" icon={<Users />} load={load}>
+    <InsightCard id="steam-family-heading" title="Family" load={load}>
       {(family) => (
         <>
           {family.borrowedIdledApps.length > 0 && (
@@ -190,7 +178,9 @@ function FamilyCard({
                     <span className="min-w-0 truncate text-sm">
                       {member.name ?? member.steamId}
                     </span>
-                    <TileBadge tone={ROLE_TONES[member.role]}>{member.role}</TileBadge>
+                    <span className="shrink-0 text-[13px] text-muted-foreground capitalize">
+                      {member.role}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -319,7 +309,7 @@ function ProfileCard({ account }: { account: Account }): React.JSX.Element {
   const canRename = useCan("editProfile");
 
   return (
-    <InsightCard id="account-profile-heading" title="Steam profile" icon={<UserPen />} load={load}>
+    <InsightCard id="account-profile-heading" title="Steam profile" load={load}>
       {(profile) => (
         <>
           {canRename ? (
@@ -331,27 +321,9 @@ function ProfileCard({ account }: { account: Account }): React.JSX.Element {
             </p>
           )}
           <OnlineStatusField account={account} />
-          <div className="flex flex-col gap-1.5 border-t border-divider pt-3">
-            <h3 className="text-[13px] font-semibold">Privacy</h3>
-            {profile.privacy ? (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-[13px]">
-                {PRIVACY_PARTS.map((part) => (
-                  <div key={part.key} className="contents">
-                    <dt className="text-muted-foreground">{part.label}</dt>
-                    <dd>{privacyText(profile.privacy?.[part.key] ?? "unknown")}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="text-[13px] text-muted-foreground">Steam did not answer for privacy.</p>
-            )}
-            <p className="flex flex-wrap gap-x-4 gap-y-1">
-              <ExternalSteamLink href={STEAM_PRIVACY_URL}>
-                Change privacy on Steam
-              </ExternalSteamLink>
-              <ExternalSteamLink href={STEAM_AVATAR_URL}>Change avatar on Steam</ExternalSteamLink>
-            </p>
-          </div>
+          <p>
+            <ExternalSteamLink href={STEAM_AVATAR_URL}>Change avatar on Steam</ExternalSteamLink>
+          </p>
         </>
       )}
     </InsightCard>

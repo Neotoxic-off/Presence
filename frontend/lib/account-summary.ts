@@ -1,4 +1,6 @@
 import type { Account, AccountStatus } from "@/lib/api";
+import { formatHours } from "@/lib/format";
+import { formatPlayers } from "@/lib/steam-progress";
 
 const LIVE_STATUSES: readonly AccountStatus[] = [
   "InGame",
@@ -35,4 +37,22 @@ export function goalPercent(
 /** Card drops still to farm across the account's games; null until the badges are read. */
 export function dropsLeft(account: Pick<Account, "cardDrops">): number | null {
   return account.cardDrops?.reduce((sum, game) => sum + game.dropsRemaining, 0) ?? null;
+}
+
+/**
+ * The one info line under every Now Playing tile: emulated hours, then
+ * achievements and how many people play the game right now, when known.
+ */
+export function tileFacts(
+  account: Pick<Account, "emulatedMinutes" | "achievements">,
+  players: number | undefined,
+): string[] {
+  const facts = [`${formatHours(account.emulatedMinutes)} emulated`];
+  if (account.achievements) {
+    facts.push(`${account.achievements.unlocked} / ${account.achievements.total} achievements`);
+  }
+  if (players !== undefined) {
+    facts.push(formatPlayers(players));
+  }
+  return facts;
 }

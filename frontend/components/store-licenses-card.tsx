@@ -47,7 +47,7 @@ function LicenseRow({
         {onToggle && (
           <Checkbox checked={checked} onChange={onToggle} aria-label={`Select ${name}`} />
         )}
-        <GameCapsule appId={license.appId} className="h-7 w-[74px] shrink-0 rounded-sm" />
+        <GameCapsule appId={license.appId} className="h-[45px] w-[120px]" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{name}</span>
           <span className="block truncate text-[13px] text-muted-foreground">

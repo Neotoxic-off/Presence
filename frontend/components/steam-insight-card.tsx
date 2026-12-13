@@ -90,8 +90,6 @@ function FailureState({
 interface InsightCardProps<T> {
   id: string;
   title: string;
-  // shortcut: ignored, card titles carry no icon; drop it once account-tab and steam-tab stop passing one.
-  icon?: React.ReactNode;
   load: InsightLoad<T>;
   /** Controls at the end of the title row, shown once there is data. */
   actions?: React.ReactNode;

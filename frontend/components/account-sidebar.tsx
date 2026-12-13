@@ -150,7 +150,7 @@ export function AccountSidebar({
               onKeyDown(event, index);
             }}
             className={cn(
-              "flex shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[15px] transition-colors duration-base",
+              "flex min-h-11 shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[15px] transition-colors duration-base",
               active
                 ? "bg-secondary font-semibold text-foreground shadow-[inset_0_-2px_0_var(--foreground)] min-[900px]:shadow-[inset_3px_0_0_var(--foreground)]"
                 : "text-muted-foreground hover:bg-row-hover hover:text-foreground",

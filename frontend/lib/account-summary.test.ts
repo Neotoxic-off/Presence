@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { AccountStatus, CardDropGame, DailyPlaytime } from "./api.ts";
-import { dropsLeft, goalPercent, isLive, todayMinutes } from "./account-summary.ts";
+import { dropsLeft, goalPercent, isLive, tileFacts, todayMinutes } from "./account-summary.ts";
 
 const NOW = new Date("2026-12-11T23:30:00Z");
 
@@ -110,6 +110,30 @@ describe("isLive", () => {
   for (const [status, expected] of cases) {
     it(`${status} is ${expected ? "live" : "not live"}`, () => {
       assert.equal(isLive(status), expected);
+    });
+  }
+});
+
+describe("tileFacts", () => {
+  const achievements = { unlocked: 31, total: 49, pinned: null };
+  const cases: [string, typeof achievements | null, number | undefined, string[]][] = [
+    ["emulated hours alone", null, undefined, ["107 h emulated"]],
+    ["then achievements", achievements, undefined, ["107 h emulated", "31 / 49 achievements"]],
+    ["then players, without achievements", null, 3100, ["107 h emulated", "3.1 k playing"]],
+    [
+      "all three in order",
+      achievements,
+      0,
+      ["107 h emulated", "31 / 49 achievements", "0 playing"],
+    ],
+  ];
+
+  for (const [name, known, players, expected] of cases) {
+    it(name, () => {
+      assert.deepEqual(
+        tileFacts({ emulatedMinutes: 6420, achievements: known }, players),
+        expected,
+      );
     });
   }
 });

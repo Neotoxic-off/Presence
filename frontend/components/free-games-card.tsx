@@ -21,12 +21,12 @@ import {
 } from "@/lib/free-games";
 import { toast } from "@/lib/toast";
 import { GameCapsule } from "@/components/game-capsule";
-import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
+import { ArtBadge, GameTile, Shelf } from "@/components/game-tile";
 import { ShelfCarousel } from "@/components/shelf-carousel";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 
-/** Each kind's corner pill: its words, tone and how it is claimed. */
+/** Each kind's badge: its words, tone and how it is claimed. */
 const KIND_BADGES: Record<
   FreeGameKind,
   { label: string; tone: "neutral" | "mint" | "peach"; hint: string }
@@ -88,9 +88,9 @@ function FreeGameTile({
       external
       art={<GameCapsule appId={game.appId} variant="hero" />}
       badge={
-        <TileBadge tone={kind.tone} title={kind.hint}>
+        <ArtBadge tone={kind.tone} title={kind.hint}>
           {kind.label}
-        </TileBadge>
+        </ArtBadge>
       }
       name={game.name}
     />

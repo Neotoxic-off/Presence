@@ -70,8 +70,7 @@ export interface Profile {
   privacy: ProfilePrivacy | null;
 }
 
-/** Steam's own pages for what Presence cannot change: privacy writes and avatar uploads. */
-export const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
+/** Steam's own page for what Presence cannot change: avatar uploads. */
 export const STEAM_AVATAR_URL = "https://steamcommunity.com/my/edit/avatar";
 
 /** Mirrors AccountProfile.MaxNameLength on the backend, which has the last word. */
@@ -195,27 +194,6 @@ const CREDENTIAL_LABELS: Record<CredentialKind, string> = {
 export function credentialChangeLabel(change: CredentialChange): string {
   return CREDENTIAL_LABELS[change.kind];
 }
-
-const PRIVACY_TEXT: Record<PrivacyLevel, string> = {
-  public: "Public",
-  friends: "Friends only",
-  private: "Private",
-  unknown: "Unknown",
-};
-
-export function privacyText(level: PrivacyLevel): string {
-  return PRIVACY_TEXT[level];
-}
-
-/** The profile parts in the order Steam's privacy page lists them. */
-export const PRIVACY_PARTS: readonly { key: keyof ProfilePrivacy; label: string }[] = [
-  { key: "profile", label: "Profile" },
-  { key: "friends", label: "Friends list" },
-  { key: "inventory", label: "Inventory" },
-  { key: "gifts", label: "Gifts" },
-  { key: "ownedGames", label: "Game details" },
-  { key: "playtime", label: "Playtime" },
-];
 
 /** How far the checklist is, e.g. "4 of 6 ok · 1 to fix". */
 export function checklistSummary(items: readonly ChecklistItem[]): string {

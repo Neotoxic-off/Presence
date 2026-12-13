@@ -50,7 +50,19 @@ function AccountCard({
         {...(account.gameName ? { fallbackLabel: account.gameName } : {})}
       />
       <div className="flex flex-col gap-4 p-5">
-        <div className="flex items-center gap-3">
+        <dl className="grid grid-cols-3 gap-3">
+          <Stat label="Today" value={formatHours(todayMinutes(account, new Date()))} />
+          <Stat label="Hours" value={formatHours(hours)} />
+          <Stat
+            label="Achievements"
+            value={
+              achievements
+                ? `${String(achievements.unlocked)} / ${String(achievements.total)}`
+                : "–"
+            }
+          />
+        </dl>
+        <div className="flex items-center gap-3 border-t border-divider pt-4">
           <PlayerAvatar
             username={account.username}
             name={account.personaName}
@@ -70,18 +82,6 @@ function AccountCard({
             "No game picked yet"
           )}
         </p>
-        <dl className="grid grid-cols-3 gap-3">
-          <Stat label="Today" value={formatHours(todayMinutes(account, new Date()))} />
-          <Stat label="Hours" value={formatHours(hours)} />
-          <Stat
-            label="Achievements"
-            value={
-              achievements
-                ? `${String(achievements.unlocked)} / ${String(achievements.total)}`
-                : "–"
-            }
-          />
-        </dl>
       </div>
     </li>
   );
