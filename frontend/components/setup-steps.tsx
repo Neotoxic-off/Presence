@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { LinkPanel } from "@/components/link-dialog";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { DrawnCheck } from "@/components/setup-progress";
-import { WebhooksPanel } from "@/components/webhooks-panel";
+import { IntegrationsPanel } from "@/components/integrations-panel";
 
 /** Shown in the wizard only, word for word as in the README. */
 const DISCLAIMER =
@@ -107,8 +107,8 @@ const PLAN: PlanItem[] = [
   },
   {
     icon: <BellRing />,
-    title: "Connect Discord",
-    text: "Optional: a channel hears when an account needs you.",
+    title: "Get notified",
+    text: "Optional: Discord, Telegram, Slack… hear when an account needs you.",
   },
   {
     icon: <SlidersHorizontal />,
@@ -179,7 +179,7 @@ export function WelcomeStep({
       <StepHeader
         eyebrow="Welcome to Presence"
         title="Let's get your accounts in-game."
-        lead="Three short steps: link a Steam account, connect Discord if you like, pick a few defaults. About two minutes."
+        lead="Three short steps: link a Steam account, get notified on Discord, Telegram, Slack… if you like, pick a few defaults. About two minutes."
       />
       <div className="grid items-start gap-8 lg:grid-cols-[1fr_minmax(0,440px)]">
         <ol className="flex flex-col gap-3">
@@ -306,12 +306,12 @@ export function NotifyStep({
   return (
     <div className="flex flex-col gap-10">
       <StepHeader
-        eyebrow="Discord · optional"
-        title="Hear about it on Discord."
-        lead="Paste a channel's webhook and Presence posts when an account needs you, a free game is claimed or a goal is reached."
+        eyebrow="Notifications · optional"
+        title="Get notified on Discord, Telegram, Slack…"
+        lead="Pick a service and Presence posts when an account needs you, a free game is claimed or a goal is reached."
       />
       <div className="flex flex-col gap-3">
-        <WebhooksPanel onCountChange={onCountChange} />
+        <IntegrationsPanel onCountChange={onCountChange} />
         <p className="text-[13px] text-muted-foreground">
           Skip it and every notification still shows under the bell in the header.
         </p>

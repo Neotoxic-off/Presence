@@ -64,13 +64,24 @@ public sealed class StubHttp : IHttpClientFactory
             string? body = request.Content is null
                 ? null
                 : await request.Content.ReadAsStringAsync(cancellationToken);
-            owner.Requests.Enqueue(new RecordedRequest(request.Method, request.RequestUri, body));
+            owner.Requests.Enqueue(new RecordedRequest(
+                request.Method,
+                request.RequestUri,
+                body,
+                request.Headers.ToDictionary(header => header.Key, header => string.Join(',', header.Value), StringComparer.OrdinalIgnoreCase)));
             return owner.Respond(request);
         }
     }
 }
 
-public sealed record RecordedRequest(HttpMethod Method, Uri? Uri, string? Body);
+public sealed record RecordedRequest(HttpMethod Method, Uri? Uri, string? Body, IReadOnlyDictionary<string, string> Headers);
+
+internal static class WebhookStoreExtensions
+{
+    /// <summary>Adds a Discord integration, the kind every stored webhook had before integrations.</summary>
+    public static (WebhookChange Change, Webhook? Webhook) AddDiscord(this WebhookStore store, string name, string url) =>
+        store.Add(WebhookKind.Discord, name, new WebhookSettings(Url: url));
+}
 
 /// <summary>A logger that keeps what it writes; <see cref="FirstError"/> completes on the first error.</summary>
 internal sealed class LogCapture : ILogEventSink
@@ -91,6 +102,11 @@ internal sealed class LogCapture : ILogEventSink
             .Where(logEvent => logEvent.Level == level)
             .Select(logEvent => logEvent.RenderMessage(CultureInfo.InvariantCulture))
             .ToList();
+
+    /// <summary>Every message written, each followed by its exception, if any, in full.</summary>
+    public string AllText() => string.Join(
+        '\n',
+        _events.Select(logEvent => $"{logEvent.RenderMessage(CultureInfo.InvariantCulture)} {logEvent.Exception}"));
 
     public void Emit(LogEvent logEvent)
     {
@@ -115,7 +131,7 @@ internal static class TestNotifier
 
         foreach (string url in webhookUrls)
         {
-            _ = webhooks.Add("test", url);
+            _ = webhooks.AddDiscord("test", url);
         }
 
         return new DiscordNotifier(

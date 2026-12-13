@@ -247,7 +247,7 @@ public sealed class BackupEndpointsTests : ApiTest
     public async Task Restore_OfABackupWithoutWebhookList_ImportsItsAccountWebhooks()
     {
         WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
-        _ = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept");
+        _ = webhooks.AddDiscord("Kept", "https://discord.com/api/webhooks/1/kept");
         byte[] zip = ZipWithContent((
             "accounts.json",
             """
@@ -266,7 +266,7 @@ public sealed class BackupEndpointsTests : ApiTest
     public async Task Restore_ReplacesTheWebhooksAndNotificationsHeldInMemory()
     {
         WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
-        Webhook kept = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept").Webhook ?? throw new InvalidOperationException("list full");
+        Webhook kept = webhooks.AddDiscord("Kept", "https://discord.com/api/webhooks/1/kept").Webhook ?? throw new InvalidOperationException("list full");
         Host.Services.GetRequiredService<NotificationFeed>().Add([new NotificationDraft("alice", "Backed up", "", NotificationFeed.Info)]);
         byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
         webhooks.Remove(kept.Id);
@@ -295,6 +295,22 @@ public sealed class BackupEndpointsTests : ApiTest
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(backedUp, setup.Get());
+    }
+
+    [Fact]
+    public async Task Restore_OfAWebhookListFromBeforeIntegrations_KeepsItsWebhooksAsDiscordIntegrations()
+    {
+        WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
+        byte[] zip = ZipWithContent((
+            "webhooks.json",
+            """[{"id":"a","name":"Old","hint":"discord.com/…/1","url":"https://discord.com/api/webhooks/1/old","createdAt":"2026-11-01T12:00:00Z"}]"""));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Webhook restored = Assert.Single(webhooks.GetAll());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((WebhookKind.Discord, true), (restored.Kind, restored.Enabled));
+        Assert.Equal("https://discord.com/api/webhooks/1/old", webhooks.Decrypt(restored)?.Settings.Url);
     }
 
     private async Task WriteDataAsync(string relativePath, string content)

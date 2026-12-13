@@ -60,7 +60,7 @@ export function resolveStep(
   const furthest = furthestStep(state, accountCount);
   if (furthest === "done") return "done";
   if (isSetupStep(requested) && indexOf(requested) <= indexOf(furthest)) return requested;
-  // Discord is optional, so its step is never "done" on the server: it is the first one left.
+  // Notifications are optional, so their step is never "done" on the server: it is the first one left.
   return furthest === "preferences" ? "notify" : furthest;
 }
 
@@ -73,7 +73,7 @@ export function previousStep(step: SetupStep): SetupStep | null {
   return SETUP_STEPS[indexOf(step) - 1] ?? null;
 }
 
-/** What Continue waits for: the disclaimer ticked, then a linked account. Discord and preferences are optional. */
+/** What Continue waits for: the disclaimer ticked, then a linked account. Notifications and preferences are optional. */
 export function canContinue(
   step: SetupStep,
   gate: { understood: boolean; accountCount: number },

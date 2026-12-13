@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 /**
  * Zip export/import of everything that can't be rebuilt: accounts, goals,
- * stats, activity log, webhooks, notifications and the refresh tokens.
+ * stats, activity log, integrations, notifications and the refresh tokens.
  * Artwork and the Steam catalog are left out — they re-download on their own.
  */
 export function BackupPanel({
@@ -47,7 +47,7 @@ export function BackupPanel({
       <CardHeader className="border-b border-divider px-3.5 py-3">
         <CardTitle className="text-sm font-semibold">Backup</CardTitle>
         <CardDescription>
-          Accounts, goals, stats, activity log, Discord webhooks, notifications and refresh tokens.
+          Accounts, goals, stats, activity log, integrations, notifications and refresh tokens.
           Artwork and the app catalog are not included — they re-download on their own.
         </CardDescription>
       </CardHeader>
@@ -83,8 +83,8 @@ export function BackupPanel({
 
         <p className="flex items-start gap-2 text-xs text-warning">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-          The archive holds the accounts&apos; Steam refresh tokens and the webhook URLs, encrypted
-          with the secrets key. Restoring on another server needs the same key.
+          The archive holds the accounts&apos; Steam refresh tokens and the integration secrets,
+          encrypted with the secrets key. Restoring on another server needs the same key.
         </p>
       </CardContent>
     </Card>

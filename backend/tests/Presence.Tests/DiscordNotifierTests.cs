@@ -196,7 +196,7 @@ public sealed class DiscordNotifierTests : IDisposable
 
         Assert.Empty(_discord.Requests);
         Assert.Equal(
-            ["Discord webhook \"test\" cannot be decrypted with the secrets key; it is skipped"],
+            ["Integration \"test\" cannot be decrypted with the secrets key; it is skipped"],
             log.Messages(LogEventLevel.Warning));
     }
 
@@ -246,9 +246,10 @@ public sealed class DiscordNotifierTests : IDisposable
     {
         _discord.Respond = _ => new HttpResponseMessage(status);
 
-        bool accepted = await NotifierFor().SendTestAsync(new WebhookTarget("Main", new Uri(SecondUrl)));
+        DeliveryStatus delivery = await NotifierFor().SendTestAsync(
+            new WebhookTarget("id", "Main", WebhookKind.Discord, new WebhookSettings(Url: SecondUrl)));
 
-        Assert.Equal(expected, accepted);
+        Assert.Equal(expected, delivery.Ok);
         Assert.Equal(SecondUrl, Assert.Single(_discord.Requests).Uri?.ToString());
         Assert.Empty(Feed().Page().Items);
     }
@@ -328,7 +329,7 @@ public sealed class DiscordNotifierTests : IDisposable
         notifier.NotifyBatch([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Red)]);
 
         LogEvent logged = await log.FirstError.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal("Discord notification failed", logged.RenderMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("Notification delivery failed", logged.RenderMessage(System.Globalization.CultureInfo.InvariantCulture));
         Assert.IsType<InvalidOperationException>(logged.Exception?.InnerException);
     }
 }

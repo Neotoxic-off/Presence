@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export const STEP_LABELS: Record<SetupStep, string> = {
   welcome: "Welcome",
   link: "Steam account",
-  notify: "Discord",
+  notify: "Notifications",
   preferences: "Preferences",
   done: "Done",
 };
