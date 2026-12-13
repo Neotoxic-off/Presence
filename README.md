@@ -99,6 +99,8 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
 
 ![Account page, Steam tab](docs/screenshots/account.png)
 
+![Fleet page with the accounts to fix and 7-day uptime](docs/screenshots/fleet.png)
+
 ![Add an account with a QR code](docs/screenshots/add-account.png)
 
 ![Notifications under the bell in the header](docs/screenshots/notifications.png)
@@ -160,6 +162,8 @@ Users, integrations and backup / restore live on the **Settings** page.
 An admin creates users from **Settings → Users**; each gets a temporary
 password, shown once, and picks their own at the first sign-in.
 
+![Users on the Settings page](docs/screenshots/users.png)
+
 Lost the admin password? Set `RESET_ADMIN_PASSWORD` (15+ characters, and
 `RESET_ADMIN_USER` to pick an admin other than the oldest), restart, sign in
 with it and choose a new one, then remove the variable. A value is applied
@@ -171,6 +175,8 @@ the logs; accounts and data stay as they are.
 
 Admins read the audit log on **Settings → Audit**, filtered by user or
 account; each account page also lists its own entries.
+
+![Audit log on the Settings page](docs/screenshots/audit.png)
 
 ### API tokens
 
@@ -187,6 +193,8 @@ stops working when it expires, is revoked, or its owner changes or resets
 their password, changes role or is deleted. A token cannot manage tokens,
 users or backups, nor change a password: those need a browser session.
 Visitors get no tokens.
+
+![API tokens on the Settings page](docs/screenshots/api-tokens.png)
 
 ## Notifications
 
@@ -221,6 +229,8 @@ as a disconnected account, a re-link needed, a failed claim or an expiring
 login, plus reached goals), **Everything** the user may see, or **Off**. A
 push shows only the title and the account name, and a tap opens the account.
 Push comes in addition to Discord and the other integrations, never instead.
+
+![Phone notifications dialog with two devices](docs/screenshots/phone.png)
 
 - **HTTPS is required**: browsers refuse push on plain http. Put Presence
   behind a reverse proxy with a real certificate (and list it in
