@@ -72,6 +72,12 @@ internal sealed record PresenceOptions
     /// <summary>Delay between account start-ups, to avoid hammering Steam logon servers.</summary>
     public TimeSpan StartStagger { get; init; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>The VAPID key pair of phone notifications, the private key encrypted. Not in backups.</summary>
+    public string PushKeysPath => Path.Combine(DataDirectory, "vapid.json");
+
+    /// <summary>The phones and browsers notifications are pushed to. Not in backups.</summary>
+    public string PushSubscriptionsPath => Path.Combine(DataDirectory, "push-subscriptions.json");
+
     public static PresenceOptions FromEnvironment() => FromLookup(Environment.GetEnvironmentVariable);
 
     /// <summary>Reads each setting through <paramref name="lookup"/> (variable name to value, null when unset).</summary>

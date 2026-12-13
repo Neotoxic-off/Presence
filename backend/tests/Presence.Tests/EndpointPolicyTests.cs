@@ -119,6 +119,12 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["POST /api/accounts/{username}/free-dlc"] = nameof(Role.Admin),
         ["POST /api/accounts/{username}/claimed-licenses/remove"] = nameof(Role.Admin),
         ["PUT /api/settings/webhooks/{id}"] = nameof(Role.Admin),
+        ["GET /api/push/key"] = nameof(Role.Visitor),
+        ["GET /api/push/subscriptions"] = nameof(Role.Visitor),
+        ["POST /api/push/subscriptions"] = nameof(Role.Visitor),
+        ["PUT /api/push/subscriptions/{id}"] = nameof(Role.Visitor),
+        ["DELETE /api/push/subscriptions/{id}"] = nameof(Role.Visitor),
+        ["POST /api/push/test"] = nameof(Role.Visitor),
     };
 
     public static TheoryData<string, string> RefusedCalls()

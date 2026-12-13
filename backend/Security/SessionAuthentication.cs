@@ -157,6 +157,12 @@ internal sealed class AccountScope
                 .Select(claim => claim.Value)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase));
 
+    /// <summary>The same rule from the stored user, for work done outside a request.</summary>
+    public static AccountScope Of(UserRecord user) =>
+        user.Role is Role.Admin or Role.Operator
+            ? Everything
+            : new AccountScope(user.Accounts.ToHashSet(StringComparer.OrdinalIgnoreCase));
+
     public bool Includes(string? username) =>
         _accounts is null || (username is not null && _accounts.Contains(username));
 }

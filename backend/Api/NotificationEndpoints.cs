@@ -31,9 +31,12 @@ internal static class NotificationEndpoints
         });
     }
 
+    /// <summary>The one visibility rule of the bell and the phone notifications.</summary>
+    public static bool IsVisible(AccountScope scope, string? username, string title, string detail) =>
+        !scope.IsLimited || (scope.Includes(username) && !VisitorRedaction.IsSensitive($"{title} {detail}"));
+
     private static Func<AppNotification, bool> VisibleTo(AccountScope scope) =>
-        item => !scope.IsLimited
-            || (scope.Includes(item.Username) && !VisitorRedaction.IsSensitive($"{item.Title} {item.Detail}"));
+        item => IsVisible(scope, item.Username, item.Title, item.Detail);
 }
 
 internal sealed record MarkReadRequest(long? UpTo);

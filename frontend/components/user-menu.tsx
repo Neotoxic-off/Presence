@@ -1,19 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, LogOut } from "lucide-react";
+import { KeyRound, LogOut, Smartphone } from "lucide-react";
 
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { ChangePasswordForm } from "@/components/change-password-form";
+import { PhoneNotifications } from "@/components/phone-notifications";
 import { signOut, useMe } from "@/components/session-gate";
 
-/** Who is signed in, with the own password change and the sign-out. */
+/** Who is signed in, with the own password change, phone notifications and the sign-out. */
 export function UserMenu(): React.JSX.Element {
   const me = useMe();
   const [changing, setChanging] = useState(false);
+  const [phone, setPhone] = useState(false);
 
   return (
     <>
@@ -52,10 +54,28 @@ export function UserMenu(): React.JSX.Element {
         >
           <KeyRound aria-hidden /> Change password
         </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setPhone(true);
+          }}
+        >
+          <Smartphone aria-hidden /> Phone notifications
+        </MenuItem>
         <MenuItem onClick={() => void signOut()}>
           <LogOut aria-hidden /> Sign out
         </MenuItem>
       </Menu>
+      {phone && (
+        <Dialog
+          title="Phone notifications"
+          description="Push to this phone or browser, on top of Discord."
+          onClose={() => {
+            setPhone(false);
+          }}
+        >
+          <PhoneNotifications />
+        </Dialog>
+      )}
       {changing && (
         <Dialog
           title="Change password"

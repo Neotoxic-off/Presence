@@ -36,6 +36,9 @@ export function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   // Pages only: API proxy and auth routes must answer JSON, not redirect.
-  // The favicon doubles as the brand mark on the login page.
-  matcher: ["/((?!_next|api|auth|favicon.ico|icon.svg).*)"],
+  // The favicon doubles as the brand mark on the login page. The browser fetches
+  // the manifest, its icons and the service worker without the session cookie.
+  matcher: [
+    "/((?!_next|api|auth|favicon.ico|icon.svg|icon-192.png|icon-512.png|manifest.webmanifest|sw.js).*)",
+  ],
 };
