@@ -62,6 +62,16 @@ internal sealed class SessionStore
         return token;
     }
 
+    /// <summary>The sessions still signed in: expired, idle or revoked-by-stamp ones do not count.</summary>
+    public int ActiveCount()
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        lock (_gate)
+        {
+            return _sessions.Count(session => IsLive(session, now));
+        }
+    }
+
     /// <summary>The user behind a live session, or null; a dead session is dropped on the way.</summary>
     public UserRecord? Resolve(string token)
     {

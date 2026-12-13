@@ -15,6 +15,7 @@ const NAV = [
   { href: "/", label: "Home" },
   { href: "/manage", label: "Accounts" },
   { href: "/settings", label: "Settings" },
+  { href: "/admin", label: "Fleet" },
 ];
 
 /** Page width shared by the header and every page body. */
@@ -39,8 +40,11 @@ function NavLinks({ accountCount }: { accountCount: number | undefined }): React
 
   return (
     <nav aria-label="Main" className="scroll-x flex min-w-0 items-center gap-1.5 p-1">
-      {/* Until the role is known every tab shows: the backend refuses what the role cannot do. */}
-      {NAV.filter((item) => role === undefined || canOpen(role, item.href)).map((item) => {
+      {/* Until the role is known every tab shows, except Fleet, which only an Admin ever sees:
+          the backend refuses what the role cannot do. */}
+      {NAV.filter((item) =>
+        role === undefined ? item.href !== "/admin" : canOpen(role, item.href),
+      ).map((item) => {
         const active = isActive(item.href, pathname);
 
         return (

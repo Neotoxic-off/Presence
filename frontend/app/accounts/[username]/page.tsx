@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, ViewTransition } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Gamepad2, Moon, Pause, Play, QrCode, Settings, Square, TriangleAlert } from "lucide-react";
 
 import { isBehaviorProfile, updateAccount, type Account, type BehaviorProfile } from "@/lib/api";
@@ -410,7 +410,10 @@ export default function AccountDashboard(): React.JSX.Element {
   // Frozen copy while editing, so live SSE pushes don't reset the form fields.
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>("overview");
+  // The Fleet page links straight to the Health tab.
+  const [tab, setTab] = useState<Tab>(
+    useSearchParams().get("tab") === "health" ? "health" : "overview",
+  );
   const pending = usePending().get(username.toLowerCase());
   const [relinking, setRelinking] = useState(false);
   const canLink = useCan("linkAccounts");
