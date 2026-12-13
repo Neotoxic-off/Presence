@@ -142,6 +142,57 @@
     caret-color: var(--foreground);
     box-shadow: 0 0 0 1000px var(--background) inset;
   }
+
+  /* The open option list takes these colours (Windows Chrome, Firefox), not the page's. */
+  option,
+  optgroup {
+    background-color: var(--popover);
+    color: var(--popover-foreground);
+  }
+}
+
+/* Components layer: size, spacing and colour utilities on the element still win. */
+@layer components {
+  /* Native select without the OS arrow. Chevron stroke is --muted-foreground: a data URL cannot read a var. */
+  .select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a8a1b5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.625rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    cursor: pointer;
+  }
+
+  /* Checkbox: outlined box, white with a dark tick when on, like `.switch`. Tick stroke is --background. */
+  .checkbox {
+    appearance: none;
+    flex-shrink: 0;
+    border: 1px solid var(--input);
+    border-radius: 4px;
+    background-color: var(--secondary);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 100%;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-duration-base) var(--ease-out-expo),
+      border-color var(--transition-duration-base) var(--ease-out-expo);
+  }
+
+  .checkbox:hover:enabled {
+    border-color: var(--meter);
+  }
+
+  .checkbox:checked {
+    border-color: var(--foreground);
+    background-color: var(--foreground);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2308070b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.5l2.5 2.5 5.5-5.5'/%3E%3C/svg%3E");
+  }
+
+  .checkbox:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 }
 
 /* Uppercase, letter-spaced section title, as on a TV shelf. */

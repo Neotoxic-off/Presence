@@ -37,6 +37,7 @@ import { StatusCaption, StatusLabel, statusRingClass } from "@/components/status
 import { TrendChart } from "@/components/trend-chart";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
+import { Select } from "@/components/ui/select";
 import { Tabs, tabPanelProps } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
 import { StatStrip } from "@/components/stat-strip";
@@ -92,20 +93,20 @@ function ProfileControl({
       <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3">
         <p className="text-[13px] text-muted-foreground">{PROFILE_HINTS[value]}</p>
         <div className="flex w-full items-center gap-2 sm:w-auto">
-          <select
+          <Select
             value={value}
             onChange={(event) => {
               const next = event.target.value;
               if (isBehaviorProfile(next)) setValue(next);
             }}
             aria-label="Behavior profile"
-            className="flex h-8 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm text-foreground transition-colors hover:border-meter sm:w-44 sm:flex-none"
+            className="h-8 w-full min-w-0 flex-1 sm:w-44 sm:flex-none"
           >
             <option value="Custom">Custom</option>
             <option value="Human">Human</option>
             <option value="Nerd">Nerd</option>
             <option value="Shared">Shared account</option>
-          </select>
+          </Select>
           <Button size="sm" onClick={() => void save()} disabled={!dirty} pending={saving}>
             Save
           </Button>

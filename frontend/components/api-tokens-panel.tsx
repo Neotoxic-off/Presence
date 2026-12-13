@@ -20,11 +20,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { SecretField } from "@/components/secret-field";
 import { useMe } from "@/components/session-gate";
-
-const SELECT_CLASS =
-  "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground hover:border-meter disabled:cursor-not-allowed disabled:opacity-50";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed";
@@ -84,9 +82,8 @@ function NewTokenForm({
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="new-token-role">Role</Label>
-          <select
+          <Select
             id="new-token-role"
-            className={SELECT_CLASS}
             value={role}
             onChange={(event) => {
               if (isRole(event.target.value)) setRole(event.target.value);
@@ -97,13 +94,12 @@ function NewTokenForm({
                 {option}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="new-token-expiry">Expires in</Label>
-          <select
+          <Select
             id="new-token-expiry"
-            className={SELECT_CLASS}
             value={days}
             onChange={(event) => {
               setDays(Number(event.target.value));
@@ -114,7 +110,7 @@ function NewTokenForm({
                 {option} days
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Button type="submit" variant="primary" pending={busy}>
           {!busy && <KeySquare aria-hidden />} Create token

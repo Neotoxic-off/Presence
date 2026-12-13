@@ -20,6 +20,7 @@ import { GameCapsule } from "@/components/game-capsule";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { useCan } from "@/components/session-gate";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
 
@@ -38,13 +39,7 @@ function LicenseRow({
     <li className="border-b border-divider last:border-b-0">
       <label className={cn("flex items-center gap-3 py-2", onToggle && "cursor-pointer")}>
         {onToggle && (
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={onToggle}
-            aria-label={`Select ${name}`}
-            className="size-4 shrink-0 accent-[var(--foreground)]"
-          />
+          <Checkbox checked={checked} onChange={onToggle} aria-label={`Select ${name}`} />
         )}
         <GameCapsule
           appId={license.appId}

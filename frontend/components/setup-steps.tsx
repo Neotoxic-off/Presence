@@ -19,6 +19,7 @@ import { LinkPanel } from "@/components/link-dialog";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { DrawnCheck } from "@/components/setup-progress";
 import { IntegrationsPanel } from "@/components/integrations-panel";
+import { Checkbox } from "@/components/ui/checkbox";
 
 /** Shown in the wizard only, word for word as in the README. */
 const DISCLAIMER =
@@ -147,14 +148,13 @@ export function WelcomeStep({
         {DISCLAIMER}
       </p>
       <label className="mt-6 flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-secondary/60 px-4 py-3.5 transition-colors duration-base hover:border-input has-checked:border-foreground">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={understood}
           aria-describedby="disclaimer-text"
           onChange={(event) => {
             onUnderstoodChange(event.target.checked);
           }}
-          className="size-5 shrink-0 cursor-pointer accent-[var(--foreground)]"
+          className="size-5"
         />
         <span className="font-semibold">I understand</span>
       </label>
