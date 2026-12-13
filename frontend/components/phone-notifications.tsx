@@ -31,10 +31,8 @@ import {
   type PushSupport,
 } from "@/lib/push";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { ErrorBanner } from "@/components/error-banner";
-
-const SELECT_CLASS =
-  "h-8 rounded-md border border-input bg-background px-2 text-[13px] text-foreground hover:border-meter disabled:cursor-not-allowed disabled:opacity-50";
 
 const SUPPORT_MESSAGES: Partial<Record<PushSupport, string>> = {
   insecure: "Phone notifications need HTTPS: see README → Phone.",
@@ -123,9 +121,9 @@ function DeviceRow({
         </p>
         <p className="text-xs text-muted-foreground">Added {device.createdAt.slice(0, 10)}</p>
       </div>
-      <select
+      <Select
         aria-label={`What ${label} gets`}
-        className={SELECT_CLASS}
+        className="h-8 text-[13px]"
         value={device.preset}
         disabled={busy}
         onChange={(event) => {
@@ -137,7 +135,7 @@ function DeviceRow({
             {PRESET_LABELS[preset]}
           </option>
         ))}
-      </select>
+      </Select>
       <Button
         size="icon"
         variant="ghost"

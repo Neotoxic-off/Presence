@@ -17,9 +17,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-
-const SELECT_CLASS =
-  "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground hover:border-meter";
+import { Select } from "@/components/ui/select";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed";
@@ -43,9 +41,8 @@ function FilterSelect({
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <select
+      <Select
         id={id}
-        className={SELECT_CLASS}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
@@ -57,7 +54,7 @@ function FilterSelect({
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

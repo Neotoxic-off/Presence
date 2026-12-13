@@ -42,9 +42,7 @@ import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-const SELECT_CLASS =
-  "flex h-8 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground transition-colors hover:border-meter";
+import { Select } from "@/components/ui/select";
 
 function ExternalSteamLink({
   href,
@@ -228,7 +226,7 @@ function OnlineStatusField({ account }: { account: Account }): React.JSX.Element
       <Label htmlFor="online-status" className="text-[13px]">
         Online status shown to friends
       </Label>
-      <select
+      <Select
         id="online-status"
         value={account.onlineStatus}
         disabled={saving}
@@ -237,14 +235,14 @@ function OnlineStatusField({ account }: { account: Account }): React.JSX.Element
           const next = event.target.value;
           if (isOnlineStatus(next)) void change(next);
         }}
-        className={SELECT_CLASS}
+        className="h-8 w-full"
       >
         {ONLINE_STATUS_OPTIONS.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
       <p className="text-[13px] text-muted-foreground">
         The game stays announced whatever the status.
       </p>

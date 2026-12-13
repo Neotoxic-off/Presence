@@ -27,11 +27,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { SecretField } from "@/components/secret-field";
 import { useMe } from "@/components/session-gate";
-
-const SELECT_CLASS =
-  "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground hover:border-meter disabled:cursor-not-allowed disabled:opacity-50";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed";
@@ -66,10 +65,8 @@ function AccountPicker({
               className="flex items-center gap-2 text-sm"
               htmlFor={`${idPrefix}-${username}`}
             >
-              <input
+              <Checkbox
                 id={`${idPrefix}-${username}`}
-                type="checkbox"
-                className="size-4 accent-foreground"
                 checked={selected.includes(username)}
                 onChange={(event) => {
                   onChange(
@@ -100,9 +97,8 @@ function RoleSelect({
   onChange: (role: Role) => void;
 }): React.JSX.Element {
   return (
-    <select
+    <Select
       id={id}
-      className={SELECT_CLASS}
       value={value}
       disabled={disabled}
       onChange={(event) => {
@@ -114,7 +110,7 @@ function RoleSelect({
           {role}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 

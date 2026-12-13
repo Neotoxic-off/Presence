@@ -26,6 +26,7 @@ import { TileBadge } from "@/components/game-tile";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { useCan } from "@/components/session-gate";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 
 function LevelMeter({ report }: { report: ProgressReport }): React.JSX.Element {
   const percent = levelPercent(report);
@@ -246,9 +247,7 @@ function DiscoveryBody({
   return (
     <>
       <label className="flex items-center gap-2 text-[13px]">
-        <input
-          type="checkbox"
-          className="size-4 accent-foreground"
+        <Checkbox
           checked={state.enabled}
           disabled={saving}
           onChange={(event) => void toggle(event.target.checked)}

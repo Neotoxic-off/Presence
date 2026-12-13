@@ -7,6 +7,7 @@ import { updateAccount, type Account } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { GameCapsule } from "@/components/game-capsule";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 
 function farmStatus(enabled: boolean, account: Account): string {
   const drops = account.cardDrops;
@@ -64,9 +65,7 @@ export function CardFarming({
             <p className="mt-1 text-[13px] text-muted-foreground">{farmStatus(enabled, account)}</p>
           </div>
           <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <input
-              type="checkbox"
-              className="size-4 accent-foreground"
+            <Checkbox
               checked={enabled}
               disabled={saving}
               onChange={(event) => void toggle(event.target.checked)}

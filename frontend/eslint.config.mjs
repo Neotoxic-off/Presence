@@ -33,8 +33,11 @@ export default defineConfig(
           allowRegExp: false,
         },
       ],
-      // Input renders a native <input>: a label wrapping it is associated.
-      "jsx-a11y/label-has-associated-control": ["error", { controlComponents: ["Input"] }],
+      // Input, Checkbox and Select render native controls: a label wrapping one is associated.
+      "jsx-a11y/label-has-associated-control": [
+        "error",
+        { controlComponents: ["Input", "Checkbox", "Select"] },
+      ],
       // node:test's describe/it return promises the runner itself awaits.
       "@typescript-eslint/no-floating-promises": [
         "error",

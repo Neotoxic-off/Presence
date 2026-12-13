@@ -24,6 +24,7 @@ import { GameCapsule } from "@/components/game-capsule";
 import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
 import { ShelfCarousel } from "@/components/shelf-carousel";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 
 /** Each kind's corner pill: its words, tone and how it is claimed. */
 const KIND_BADGES: Record<
@@ -251,11 +252,10 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
       )}
 
       <label className="flex items-start gap-2 text-[13px] text-muted-foreground">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={autoClaim}
           onChange={(event) => void toggleAutoClaim(event.target.checked)}
-          className="mt-0.5 size-4 shrink-0 accent-[var(--foreground)]"
+          className="mt-0.5"
         />
         Auto-add free games and DLC to every account (a stopped one logs on briefly when a new game
         shows up), and every hour the free DLC of the games each running account owns

@@ -27,6 +27,7 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { IntegrationIcon } from "@/components/integration-icons";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -147,7 +148,7 @@ function IntegrationRow({
           disabled={busy === "toggle"}
           onChange={(event) => void toggle(event.target.checked)}
           aria-label={`Send notifications to ${integration.name}`}
-          className="relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-quiet transition-colors duration-fast before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-muted-foreground before:transition-transform before:duration-base before:ease-out-expo checked:bg-foreground/90 checked:before:translate-x-4 checked:before:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="switch"
         />
         <span aria-hidden>{integration.enabled ? "On" : "Off"}</span>
       </label>
@@ -256,13 +257,12 @@ function IntegrationForm({ kind, onAdded, onCancel }: IntegrationFormProps): Rea
 
       {service.canSign && (
         <label className="flex items-start gap-2 text-[13px] text-muted-foreground">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={signed}
             onChange={(event) => {
               setSigned(event.target.checked);
             }}
-            className="mt-0.5 size-4 shrink-0 accent-[var(--foreground)]"
+            className="mt-0.5"
           />
           <span>
             Sign each request with{" "}
