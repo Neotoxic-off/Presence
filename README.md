@@ -7,9 +7,7 @@
 **Your Steam accounts, in-game around the clock, with no game running.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Neotoxic-off/Presence/ci.yml?branch=master&label=CI)](https://github.com/Neotoxic-off/Presence/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/tag/Neotoxic-off/Presence?sort=semver&label=release)](https://github.com/Neotoxic-off/Presence/tags)
 [![Image](https://img.shields.io/badge/ghcr.io-neotoxic--off%2Fpresence-2496ED?logo=docker&logoColor=white)](https://github.com/Neotoxic-off/Presence/pkgs/container/presence)
-[![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-555)](#quick-start)
 <br>
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
@@ -155,8 +153,8 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
 
 ## Quick start
 
-Presence ships as one Docker image, `ghcr.io/neotoxic-off/presence`, for
-amd64 and arm64. Save this as `docker-compose.yml`:
+Presence ships as one Docker image, `ghcr.io/neotoxic-off/presence`. Save
+this as `docker-compose.yml`:
 
 ```yaml
 services:
@@ -186,8 +184,7 @@ volumes:
 Users, integrations and backup / restore live on the **Settings** page.
 
 Update with `docker compose pull && docker compose up -d`. Tags: `latest`
-follows `master`, `1.2.3` and `1.2` follow release tags, and `sha-<commit>`
-pins one build.
+follows `master`, `dev` follows `dev`, and `sha-<commit>` pins one build.
 
 To build from source instead: clone the repository, copy `.env.example` to
 `.env` and run `docker compose up -d --build`. On **Dokploy**, create a
@@ -392,7 +389,7 @@ image from `master` (`latest`), `dev` (`dev`) and `v*` tags.
 
 Branches: `master` and `dev` take no direct push. Work on a branch cut from
 `dev`, open a pull request into `dev`, then merge `dev` into `master` with a
-pull request (merge commit) to release. Both need a green CI.
+pull request (merge commit) to publish `latest`. Both need a green CI.
 
 ## License
 
