@@ -1,5 +1,6 @@
 using Presence.Accounts;
 using Presence.Steam;
+using Presence.Steam.Insights;
 
 namespace Presence.Api;
 
@@ -33,7 +34,10 @@ internal sealed record AccountDto(
     bool FarmCards,
     IReadOnlyList<CardDropGame>? CardDrops,
     OnlineStatus OnlineStatus,
-    bool IncludeMessageText)
+    bool IncludeMessageText,
+    // "Label: detail" of each account check to fix; the account page shows the whole checklist.
+    // Sensitive like the checklist's details: a Visitor-scoped account list should leave it out.
+    IReadOnlyList<string> ChecklistToFix)
 {
     public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
@@ -65,7 +69,8 @@ internal sealed record AccountDto(
         account.FarmCards,
         snapshot.CardDrops,
         account.OnlineStatus,
-        account.IncludeMessageText);
+        account.IncludeMessageText,
+        AccountChecklist.ToFix(snapshot.Health));
 }
 
 /// <summary>Pins the achievement to chase, or clears it when the name is empty.</summary>

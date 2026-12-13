@@ -30,7 +30,20 @@ internal static class PresenceApi
             hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
         services.AddHttpClient();
         // The default client logging writes each URL, and a webhook URL holds its token in the path.
-        services.AddHttpClient(DiscordNotifier.HttpClientName).RemoveAllLoggers();
+        // No redirects: a post (and its auth header) must reach the host that was checked, or nowhere.
+        services.AddHttpClient(DiscordNotifier.HttpClientName)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler((handler, _) =>
+            {
+                if (handler is SocketsHttpHandler sockets)
+                {
+                    sockets.AllowAutoRedirect = false;
+                }
+                else if (handler is HttpClientHandler client)
+                {
+                    client.AllowAutoRedirect = false;
+                }
+            });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(cipher);
@@ -94,10 +107,16 @@ internal static class PresenceApi
         services.AddSingleton(serviceProvider => new PointsShop(
             new AccountIdStore(Path.Combine(dataDirectory, "points-owned.json"), Log.ForContext<PointsShop>()),
             serviceProvider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(new PerAccountStore<CredentialTimes>(
+            options.CredentialChangesPath, Log.ForContext<InsightsWatcher>()));
+        services.AddSingleton(new LinkHistory(new PerAccountStore<LinkEvent[]>(
+            options.LinkHistoryPath, Log.ForContext<LinkHistory>())));
+        services.AddSingleton<ProfileEdits>();
         services.AddSingleton(serviceProvider => new InsightsWatcher(
             serviceProvider.GetRequiredService<ILiveAccounts>(),
             new AccountIdStore(Path.Combine(dataDirectory, "known-sessions.json"), Log.ForContext<AccountIdStore>()),
             serviceProvider.GetRequiredService<PointsShop>(),
+            serviceProvider.GetRequiredService<PerAccountStore<CredentialTimes>>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InsightsWatcher>()));
         services.AddSingleton(serviceProvider => new SteamBellWatcher(
@@ -109,6 +128,7 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<ISteamQrLogin>(),
             serviceProvider.GetRequiredService<IAccountRepository>(),
             serviceProvider.GetRequiredService<PresenceManager>(),
+            serviceProvider.GetRequiredService<LinkHistory>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<QrLinkSessions>()));
         return services;
@@ -129,6 +149,7 @@ internal static class PresenceApi
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
         app.MapActivityEndpoints();
+        app.MapAccountToolsEndpoints();
         app.MapAppSearchEndpoints();
         app.MapAppCatalogEndpoints();
         app.MapAppImageEndpoints();

@@ -62,7 +62,23 @@ public class SteamTokensTests
     public void A_payload_that_is_not_base64_yields_null() =>
         Assert.Null(SteamTokens.GetExpiry("header.!!!.signature"));
 
-    private static string Jwt(long expiry, string subject = "76561198000000000")
+    [Fact]
+    public void Reads_the_steam_id_out_of_a_refresh_token() =>
+        Assert.Equal(76561198000000042ul, SteamTokens.GetSteamId(Jwt(1_800_000_000, subject: "76561198000000042")));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-token")]
+    [InlineData("{\"sub\":76561198000000042}")]
+    [InlineData("{\"sub\":\"-1\"}")]
+    [InlineData("{\"sub\":\"steam\"}")]
+    [InlineData("{\"exp\":1}")]
+    public void A_token_without_a_numeric_subject_has_no_steam_id(string? payload) =>
+        Assert.Null(SteamTokens.GetSteamId(
+            payload is null or "not-a-token" ? payload : $"header.{Encode(Encoding.UTF8.GetBytes(payload))}.signature"));
+
+    /// <summary>A Steam-shaped refresh token; other tests sign accounts in with it.</summary>
+    internal static string Jwt(long expiry, string subject = "76561198000000000")
     {
         string payload = Encode(
             JsonSerializer.SerializeToUtf8Bytes(new { sub = subject, exp = expiry }));
@@ -70,6 +86,6 @@ public class SteamTokensTests
         return $"{Encode(Encoding.UTF8.GetBytes("{\"typ\":\"JWT\"}"))}.{payload}.signature";
     }
 
-    private static string Encode(byte[] bytes) =>
+    internal static string Encode(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

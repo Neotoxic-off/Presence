@@ -1,15 +1,14 @@
-using System.Net.Http.Json;
-using System.Text.RegularExpressions;
-using System.Text.Json.Serialization;
+using System.Text;
 using Serilog;
 
 namespace Presence.Notifications;
 
 /// <summary>
 /// The one way out for every notification: each one is kept in the in-app
-/// feed and posted, as embeds, to every configured Discord webhook.
+/// feed and posted to every enabled integration, rendered for its service
+/// from the one neutral model, <see cref="Embed"/>.
 /// </summary>
-internal sealed partial class DiscordNotifier(
+internal sealed class DiscordNotifier(
     WebhookStore webhooks,
     NotificationFeed feed,
     HttpClient http,
@@ -22,15 +21,20 @@ internal sealed partial class DiscordNotifier(
     public const uint Pink = 0xEB459E;
     public const uint Gray = 0x95A5A6;
 
-    /// <summary>The HTTP client of the webhook posts, registered without request logging.</summary>
-    public const string HttpClientName = "discord";
+    /// <summary>
+    /// The HTTP client of the integration posts, registered without request
+    /// logging and redirects: URLs hold tokens, and a post must not be sent on elsewhere.
+    /// </summary>
+    public const string HttpClientName = "webhooks";
 
-    /// <summary>Longest in-app detail line; the full text stays on Discord.</summary>
+    /// <summary>Longest in-app detail line; the full text stays on the integrations.</summary>
     public const int MaxDetailLength = 200;
 
     /// <summary>
-    /// One embed of a webhook message. <paramref name="Username"/> is the account
-    /// it is about: never sent to Discord, it links the in-app notification.
+    /// One notification, in Discord's embed shape and markdown (<c>**bold**</c>,
+    /// <c>[text](url)</c>, <c>&lt;t:unix:R&gt;</c>), which each integration
+    /// renders in its own format. <paramref name="Username"/> is the account
+    /// it is about: never sent out, it links the in-app notification.
     /// A blank title or description is left out. <paramref name="InlineFields"/>
     /// off gives each field its own row, for values longer than a number.
     /// </summary>
@@ -51,20 +55,21 @@ internal sealed partial class DiscordNotifier(
 
     /// <summary>
     /// Records <paramref name="embeds"/> in the in-app feed now, then posts them
-    /// in the background (chunked by Discord's limit of 10 embeds per message).
+    /// in the background to every enabled integration.
     /// With <paramref name="feedSummary"/>, the feed keeps only that embed: a
     /// roster or recap of every account would flood it.
     /// </summary>
     public void NotifyBatch(IReadOnlyList<Embed> embeds, Embed? feedSummary = null)
     {
         Record(feedSummary is null ? embeds : [feedSummary]);
-        Task.Run(() => PostToAllAsync(embeds)).LogFailure(logger, "Discord notification failed");
+        Task.Run(() => PostToAllAsync(embeds)).LogFailure(logger, "Notification delivery failed");
     }
 
     /// <summary>
-    /// Records <paramref name="embeds"/>, then posts them to every webhook at
-    /// once, one message per chunk of 10. A failed post is logged, never thrown,
-    /// and does not hold back the other webhooks: a notification must not break its caller.
+    /// Records <paramref name="embeds"/>, then posts them to every enabled
+    /// integration at once. A failed post is logged and kept as the
+    /// integration's status, never thrown, and does not hold back the others:
+    /// a notification must not break its caller.
     /// </summary>
     public async Task SendAsync(IReadOnlyList<Embed> embeds)
     {
@@ -72,11 +77,9 @@ internal sealed partial class DiscordNotifier(
         await PostToAllAsync(embeds).ConfigureAwait(false);
     }
 
-    /// <summary>Posts a short test message to <paramref name="target"/> only; true when Discord accepted it.</summary>
-    public Task<bool> SendTestAsync(WebhookTarget target) =>
-        PostAsync(target, new WebhookMessage([
-            BuildEmbed(new Embed("Test notification", $"Presence notifications reach **{target.Name}**.", Green)),
-        ]));
+    /// <summary>Posts a short test message to <paramref name="target"/> only, enabled or not.</summary>
+    public Task<DeliveryStatus> SendTestAsync(WebhookTarget target) =>
+        DeliverAsync(target, [new Embed("Test notification", $"Presence notifications reach **{target.Name}**.", Green)]);
 
     private void Record(IReadOnlyList<Embed> embeds) => feed.Add([.. embeds.Select(ToDraft)]);
 
@@ -87,50 +90,58 @@ internal sealed partial class DiscordNotifier(
             return;
         }
 
-        WebhookMessage[] messages = [.. embeds.Chunk(10).Select(chunk => new WebhookMessage([.. chunk.Select(BuildEmbed)]))];
-
-        await Task.WhenAll(webhooks.Targets().Select(target => PostEachAsync(target, messages))).ConfigureAwait(false);
+        await Task.WhenAll(webhooks.Targets().Select(target => DeliverAsync(target, embeds))).ConfigureAwait(false);
     }
 
-    private async Task PostEachAsync(WebhookTarget target, WebhookMessage[] messages)
+    /// <summary>Sends every post, even after one fails, and keeps the outcome as the integration's status.</summary>
+    private async Task<DeliveryStatus> DeliverAsync(WebhookTarget target, IReadOnlyList<Embed> embeds)
     {
-        foreach (WebhookMessage message in messages)
+        string? failure = null;
+
+        foreach (OutboundRequest request in WebhookServices.Of(target.Kind).Format(embeds, target.Settings, clock.GetUtcNow()))
         {
-            await PostAsync(target, message).ConfigureAwait(false);
+            failure = await PostAsync(target, request).ConfigureAwait(false) ?? failure;
         }
+
+        DeliveryStatus status = new(failure is null, clock.GetUtcNow(), failure);
+        webhooks.RecordDelivery(target.Id, status);
+        return status;
     }
 
-    /// <summary>Never logs the URL: it is a bearer credential.</summary>
-    private async Task<bool> PostAsync(WebhookTarget target, WebhookMessage message)
+    /// <summary>Null when accepted, else a short reason. Never logs the URL nor a header: they hold credentials.</summary>
+    private async Task<string?> PostAsync(WebhookTarget target, OutboundRequest outbound)
     {
+        using HttpRequestMessage request = new(HttpMethod.Post, outbound.Url)
+        {
+            Content = new StringContent(outbound.Body, Encoding.UTF8, "application/json"),
+        };
+
+        foreach ((string name, string value) in outbound.Headers ?? new Dictionary<string, string>())
+        {
+            request.Headers.TryAddWithoutValidation(name, value);
+        }
+
         try
         {
-            using HttpResponseMessage response = await http.PostAsJsonAsync(target.Url, message).ConfigureAwait(false);
+            using HttpResponseMessage response = await http.SendAsync(request).ConfigureAwait(false);
 
-            if (!response.IsSuccessStatusCode)
+            if (response.IsSuccessStatusCode)
             {
-                logger.Debug("Discord webhook {Name} answered {Status}", target.Name, (int)response.StatusCode);
+                return null;
             }
 
-            return response.IsSuccessStatusCode;
+            logger.Debug("{Kind} integration {Name} answered {Status}", target.Kind, target.Name, (int)response.StatusCode);
+            return $"HTTP {(int)response.StatusCode}";
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            logger.Debug(exception, "Discord webhook {Name} failed", target.Name);
-            return false;
+            logger.Debug(exception, "{Kind} integration {Name} failed", target.Kind, target.Name);
+            return exception is TaskCanceledException ? "timed out" : "network error";
         }
     }
 
     private static NotificationDraft ToDraft(Embed embed) =>
-        new(embed.Username, embed.Title, DetailOf(embed), LevelOf(embed.Color));
-
-    private static string LevelOf(uint color) => color switch
-    {
-        Red => NotificationFeed.Error,
-        Orange => NotificationFeed.Warning,
-        Green => NotificationFeed.Success,
-        _ => NotificationFeed.Info,
-    };
+        new(embed.Username, embed.Title, DetailOf(embed), MessageText.Level(embed.Color));
 
     /// <summary>The description, else the fields, as one short plain-text line.</summary>
     private static string DetailOf(Embed embed)
@@ -138,67 +149,7 @@ internal sealed partial class DiscordNotifier(
         string text = embed.Description.Length > 0
             ? embed.Description
             : string.Join(" · ", (embed.Fields ?? []).Select(field => $"{field.Name}: {field.Value}"));
-        string plain = MarkdownEscape().Replace(
-            MarkdownLink().Replace(text, "$1").Replace("**", string.Empty, StringComparison.Ordinal), "$1");
 
-        return plain.Length <= MaxDetailLength ? plain : plain[..(MaxDetailLength - 1)] + "…";
+        return MessageText.Truncate(MessageText.Plain(text), MaxDetailLength);
     }
-
-    /// <summary>Discord's [text](url).</summary>
-    [GeneratedRegex(@"\[([^\]]*)\]\([^)]*\)")]
-    private static partial Regex MarkdownLink();
-
-    /// <summary>A markdown character escaped for Discord, as in "my\_acct".</summary>
-    [GeneratedRegex(@"\\([\\*_~`|>\[\]()#-])")]
-    private static partial Regex MarkdownEscape();
-
-    private EmbedPayload BuildEmbed(Embed spec) => new(
-        NullIfBlank(spec.Title),
-        NullIfBlank(spec.Description),
-        spec.Color,
-        clock.GetUtcNow().ToString("O"),
-        new FooterPayload(spec.FooterText ?? "Presence"),
-        spec.Url,
-        spec.ImageUrl is null ? null : new ImagePayload(spec.ImageUrl),
-        spec.ThumbnailUrl is null ? null : new ImagePayload(spec.ThumbnailUrl),
-        spec.Fields is { Count: > 0 }
-            ? [.. spec.Fields.Select(field => new FieldPayload(field.Name, field.Value, spec.InlineFields))]
-            : null,
-        BuildAuthor(spec));
-
-    // Player identity lives inside the embed (author line + avatar icon),
-    // so the webhook keeps its own bot name/avatar as the message sender.
-    private static AuthorPayload? BuildAuthor(Embed spec) =>
-        string.IsNullOrWhiteSpace(spec.AuthorName)
-            ? null
-            : new AuthorPayload(spec.AuthorName, NullIfBlank(spec.AuthorAvatarUrl), NullIfBlank(spec.AuthorUrl));
-
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
-    // Discord's webhook body. Property order is the wire order; unset optional
-    // members are left out rather than sent as null.
-    private sealed record WebhookMessage(EmbedPayload[] Embeds);
-
-    private sealed record EmbedPayload(
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description,
-        uint Color,
-        string Timestamp,
-        FooterPayload Footer,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImagePayload? Image,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImagePayload? Thumbnail,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldPayload[]? Fields,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuthorPayload? Author);
-
-    private sealed record FooterPayload(string Text);
-
-    private sealed record ImagePayload(string Url);
-
-    private sealed record FieldPayload(string Name, string Value, bool Inline);
-
-    private sealed record AuthorPayload(
-        string Name,
-        [property: JsonPropertyName("icon_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? IconUrl,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url);
 }

@@ -2,7 +2,7 @@
 
 import { use } from "react";
 import Link from "next/link";
-import { ChevronRight, QrCode, TriangleAlert } from "lucide-react";
+import { ChevronRight, ListChecks, QrCode, TriangleAlert } from "lucide-react";
 
 import { type Account, type AccountStatus } from "@/lib/api";
 import {
@@ -13,6 +13,7 @@ import {
   statusLine,
 } from "@/lib/account-row";
 import { goalPercent, todayMinutes } from "@/lib/account-summary";
+import { checklistBadge } from "@/lib/account-tools";
 import { cn } from "@/lib/utils";
 import { formatHours } from "@/lib/format";
 import { MOTION_BASE_MS, MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
@@ -130,6 +131,7 @@ export function AccountIdentity({
 }): React.JSX.Element {
   const problem = problemLabel(account, now.getTime());
   const pending = use(PendingContext).get(account.username.toLowerCase());
+  const checks = checklistBadge(account);
 
   return (
     <div className={cn("flex min-w-0 items-center gap-3", className)}>
@@ -161,6 +163,16 @@ export function AccountIdentity({
             </span>
           )}
           <PendingBadge counts={pending} />
+          {checks !== null && (
+            <span
+              className={cn(CHIP, "bg-secondary text-muted-foreground")}
+              title={checks.title}
+              aria-label={checks.title}
+            >
+              <ListChecks aria-hidden />
+              {checks.label}
+            </span>
+          )}
         </div>
       </div>
     </div>

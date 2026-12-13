@@ -982,6 +982,14 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         return true;
     }
 
+    /// <summary>
+    /// SteamID64 of the account as linked: from its session, else from its
+    /// stored refresh token; null when neither tells.
+    /// </summary>
+    public ulong? LinkedSteamId(string username) =>
+        GetSteamId64(username)
+        ?? SteamTokens.GetSteamId(TokenStoreFor(username, _logger.ForContext("Account", username)).Load());
+
     /// <summary>The account's refresh token file, which the worker, the QR link and the delete share.</summary>
     private FileTokenStore TokenStoreFor(string username, ILogger logger) =>
         new(Path.Combine(_options.TokenDirectory, $"{username}.token"), _cipher, logger);
