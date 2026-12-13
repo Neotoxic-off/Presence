@@ -53,7 +53,7 @@ export function PendingPills({
               href={entry.href}
               target="_blank"
               rel="noreferrer"
-              className="group inline-flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="group inline-flex items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <Pill
                 tone={entry.kind === "unread" ? "muted" : "neutral"}

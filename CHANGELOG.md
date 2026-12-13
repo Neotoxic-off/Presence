@@ -1,0 +1,57 @@
+# Changelog
+
+What changed in each version of the `ghcr.io/neotoxic-off/presence` image.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-13
+
+First numbered version.
+
+### Added
+
+- Idle many games on many Steam accounts at once, with hour goals, card
+  farming, a custom "now playing" title and an online status per account.
+- Behavior profiles that take breaks like a real player, each showing its
+  in-game hours per day.
+- Accounts join by QR code from the Steam mobile app only; no password is
+  asked for or stored.
+- First-run setup wizard, with the disclaimer to accept.
+- Users and roles: Admin, Operator and Visitor.
+- Account tools: a checklist, profile edit, re-link and credential alerts.
+- Free Steam games, free DLC and free Points Shop items claimed
+  automatically, and the licences Presence added can be removed again.
+- Steam key activation, pending items, card drop and private message pings,
+  and Steam's own notification bell mirrored.
+- Steam level, badges, Steam Family, discovery queue, privacy check and live
+  player counts.
+- Wishlist sales, patch notes, recent playtime and a connection Health tab.
+- Notifications to Discord, Slack, Microsoft Teams, Telegram, ntfy, Gotify,
+  Pushover or any webhook.
+- Installable app with push notifications on the phone.
+- Fleet page for admins, with built-in metrics.
+- API tokens per role, and an audit log of every change and sign-in.
+- Account avatars and game art on every page.
+- The Presence version is shown on the Settings page, linked to this
+  changelog.
+
+### Changed
+
+- New look: near-black theme, smoother page transitions and a better phone
+  layout.
+- The account page now has a sidebar.
+- New app icon, also used in the Discord embed footer.
+
+### Fixed
+
+- A Steam outage at sign-in is retried instead of being reported as a
+  failure.
+- Dropdown lists and checkboxes follow the theme, and the header no longer
+  shifts between pages.
+- Several page-level visual glitches (bell, audit log, home, Fleet,
+  Settings).
+- Profile hours per day follow your own time zone, not UTC.
+- The audit log names the user, token or integration an action was about.
+- Every control on the account page is large enough to tap on a phone.

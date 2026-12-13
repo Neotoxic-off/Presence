@@ -8,7 +8,11 @@ WORKDIR /src
 COPY backend/Presence.csproj .
 RUN dotnet restore
 COPY backend/ .
-RUN dotnet publish -c Release -o /out --no-restore
+# The version the app shows: CI passes the VERSION file on master, "dev" elsewhere.
+# Not named VERSION: MSBuild reads environment variables as properties, case-insensitively,
+# so a VERSION variable would become $(Version) and "dev" is not a valid one.
+ARG PRESENCE_VERSION=dev
+RUN dotnet publish -c Release -o /out --no-restore -p:InformationalVersion="$PRESENCE_VERSION"
 
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS frontend-build
 WORKDIR /app

@@ -5,7 +5,8 @@ namespace Presence.Security;
 /// <summary>
 /// One write or sign-in: who (as they were at that moment), through what
 /// credential, on which route and account, and the status it got. Never a
-/// body, so never a password, token, code, URL or message.
+/// body, so never a password, token, code, URL or message: only the name of
+/// what the write acted on, set by its endpoint (null in older entries).
 /// </summary>
 internal sealed record AuditEntry(
     DateTimeOffset Time,
@@ -18,7 +19,8 @@ internal sealed record AuditEntry(
     string? Account,
     string? Target,
     int Status,
-    string Client);
+    string Client,
+    string? TargetName = null);
 
 internal sealed record AuditPage(IReadOnlyList<AuditEntry> Entries, int Total, int Page, int PageSize);
 

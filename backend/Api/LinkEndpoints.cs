@@ -19,8 +19,13 @@ internal static class LinkEndpoints
         RouteGroupBuilder group = app.MapGroup("/api/links").RequireRole(Role.Admin);
 
         // Role: Admin: adds an account, or with a username re-links it (same SteamID only).
-        group.MapPost("/", async (LinkRequest? request, QrLinkSessions links) =>
+        group.MapPost("/", async (LinkRequest? request, HttpContext http, QrLinkSessions links) =>
         {
+            if (request?.Username is { } username)
+            {
+                AuditEndpoints.NameTarget(http, username);
+            }
+
             LinkStartResult result = await links.StartAsync(request?.Username).ConfigureAwait(false);
 
             return result.Refusal switch

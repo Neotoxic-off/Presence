@@ -78,8 +78,10 @@ internal static class ApiTokenEndpoints
                 : Results.NotFound());
     }
 
-    private static IResult Create(NewApiTokenRequest request, ClaimsPrincipal principal, UserStore users, ApiTokenStore tokens)
+    private static IResult Create(NewApiTokenRequest request, HttpContext http, UserStore users, ApiTokenStore tokens)
     {
+        ClaimsPrincipal principal = http.User;
+
         // Checked against the stamp the session was signed in with: a token minted after a reset would outlive it.
         if (users.FindById(AuthEndpoints.UserIdOf(principal)) is not { } user
             || user.SecurityStamp != principal.FindFirstValue(SessionAuthenticationHandler.StampClaim))
@@ -109,6 +111,7 @@ internal static class ApiTokenEndpoints
             return Results.BadRequest(new { error = $"expiresInDays must be 1 to {MaxDays}" });
         }
 
+        AuditEndpoints.NameTarget(http, name);
         (string secret, ApiToken token) = tokens.Create(user, name, role, TimeSpan.FromDays(request.ExpiresInDays ?? DefaultDays));
 
         return Results.Created($"/api/tokens/{token.Id}", new NewApiTokenDto(ApiTokenDto.From(token, user.Username), secret));
