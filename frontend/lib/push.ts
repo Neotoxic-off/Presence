@@ -112,6 +112,40 @@ export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
+/**
+ * True when the browser subscribed with `publicKey`. After the server made new
+ * keys, an old subscription is refused by the push service on every message.
+ */
+export function keyMatches(subscribedWith: ArrayBuffer | null, publicKey: string): boolean {
+  if (subscribedWith === null) return false;
+  const current = base64UrlToBytes(publicKey);
+  const stored = new Uint8Array(subscribedWith);
+  return stored.length === current.length && stored.every((byte, index) => byte === current[index]);
+}
+
+/** This browser's subscription, if it has one (never on plain http, where there is no service worker). */
+export async function currentSubscription(): Promise<PushSubscription | null> {
+  if (!("serviceWorker" in navigator)) return null;
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  return (await registration?.pushManager.getSubscription()) ?? null;
+}
+
+/** The part of a browser subscription that sign-out needs. */
+export type ForgettableSubscription = Pick<PushSubscription, "toJSON" | "unsubscribe">;
+
+/**
+ * Stops pushes to this browser at sign-out: the server forgets the device, the
+ * browser drops its subscription. Best effort: neither failure may block the sign-out.
+ */
+export async function forgetDevice(subscription: ForgettableSubscription | null): Promise<void> {
+  if (subscription === null) return;
+  // The server knows a device by id only: sending the subscription again returns it.
+  await addPushDevice(subscription.toJSON())
+    .then((device) => removePushDevice(device.id))
+    .catch(() => undefined);
+  await subscription.unsubscribe().catch(() => undefined);
+}
+
 export async function getPushKey(): Promise<string> {
   const response = await ensureOk(await fetch(`${BASE}/key`, { cache: "no-store" }));
   return (await readJson(response, isPushKey)).publicKey;

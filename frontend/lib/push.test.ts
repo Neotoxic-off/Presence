@@ -226,3 +226,84 @@ describe("push API", () => {
     await assert.rejects(push.listPushDevices(), /Unexpected response shape/);
   });
 });
+
+describe("keyMatches", () => {
+  it("is true for the key the browser subscribed with", () => {
+    assert.equal(push.keyMatches(push.base64UrlToBytes("AAEC").buffer, "AAEC"), true);
+  });
+
+  it("is false after the server made new keys", () => {
+    assert.equal(push.keyMatches(push.base64UrlToBytes("AAED").buffer, "AAEC"), false);
+  });
+
+  it("is false for a different length or no key", () => {
+    assert.deepEqual(
+      [
+        push.keyMatches(push.base64UrlToBytes("AAECAw").buffer, "AAEC"),
+        push.keyMatches(null, "AAEC"),
+      ],
+      [false, false],
+    );
+  });
+});
+
+describe("currentSubscription", () => {
+  it("is null where there is no service worker", async () => {
+    assert.equal(await push.currentSubscription(), null);
+  });
+});
+
+describe("forgetDevice", () => {
+  const SUBSCRIPTION_JSON: PushSubscriptionJSON = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/x",
+    keys: { p256dh: "key", auth: "secret" },
+  };
+
+  function browserSubscription(unsubscribed: string[]): push.ForgettableSubscription {
+    return {
+      toJSON: (): PushSubscriptionJSON => SUBSCRIPTION_JSON,
+      unsubscribe: (): Promise<boolean> => {
+        unsubscribed.push("yes");
+        return Promise.resolve(true);
+      },
+    };
+  }
+
+  beforeEach(() => {
+    sent = [];
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  it("removes the device on the server, then unsubscribes the browser", async () => {
+    const unsubscribed: string[] = [];
+    backendReplies(json(DEVICE), new Response(null, { status: 204 }));
+
+    await push.forgetDevice(browserSubscription(unsubscribed));
+
+    assert.deepEqual(
+      sent.map((request) => `${request.method} ${request.url}`),
+      ["POST /api/push/subscriptions", "DELETE /api/push/subscriptions/abc"],
+    );
+    assert.deepEqual(unsubscribed, ["yes"]);
+  });
+
+  it("still unsubscribes the browser when the server cannot be reached", async () => {
+    const unsubscribed: string[] = [];
+    backendReplies();
+
+    await push.forgetDevice(browserSubscription(unsubscribed));
+
+    assert.deepEqual(unsubscribed, ["yes"]);
+  });
+
+  it("does nothing without a subscription", async () => {
+    backendReplies();
+
+    await push.forgetDevice(null);
+
+    assert.deepEqual(sent, []);
+  });
+});

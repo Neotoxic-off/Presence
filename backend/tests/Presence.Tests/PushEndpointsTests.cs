@@ -174,6 +174,18 @@ public sealed class PushEndpointsTests : ApiTest
     }
 
     [Fact]
+    public async Task ResettingAUsersPassword_RemovesTheirDevices()
+    {
+        await SubscribedIdAsync(Host.ClientFor(Role.Visitor, "alice"));
+        UserRecord visitor = Host.Users.GetAll().Single(user => user.Role == Role.Visitor);
+
+        using HttpResponseMessage response = await Host.Client.PostAsync(Uri($"/api/users/{visitor.Id}/reset-password"), null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(Host.Services.GetRequiredService<PushSubscriptionStore>().GetAll());
+    }
+
+    [Fact]
     public async Task Backup_LeavesOutThePushKeysAndDevices()
     {
         await SubscribedIdAsync(Host.Client);

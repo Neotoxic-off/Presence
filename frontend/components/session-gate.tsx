@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 
 import { getMe } from "@/lib/api";
+import { currentSubscription, forgetDevice } from "@/lib/push";
 import { toast } from "@/lib/toast";
 import { can, type Capability, canOpen, type Me } from "@/lib/users";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,8 @@ export function useCan(capability: Capability): boolean {
 
 /** Full page load on purpose: every piece of the signed-out user's state goes with it. */
 export async function signOut(): Promise<void> {
+  // While the session still works: a signed-out phone must stop getting pushes.
+  await forgetDevice(await currentSubscription().catch(() => null));
   await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
   window.location.replace(new URL("/login", window.location.origin));
 }

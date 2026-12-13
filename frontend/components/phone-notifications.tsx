@@ -8,8 +8,10 @@ import { toast } from "@/lib/toast";
 import {
   addPushDevice,
   base64UrlToBytes,
+  currentSubscription,
   getPushKey,
   isPushPreset,
+  keyMatches,
   listPushDevices,
   PRESET_LABELS,
   PUSH_PRESETS,
@@ -57,23 +59,18 @@ function browserEnvironment(): PushEnvironment {
   };
 }
 
-/** This browser's subscription, if it already has one. */
-async function currentSubscription(): Promise<PushSubscription | null> {
-  const registration = await navigator.serviceWorker.getRegistration("/");
-  return (await registration?.pushManager.getSubscription()) ?? null;
-}
-
 async function subscribe(): Promise<PushSubscription> {
   await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
   const registration = await navigator.serviceWorker.ready;
+  const publicKey = await getPushKey();
   const existing = await registration.pushManager.getSubscription();
-  return (
-    existing ??
-    registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: base64UrlToBytes(await getPushKey()),
-    })
-  );
+  if (existing && keyMatches(existing.options.applicationServerKey, publicKey)) return existing;
+  // Made for keys the server no longer has: every push to it would be refused.
+  await existing?.unsubscribe();
+  return registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: base64UrlToBytes(publicKey),
+  });
 }
 
 function StepList({ current }: { current: PushStep }): React.JSX.Element {
@@ -172,7 +169,11 @@ export function PhoneNotifications(): React.JSX.Element {
       const list = await listPushDevices();
       // A browser that is still subscribed sends it again: it refreshes the keys and tells which row is this device.
       const subscription = support === "ready" ? await currentSubscription() : null;
-      const current = subscription ? await addPushDevice(subscription.toJSON()) : null;
+      // One made for old keys counts as off: "Turn on" subscribes again with the current key.
+      const usable =
+        subscription !== null &&
+        keyMatches(subscription.options.applicationServerKey, await getPushKey());
+      const current = usable ? await addPushDevice(subscription.toJSON()) : null;
       if (cancelled) return;
       setDevices(current ? upsertDevice(list, current) : list);
       setCurrentId(current?.id ?? null);
