@@ -190,10 +190,10 @@ public sealed class PushNotifierTests : IDisposable
         Subscribe(Role.Admin, AdminEndpoint, preset: PushPreset.Everything);
         DiscordNotifier discord = NotifierWithPush();
 
-        discord.NotifyBatch(
+        Task delivery = discord.NotifyInBackground(
             [new DiscordNotifier.Embed("Roster alice", "", DiscordNotifier.Gray), new DiscordNotifier.Embed("Roster bob", "", DiscordNotifier.Gray)],
             new DiscordNotifier.Embed("Daily recap", "", DiscordNotifier.Gray));
-        await _recorder.FirstSend.WaitAsync(TimeSpan.FromSeconds(10));
+        await delivery.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal("Daily recap", Assert.Single(PayloadsTo(AdminEndpoint)).Title);
     }
