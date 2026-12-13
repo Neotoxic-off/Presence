@@ -25,10 +25,12 @@ export interface Me {
   role: Role;
   accounts: string[];
   mustChangePassword: boolean;
+  /** The running Presence version: the VERSION file, or "dev" for a local build. */
+  version: string;
 }
 
 /** A user as Settings → Users lists them: never the hash. */
-export interface User extends Me {
+export interface User extends Omit<Me, "version"> {
   createdAt: string;
   updatedAt: string;
 }
@@ -45,6 +47,7 @@ export const isMe = objectOf<Me>({
   role: isRole,
   accounts: arrayOf(isString),
   mustChangePassword: isBoolean,
+  version: isString,
 });
 
 export const isUser = objectOf<User>({

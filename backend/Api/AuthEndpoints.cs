@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Security.Claims;
 using Presence.Security;
 using Presence.Users;
@@ -9,11 +10,15 @@ internal sealed record LoginRequest(string? Username, string? Password);
 
 internal sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 
-/// <summary>Who is signed in, as the UI needs it.</summary>
-internal sealed record MeDto(string Id, string Username, string Role, IReadOnlyList<string> Accounts, bool MustChangePassword)
+/// <summary>Who is signed in, as the UI needs it, plus the running Presence version.</summary>
+internal sealed record MeDto(string Id, string Username, string Role, IReadOnlyList<string> Accounts, bool MustChangePassword, string Version)
 {
+    // The Docker build sets it from the VERSION file; Presence.csproj defaults it to "dev".
+    private static readonly string AppVersion =
+        typeof(MeDto).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
+
     public static MeDto From(UserRecord user) =>
-        new(user.Id, user.Username, user.Role.ToString(), user.Accounts, user.MustChangePassword);
+        new(user.Id, user.Username, user.Role.ToString(), user.Accounts, user.MustChangePassword, AppVersion);
 }
 
 /// <summary>Sign-in, sign-out, who am I and the own password change.</summary>

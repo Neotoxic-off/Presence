@@ -132,6 +132,7 @@ const ME: Me = {
   role: "Visitor",
   accounts: ["alice"],
   mustChangePassword: false,
+  version: "1.0.0",
 };
 
 const TEMPORARY = { user: USER, temporaryPassword: "abcd-efgh-jkmn" };

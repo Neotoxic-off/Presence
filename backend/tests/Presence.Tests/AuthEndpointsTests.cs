@@ -160,8 +160,11 @@ public sealed class AuthEndpointsTests : ApiTest
         JsonElement me = await visitor.GetFromJsonAsync<JsonElement>(new Uri("/api/auth/me", UriKind.Relative));
 
         Assert.Equal(
-            ("Visitor", "alice", false),
-            (me.GetProperty("role").GetString(), me.GetProperty("accounts")[0].GetString(), me.GetProperty("mustChangePassword").GetBoolean()));
+            ("Visitor", "alice", false, "dev"),
+            (me.GetProperty("role").GetString(),
+                me.GetProperty("accounts")[0].GetString(),
+                me.GetProperty("mustChangePassword").GetBoolean(),
+                me.GetProperty("version").GetString()));
     }
 
     [Fact]
