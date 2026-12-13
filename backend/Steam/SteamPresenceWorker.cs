@@ -188,6 +188,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             _callbacks.Subscribe<SteamUser.WalletInfoCallback>(OnWalletInfo);
             _callbacks.Subscribe<SteamApps.VACStatusCallback>(OnVacStatus);
             _callbacks.Subscribe<LimitedAccountHandler.LimitedAccountCallback>(OnLimitedAccount);
+            _callbacks.Subscribe<SteamUser.EmailAddrInfoCallback>(OnEmailAddressInfo);
+            _callbacks.Subscribe<SteamFriends.PersonaChangeCallback>(OnPersonaChange);
         }
 
         // Apps that already met their goal are never announced again, so a
@@ -374,6 +376,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         FetchSteamPlaytimeAsync().LogFailure(_logger, "Steam playtime fetch failed");
         RefreshAchievementsAsync().LogFailure(_logger, "Achievement refresh failed");
         ReadFamilyViewAsync(callback.ParentalSettings).LogFailure(_logger, "Family View read failed");
+        ReadAccountChecksAsync().LogFailure(_logger, "Account checks read failed");
         RefreshProfile();
 
         // Honour a manual pause across reconnects: don't re-announce.
@@ -459,7 +462,14 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         lock (_appsGate)
         {
             bool titleChanged = updated.CustomGameTitle != _account.CustomGameTitle;
-            bool resend = titleChanged || updated.OnlineStatus != _account.OnlineStatus;
+            bool statusChanged = updated.OnlineStatus != _account.OnlineStatus;
+            bool resend = titleChanged || statusChanged;
+
+            if (statusChanged)
+            {
+                _events.Add(_account.Username, "info", $"Online status set to {PresenceEmbeds.Humanize(updated.OnlineStatus.ToString())}");
+            }
+
             _account = updated;
             _announcer.SetRichPresence(updated.RichPresence);
             _announcer.SetCustomTitle(updated.CustomGameTitle);
@@ -1463,6 +1473,44 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         {
             _events.Add(_account.Username, "warning", "Family View is on — some games may be blocked");
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnEmailAddressInfo(SteamUser.EmailAddrInfoCallback callback) =>
+        UpdateHealth(Health with { EmailVerified = callback.IsValidated });
+
+    /// <summary>Steam's answer to a profile rename asked from the account page.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnPersonaChange(SteamFriends.PersonaChangeCallback callback)
+    {
+        if (callback.Result != EResult.OK)
+        {
+            _events.Add(_account.Username, "error", $"Steam refused the new profile name ({PresenceEmbeds.Humanize(callback.Result.ToString())})");
+            return;
+        }
+
+        PersonaName = callback.Name;
+    }
+
+    /// <summary>
+    /// The checklist's Steam Guard, phone and level, read once per logon: Steam
+    /// Guard details first, the authenticator status only when they are missing.
+    /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task ReadAccountChecksAsync()
+    {
+        CCredentials_GetSteamGuardDetails_Response? details = await _live.GetSteamGuardDetailsAsync().ConfigureAwait(false);
+        string steamGuard = details is not null
+            ? AccountSecurity.SteamGuardOf(details)
+            : AccountSecurity.SteamGuardOf(await _live.GetTwoFactorStatusAsync().ConfigureAwait(false));
+        uint? level = await _live.GetSteamLevelAsync().ConfigureAwait(false);
+
+        UpdateHealth(Health with
+        {
+            SteamGuard = steamGuard,
+            PhoneVerified = details?.is_phone_verified ?? Health.PhoneVerified,
+            SteamLevel = level ?? Health.SteamLevel,
+        });
     }
 
     /// <summary>Family View from the logon's parental settings, else asked from Steam.</summary>

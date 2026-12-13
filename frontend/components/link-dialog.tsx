@@ -2,10 +2,10 @@
 
 import Image from "next/image";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Check, QrCode, RefreshCw } from "lucide-react";
+import { Check, Plus, QrCode, RefreshCw } from "lucide-react";
 
 import { cancelLink, getLink, startLink } from "@/lib/api";
-import { runLinkSession, type LinkClient, type LinkView } from "@/lib/account-link";
+import { linkedText, runLinkSession, type LinkClient, type LinkView } from "@/lib/account-link";
 import { linkCountdown, type LinkCountdown } from "@/lib/link-countdown";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -228,10 +228,10 @@ function LinkSession({ username, onLinked, onRetry }: LinkSessionProps): React.J
 }
 
 interface LinkDialogProps {
-  /** null adds a new account; a username re-links that one. */
+  /** null adds new accounts, one after the other; a username re-links that one. */
   username: string | null;
   onClose: () => void;
-  /** The account Steam signed in, or null if the backend did not name it. */
+  /** The account Steam signed in last, or null if the backend did not name it. */
   onLinked: (username: string | null) => void;
 }
 
@@ -241,7 +241,6 @@ export function LinkPanel({
   onLinked,
 }: Pick<LinkDialogProps, "username" | "onLinked">): React.JSX.Element {
   const [attempt, setAttempt] = useState(0);
-
   return (
     <LinkSession
       key={attempt}
@@ -254,15 +253,79 @@ export function LinkPanel({
   );
 }
 
-/** Adds or re-links an account by scanning a QR code with the Steam mobile app. */
+/** After an added account: offer the next one without closing the dialog. */
+function LinkedPanel({
+  linked,
+  onAnother,
+  onDone,
+}: {
+  linked: readonly string[];
+  onAnother: () => void;
+  onDone: () => void;
+}): React.JSX.Element {
+  return (
+    <div className="flex animate-rise flex-col items-center gap-4 p-4">
+      <span className="grid size-20 place-items-center rounded-full bg-foreground text-background">
+        <Check aria-hidden className="size-10" strokeWidth={2.5} />
+      </span>
+      <p role="status" className="text-center text-[13px] font-medium">
+        {linkedText(linked)}
+      </p>
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={onAnother}>
+          <Plus /> Link another
+        </Button>
+        <Button size="sm" variant="primary" onClick={onDone}>
+          Done
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Adds or re-links accounts by scanning a QR code with the Steam mobile app. */
 export function LinkDialog({ username, onClose, onLinked }: LinkDialogProps): React.JSX.Element {
+  // Each round is a fresh QR session; "Link another" starts the next one.
+  const [round, setRound] = useState(0);
+  const [linked, setLinked] = useState<string[]>([]);
+  const [showLinked, setShowLinked] = useState(false);
+
+  function handleLinked(name: string | null): void {
+    // A re-link hands over at once; a new account leaves room for the next one.
+    if (username !== null) {
+      onLinked(name);
+      return;
+    }
+    // The same account scanned twice is listed once.
+    if (name !== null)
+      setLinked((current) => (current.includes(name) ? current : [...current, name]));
+    setShowLinked(true);
+  }
+
   return (
     <Dialog
       title={username ? `Re-link ${username}` : "Add account"}
-      description="Open the Steam app → Steam Guard → scan"
+      description={
+        username
+          ? "Scan with the Steam app signed in to this same account"
+          : "Open the Steam app → Steam Guard → scan"
+      }
       onClose={onClose}
     >
-      <LinkPanel username={username} onLinked={onLinked} />
+      {showLinked ? (
+        <LinkedPanel
+          linked={linked}
+          onAnother={() => {
+            setShowLinked(false);
+            setRound((value) => value + 1);
+          }}
+          onDone={() => {
+            onLinked(linked.at(-1) ?? null);
+          }}
+        />
+      ) : (
+        <LinkPanel key={round} username={username} onLinked={handleLinked} />
+      )}
     </Dialog>
   );
 }

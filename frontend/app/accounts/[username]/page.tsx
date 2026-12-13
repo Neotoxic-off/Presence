@@ -2,7 +2,7 @@
 
 import { useEffect, useState, ViewTransition } from "react";
 import { useParams } from "next/navigation";
-import { Gamepad2, Moon, Pause, Play, Settings, Square, TriangleAlert } from "lucide-react";
+import { Gamepad2, Moon, Pause, Play, QrCode, Settings, Square, TriangleAlert } from "lucide-react";
 
 import { isBehaviorProfile, updateAccount, type Account, type BehaviorProfile } from "@/lib/api";
 import { subscribeToAccounts } from "@/lib/accounts-stream";
@@ -14,6 +14,8 @@ import { useAccountControl } from "@/lib/use-account-control";
 import { cn } from "@/lib/utils";
 import { accountTransitionName } from "@/lib/view-transition";
 import { AccountSettings } from "@/components/account-settings";
+import { AccountTab } from "@/components/account-tab";
+import { LinkDialog } from "@/components/link-dialog";
 import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
@@ -34,7 +36,7 @@ import { PersonaPill } from "@/components/persona-pill";
 import { StatStrip } from "@/components/stat-strip";
 import { SteamTab } from "@/components/steam-tab";
 
-type Tab = "overview" | "achievements" | "games" | "session" | "steam";
+type Tab = "overview" | "achievements" | "games" | "session" | "steam" | "account";
 
 const TABS_ID = "account-sections";
 
@@ -151,15 +153,21 @@ function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
   );
 }
 
-function TokenWarning({ account }: { account: Account }): React.JSX.Element | null {
+function TokenWarning({
+  account,
+  onRelink,
+}: {
+  account: Account;
+  onRelink: () => void;
+}): React.JSX.Element | null {
   if (account.tokenState === "ok") {
     return null;
   }
 
   return (
-    <p className="flex items-start gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-[13px]">
-      <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-      <span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-[13px]">
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+      <p className="min-w-0 flex-1">
         <span className="font-semibold">
           {account.tokenState === "expired"
             ? "The stored refresh token has expired — this account can't log on until it re-authenticates. "
@@ -172,8 +180,11 @@ function TokenWarning({ account }: { account: Account }): React.JSX.Element | nu
                 }. `}
         </span>
         <span className="text-muted-foreground">{tokenHint(account)}</span>
-      </span>
-    </p>
+      </p>
+      <Button size="sm" variant="outline" onClick={onRelink}>
+        <QrCode /> Re-link
+      </Button>
+    </div>
   );
 }
 
@@ -382,6 +393,7 @@ export default function AccountDashboard(): React.JSX.Element {
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
+  const [relinking, setRelinking] = useState(false);
 
   useEffect(
     () =>
@@ -461,7 +473,25 @@ export default function AccountDashboard(): React.JSX.Element {
             )}
 
             <ErrorBanner message={account.lastError} />
-            <TokenWarning account={account} />
+            <TokenWarning
+              account={account}
+              onRelink={() => {
+                setRelinking(true);
+              }}
+            />
+
+            {relinking && (
+              <LinkDialog
+                username={account.username}
+                onClose={() => {
+                  setRelinking(false);
+                }}
+                onLinked={() => {
+                  setRelinking(false);
+                  toast(`Re-linked ${account.username}.`);
+                }}
+              />
+            )}
 
             <div className="animate-rise" style={{ "--i": 1 }}>
               <Tabs
@@ -483,6 +513,14 @@ export default function AccountDashboard(): React.JSX.Element {
                   },
                   { value: "session", label: "Session" },
                   { value: "steam", label: "Steam" },
+                  {
+                    value: "account",
+                    label: "Account",
+                    hint:
+                      account.checklistToFix.length > 0
+                        ? `${account.checklistToFix.length} to fix`
+                        : undefined,
+                  },
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -613,6 +651,21 @@ export default function AccountDashboard(): React.JSX.Element {
                   account={account}
                   onPickGames={() => {
                     setCatalogOpen(true);
+                  }}
+                />
+              </div>
+            )}
+
+            {tab === "account" && (
+              <div
+                {...tabPanelProps(TABS_ID, "account")}
+                className="animate-rise"
+                style={{ "--i": 2 }}
+              >
+                <AccountTab
+                  account={account}
+                  onRelink={() => {
+                    setRelinking(true);
                   }}
                 />
               </div>

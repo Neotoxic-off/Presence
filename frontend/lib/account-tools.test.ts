@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+
+import { ApiError, type Account } from "./api.ts";
+import * as tools from "./account-tools.ts";
+
+const sent: [string, string, string | null][] = [];
+
+/** Answers each fetch with the next response, recording method, URL and body. */
+function backendReplies(...responses: Response[]): void {
+  mock.method(
+    globalThis,
+    "fetch",
+    (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const body = typeof init?.body === "string" ? init.body : null;
+      sent.push([
+        init?.method ?? "GET",
+        input instanceof Request ? input.url : input.toString(),
+        body,
+      ]);
+      const response = responses.shift();
+      return response ? Promise.resolve(response) : Promise.reject(new TypeError("fetch failed"));
+    },
+  );
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  sent.length = 0;
+});
+
+afterEach(() => {
+  mock.restoreAll();
+});
+
+const ITEM: tools.ChecklistItem = {
+  id: "phone",
+  label: "Phone number",
+  status: "fix",
+  detail: "None attached",
+  fix: "Add a phone number on Steam.",
+  helpUrl: "https://store.steampowered.com/phone/manage",
+};
+
+const CHECKLIST: tools.Checklist = {
+  items: [ITEM, { ...ITEM, id: "email", status: "ok" }, { ...ITEM, id: "vac", status: "unknown" }],
+  steamLevel: 12,
+  credentialChanges: [{ kind: "password", at: 1_800_000_000 }],
+};
+
+describe("account tools API", () => {
+  it("reads the checklist of an account, escaping its name", async () => {
+    backendReplies(json(CHECKLIST));
+
+    assert.deepEqual(await tools.getChecklist("a b"), CHECKLIST);
+    assert.deepEqual(sent, [["GET", "/api/accounts/a%20b/checklist", null]]);
+  });
+
+  it("rejects a checklist whose help link is not https", async () => {
+    backendReplies(json({ ...CHECKLIST, items: [{ ...ITEM, helpUrl: "javascript:alert(1)" }] }));
+
+    await assert.rejects(tools.getChecklist("alice"), /Unexpected response shape/);
+  });
+
+  it("reads the link history", async () => {
+    const history: tools.LinkEvent[] = [
+      { kind: "relinked", at: 300, tokenExpiresAt: null },
+      { kind: "linked", at: 100, tokenExpiresAt: 200 },
+    ];
+    backendReplies(json(history));
+
+    assert.deepEqual(await tools.getLinkHistory("alice"), history);
+    assert.deepEqual(sent, [["GET", "/api/accounts/alice/links", null]]);
+  });
+
+  it("reads the profile, with or without privacy", async () => {
+    const privacy: tools.ProfilePrivacy = {
+      profile: "public",
+      inventory: "private",
+      gifts: "friends",
+      ownedGames: "public",
+      playtime: "unknown",
+      friends: "public",
+    };
+    backendReplies(
+      json({ personaName: "Alice", privacy }),
+      json({ personaName: null, privacy: null }),
+    );
+
+    assert.deepEqual(await tools.getProfile("alice"), { personaName: "Alice", privacy });
+    assert.deepEqual(await tools.getProfile("alice"), { personaName: null, privacy: null });
+  });
+
+  it("rejects a profile with an unknown privacy level", async () => {
+    backendReplies(json({ personaName: "Alice", privacy: { profile: "everyone" } }));
+
+    await assert.rejects(tools.getProfile("alice"), /Unexpected response shape/);
+  });
+
+  it("renames the profile with a PUT of the name", async () => {
+    backendReplies(json({ personaName: "Alice" }, 202));
+
+    await tools.renamePersona("alice", "Alice");
+
+    assert.deepEqual(sent, [["PUT", "/api/accounts/alice/profile/name", '{"name":"Alice"}']]);
+  });
+
+  it("surfaces the backend's rate-limit message on a rename", async () => {
+    backendReplies(json({ error: "at most 3 profile edits every 10 minutes" }, 429));
+
+    await assert.rejects(
+      tools.renamePersona("alice", "Alice"),
+      (error: unknown) =>
+        error instanceof ApiError && error.message === "at most 3 profile edits every 10 minutes",
+    );
+  });
+});
+
+describe("personaNameError", () => {
+  const cases: [string, string, string | null, string | null][] = [
+    ["accepts a new name", "  Alice  ", "Bob", null],
+    ["refuses a blank name", "   ", "Bob", "Enter a name"],
+    ["accepts 32 emoji as 32 characters", "🎮".repeat(32), null, null],
+    ["refuses 33 characters", "a".repeat(33), null, "At most 32 characters"],
+    ["refuses a control character", "bad\u0007bell", null, "No control characters"],
+    ["refuses the current name", " Alice ", "Alice", "That is already the name"],
+  ];
+  for (const [name, input, current, expected] of cases) {
+    it(name, () => {
+      assert.equal(tools.personaNameError(input, current), expected);
+    });
+  }
+});
+
+describe("checklistBadge", () => {
+  it("is null when nothing needs a fix", () => {
+    assert.equal(tools.checklistBadge({ checklistToFix: [] }), null);
+  });
+
+  it("counts and lists the checks to fix", () => {
+    assert.deepEqual(
+      tools.checklistBadge({ checklistToFix: ["Phone number: None attached", "Family View: On"] }),
+      {
+        label: "2 to fix",
+        title: "Account checks to fix: Phone number: None attached · Family View: On",
+      },
+    );
+  });
+});
+
+describe("relinkReason", () => {
+  const cases: [Pick<Account, "tokenState">, string | null][] = [
+    [{ tokenState: "ok" }, null],
+    [{ tokenState: "expiring" }, "Its sign-in expires soon"],
+    [{ tokenState: "expired" }, "Its sign-in expired"],
+    [{ tokenState: "missing" }, "Steam refused its sign-in, or none is stored"],
+  ];
+  for (const [input, expected] of cases) {
+    it(`${input.tokenState} → ${String(expected)}`, () => {
+      assert.equal(tools.relinkReason(input), expected);
+    });
+  }
+});
+
+describe("labels", () => {
+  it("names each credential change", () => {
+    assert.deepEqual(
+      (["password", "email", "reset"] as const).map((kind) =>
+        tools.credentialChangeLabel({ kind, at: 0 }),
+      ),
+      ["Password changed", "Email changed", "Password reset"],
+    );
+  });
+
+  it("names each privacy level", () => {
+    assert.deepEqual(
+      (["public", "friends", "private", "unknown"] as const).map((level) =>
+        tools.privacyText(level),
+      ),
+      ["Public", "Friends only", "Private", "Unknown"],
+    );
+  });
+
+  it("names link events", () => {
+    assert.equal(tools.linkEventLabel({ kind: "linked", at: 0, tokenExpiresAt: null }), "Linked");
+    assert.equal(
+      tools.linkEventLabel({ kind: "relinked", at: 0, tokenExpiresAt: null }),
+      "Re-linked",
+    );
+  });
+
+  it("sums up the checklist, with the checks to fix when there are some", () => {
+    assert.equal(tools.checklistSummary(CHECKLIST.items), "1 of 3 ok · 1 to fix");
+    assert.equal(tools.checklistSummary([{ ...ITEM, status: "ok" }]), "1 of 1 ok");
+    assert.equal(
+      tools.checklistSummary([{ ...ITEM, status: "unknown" }]),
+      "Not read yet: the checks run when the account logs on",
+    );
+  });
+
+  it("turns Unix seconds into an ISO date", () => {
+    assert.equal(tools.isoOf(1_800_000_000), "2027-01-15T08:00:00.000Z");
+  });
+});
+
+describe("tokenExpiryText", () => {
+  const now = Date.UTC(2026, 11, 12);
+  it("says until when a sign-in is still valid", () => {
+    assert.equal(
+      tools.tokenExpiryText(Date.UTC(2027, 5, 29, 12) / 1000, now),
+      "sign-in valid until 6/29/2027",
+    );
+  });
+  it("says when a sign-in expired", () => {
+    assert.equal(
+      tools.tokenExpiryText(Date.UTC(2026, 5, 16, 12) / 1000, now),
+      "sign-in expired 6/16/2026",
+    );
+  });
+});

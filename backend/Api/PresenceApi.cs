@@ -90,10 +90,16 @@ internal static class PresenceApi
         services.AddSingleton(serviceProvider => new PointsShop(
             new AccountIdStore(Path.Combine(dataDirectory, "points-owned.json"), Log.ForContext<PointsShop>()),
             serviceProvider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(new PerAccountStore<CredentialTimes>(
+            options.CredentialChangesPath, Log.ForContext<InsightsWatcher>()));
+        services.AddSingleton(new LinkHistory(new PerAccountStore<LinkEvent[]>(
+            options.LinkHistoryPath, Log.ForContext<LinkHistory>())));
+        services.AddSingleton<ProfileEdits>();
         services.AddSingleton(serviceProvider => new InsightsWatcher(
             serviceProvider.GetRequiredService<ILiveAccounts>(),
             new AccountIdStore(Path.Combine(dataDirectory, "known-sessions.json"), Log.ForContext<AccountIdStore>()),
             serviceProvider.GetRequiredService<PointsShop>(),
+            serviceProvider.GetRequiredService<PerAccountStore<CredentialTimes>>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InsightsWatcher>()));
         services.AddSingleton<ISteamQrLogin, SteamQrLogin>();
@@ -101,6 +107,7 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<ISteamQrLogin>(),
             serviceProvider.GetRequiredService<IAccountRepository>(),
             serviceProvider.GetRequiredService<PresenceManager>(),
+            serviceProvider.GetRequiredService<LinkHistory>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<QrLinkSessions>()));
         return services;
@@ -120,6 +127,7 @@ internal static class PresenceApi
         app.MapAuthEndpoints(adminKey, failedLogins, sessions);
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
+        app.MapAccountToolsEndpoints();
         app.MapAppSearchEndpoints();
         app.MapAppCatalogEndpoints();
         app.MapAppImageEndpoints();

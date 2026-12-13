@@ -31,7 +31,7 @@ const PROFILES: { value: BehaviorProfile; label: string; hint: string }[] = [
   { value: "Shared", label: "Shared account", hint: "several people, near 24/7 with short gaps" },
 ];
 
-const ONLINE_STATUS_OPTIONS: { value: OnlineStatus; label: string }[] = [
+export const ONLINE_STATUS_OPTIONS: { value: OnlineStatus; label: string }[] = [
   { value: "auto", label: "Auto (switches between Online and Away)" },
   { value: "online", label: "Online" },
   { value: "away", label: "Away" },

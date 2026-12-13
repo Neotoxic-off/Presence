@@ -153,6 +153,8 @@ export interface Account {
   farmCards: boolean;
   /** Games still dropping cards at the last badges read; null until read. */
   cardDrops: CardDropGame[] | null;
+  /** "Label: detail" of each account check to fix; the account page has the whole checklist. */
+  checklistToFix: string[];
 }
 
 /** Each field stays null until Steam has sent it this run. */
@@ -394,6 +396,7 @@ const isAccount = objectOf<Account>({
   cardDrops: nullable(
     arrayOf(objectOf<CardDropGame>({ appId: isNumber, dropsRemaining: isNumber })),
   ),
+  checklistToFix: arrayOf(isString),
 });
 
 /** Validates a pushed or fetched account list. */
