@@ -44,6 +44,43 @@ internal static class BehaviorSchedule
         return null;
     }
 
+    /// <summary>Hours <paramref name="account"/> shows in-game on <paramref name="day"/> (UTC), yesterday's spill included.</summary>
+    public static double InGameHours(AccountRecord account, DateTime day) =>
+        InGameHours(WindowsFor(account, day), WindowsFor(account, day.AddDays(-1)));
+
+    /// <summary>Same as <see cref="InGameHours(AccountRecord, DateTime)"/> as if the account ran <paramref name="profile"/>.</summary>
+    public static double InGameHours(AccountRecord account, BehaviorProfile profile, DateTime day) =>
+        InGameHours(account with { Profile = profile }, day);
+
+    /// <summary>
+    /// 24 h minus the union of the breaks inside one day: <paramref name="today"/>'s
+    /// windows plus <paramref name="yesterday"/>'s shifted back 24 h, clipped to
+    /// [0, 24) and counted once where they overlap.
+    /// </summary>
+    public static double InGameHours(
+        IEnumerable<(double Start, double Duration)> today,
+        IEnumerable<(double Start, double Duration)> yesterday)
+    {
+        IEnumerable<(double Start, double End)> breaks = today
+            .Concat(yesterday.Select(window => (Start: window.Start - 24, window.Duration)))
+            .Select(window => (Start: Math.Max(window.Start, 0), End: Math.Min(window.Start + window.Duration, 24)))
+            .Where(window => window.End > window.Start)
+            .OrderBy(window => window.Start);
+        double away = 0;
+        double coveredUntil = 0;
+
+        foreach ((double start, double end) in breaks)
+        {
+            if (end > coveredUntil)
+            {
+                away += end - Math.Max(start, coveredUntil);
+                coveredUntil = end;
+            }
+        }
+
+        return 24 - away;
+    }
+
     public static IEnumerable<(double Start, double Duration)> WindowsFor(
         AccountRecord account,
         DateTime day) =>

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Steam;
 using Presence.Steam.Insights;
 using Presence.Users;
 using SteamKit2.Internal;
@@ -21,11 +22,16 @@ public sealed class AccountToolsEndpointsTests : IAsyncLifetime
     private readonly FakeLiveAccount _alice = new();
     private ApiHost? _host;
 
+    /// <summary>Late in the UTC day, so a preview that started tomorrow would show.</summary>
+    private static readonly DateTimeOffset LateSaturday = new(2026, 12, 12, 23, 30, 0, TimeSpan.Zero);
+
     private ApiHost Host => _host ?? throw new InvalidOperationException("host not started");
 
     public async Task InitializeAsync()
     {
-        _host = await ApiHost.StartAsync(replaceServices: services => services.AddSingleton<ILiveAccounts>(_accounts));
+        _host = await ApiHost.StartAsync(replaceServices: services => services
+            .AddSingleton<ILiveAccounts>(_accounts)
+            .AddSingleton<TimeProvider>(new ManualClock(LateSaturday)));
         Host.Accounts.Upsert(new AccountRecord { Username = "alice", AppId = 730, AutoStart = false });
         Host.Accounts.Upsert(new AccountRecord { Username = "bob", AppId = 730, AutoStart = false });
         _accounts.Live["alice"] = _alice;
@@ -37,6 +43,7 @@ public sealed class AccountToolsEndpointsTests : IAsyncLifetime
     [Theory]
     [InlineData("GET", "checklist")]
     [InlineData("GET", "links")]
+    [InlineData("GET", "schedule-preview")]
     [InlineData("GET", "profile")]
     [InlineData("PUT", "profile/name")]
     public async Task Route_UnknownAccount_Returns404(string method, string path)
@@ -58,6 +65,23 @@ public sealed class AccountToolsEndpointsTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, checklist.GetProperty("steamLevel").ValueKind);
         JsonElement change = Assert.Single(checklist.GetProperty("credentialChanges").EnumerateArray());
         Assert.Equal(("password", 1_700_000_000L), (change.GetProperty("kind").GetString(), change.GetProperty("at").GetInt64()));
+    }
+
+    [Fact]
+    public async Task SchedulePreview_GivesEveryProfilesHoursForSevenUtcDaysFromToday()
+    {
+        JsonElement preview = await GetJsonAsync("alice/schedule-preview");
+
+        List<JsonElement> days = [.. preview.EnumerateArray()];
+        Assert.Equal(
+            Enumerable.Range(12, 7).Select(day => $"2026-12-{day}"),
+            days.Select(day => day.GetProperty("date").GetString()));
+        JsonElement saturday = days[0].GetProperty("hours");
+        Assert.Equal(["Custom", "Human", "Nerd", "Shared"], saturday.EnumerateObject().Select(hours => hours.Name));
+        Assert.Equal(24, saturday.GetProperty("Custom").GetDouble());
+        Assert.Equal(
+            Math.Round(BehaviorSchedule.InGameHours(new AccountRecord { Username = "alice" }, BehaviorProfile.Nerd, new DateTime(2026, 12, 12)), 1),
+            saturday.GetProperty("Nerd").GetDouble());
     }
 
     [Fact]
