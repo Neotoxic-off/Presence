@@ -103,6 +103,25 @@ public sealed class ApiTokenEndpointsTests : ApiTest
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("GET", "/api/users")]
+    [InlineData("POST", "/api/users")]
+    [InlineData("PUT", "/api/users/some-id")]
+    [InlineData("POST", "/api/users/some-id/reset-password")]
+    [InlineData("DELETE", "/api/users/some-id")]
+    [InlineData("GET", "/api/backup")]
+    [InlineData("POST", "/api/restore")]
+    public async Task UsersAndBackup_WithAnAdminToken_Return403(string method, string path)
+    {
+        HttpClient token = TokenClient(await SecretAsync(Host.Client, "Admin"));
+        using HttpRequestMessage request = new(new HttpMethod(method), path) { Content = JsonContent.Create(new { username = "intruder", role = "Admin" }) };
+
+        using HttpResponseMessage response = await token.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Null(Host.Users.FindByUsername("intruder"));
+    }
+
     [Fact]
     public async Task ChangePassword_WithAToken_Returns403AndKeepsThePassword()
     {

@@ -122,8 +122,12 @@ internal static class ApiTokenEndpoints
         return tokens.List().Where(token => admin || token.UserId == userId);
     }
 
-    private static async ValueTask<object?> SessionOnlyAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
+    /// <summary>
+    /// For what must never be done with a token: managing tokens, users and
+    /// backups. A token could otherwise mint a password or a session that outlives it.
+    /// </summary>
+    internal static async ValueTask<object?> SessionOnlyAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
         SessionAuthenticationHandler.IsApiToken(context.HttpContext.User)
-            ? Results.Json(new { error = "API tokens are managed from a signed-in browser, not with a token" }, statusCode: StatusCodes.Status403Forbidden)
+            ? Results.Json(new { error = "this needs a signed-in browser, not an API token" }, statusCode: StatusCodes.Status403Forbidden)
             : await next(context).ConfigureAwait(false);
 }

@@ -87,7 +87,9 @@ internal static class BackupEndpoints
             string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm");
 
             return Results.File(buffer, "application/zip", $"presence-backup-{stamp}.zip");
-        }).RequireRole(Role.Admin);
+        })
+        .RequireRole(Role.Admin)
+        .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
         app.MapPost("/api/restore", async (
             HttpRequest httpRequest,
@@ -166,7 +168,8 @@ internal static class BackupEndpoints
         })
         // Kestrel's default 30 MB cap would otherwise refuse a body the message allows.
         .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes))
-        .RequireRole(Role.Admin);
+        .RequireRole(Role.Admin)
+        .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
     }
 
     private static bool IsZip(string? contentType) =>

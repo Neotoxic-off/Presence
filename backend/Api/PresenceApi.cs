@@ -180,8 +180,8 @@ internal static class PresenceApi
         app.UseCrossOriginGuard();
         app.UseSingleCredential();
         app.UseAuthentication();
-        app.UseAuthorization();
         app.UseAuditLog();
+        app.UseAuthorization();
 
         app.MapAuthEndpoints();
         app.MapUserEndpoints();

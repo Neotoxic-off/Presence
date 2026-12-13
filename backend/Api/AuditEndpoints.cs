@@ -27,7 +27,10 @@ internal static class AuditEndpoints
             new JsonStateFile<List<AuditEntry>>(options.AuditPath, Log.ForContext<AuditLog>()),
             serviceProvider.GetRequiredService<TimeProvider>()));
 
-    /// <summary>After UseAuthorization: the user and the route are known, and refused calls never reach a handler.</summary>
+    /// <summary>
+    /// Between UseAuthentication and UseAuthorization: the user and the route are
+    /// known, and the refusals of the authorization (401, 403, a throttled token's 429) are recorded too.
+    /// </summary>
     public static IApplicationBuilder UseAuditLog(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
         {

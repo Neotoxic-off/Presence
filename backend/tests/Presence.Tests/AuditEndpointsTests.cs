@@ -48,6 +48,51 @@ public sealed class AuditEndpointsTests : ApiTest
     }
 
     [Fact]
+    public async Task Write_RefusedForTheRole_IsRecordedWithItsStatus()
+    {
+        HttpClient visitor = Host.ClientFor(Role.Visitor);
+
+        using HttpResponseMessage response = await visitor.PostAsJsonAsync(new Uri("/api/users", UriKind.Relative), new { username = "x", role = "Admin" });
+
+        JsonElement entry = Assert.Single(await EntriesAsync());
+        Assert.Equal(
+            (HttpStatusCode.Forbidden, "Visitor", "/api/users/", 403),
+            (response.StatusCode, Text(entry, "role"), Text(entry, "route"), entry.GetProperty("status").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Write_WithAnUnknownToken_IsRecordedAs401FromUnknown()
+    {
+        HttpClient token = Host.Anonymous();
+        token.DefaultRequestHeaders.Add(SessionAuthenticationHandler.ApiTokenHeader, "prs_unknown");
+
+        using HttpResponseMessage response = await token.PostAsJsonAsync(MarkRead, new { upTo = 0 });
+
+        JsonElement entry = Assert.Single(await EntriesAsync());
+        Assert.Equal(
+            (AuditEndpoints.Unknown, 401),
+            (Text(entry, "userId"), entry.GetProperty("status").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Write_SlowedByTheTokenThrottle_IsRecordedAs429()
+    {
+        HttpClient token = Host.Anonymous();
+        token.DefaultRequestHeaders.Add(SessionAuthenticationHandler.ApiTokenHeader, "prs_unknown");
+        token.DefaultRequestHeaders.Add(AuthEndpoints.ClientAddressHeader, Client);
+        for (int attempt = 0; attempt < LoginThrottle.FreeFailuresPerClient; attempt++)
+        {
+            using HttpResponseMessage failed = await token.PostAsJsonAsync(MarkRead, new { upTo = 0 });
+        }
+
+        using HttpResponseMessage response = await token.PostAsJsonAsync(MarkRead, new { upTo = 0 });
+
+        Assert.Equal(
+            (HttpStatusCode.TooManyRequests, 429),
+            (response.StatusCode, (await EntriesAsync())[0].GetProperty("status").GetInt32()));
+    }
+
+    [Fact]
     public async Task Read_IsNotRecorded()
     {
         using HttpResponseMessage response = await Host.Client.GetAsync(new Uri("/api/accounts", UriKind.Relative));
