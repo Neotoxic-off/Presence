@@ -5,6 +5,7 @@ using Presence.Authentication;
 using Presence.Notifications;
 using Presence.Stats;
 using Presence.Steam.Insights;
+using Presence.Steam.Progress;
 using Serilog;
 using SteamKit2;
 using SteamKit2.Internal;
@@ -32,7 +33,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
     private readonly TimeSpan _reconnectDelay;
     private readonly ITokenStore _tokenStore;
-    private readonly IGamePresenceAnnouncer _announcer;
+    /// <summary>The configured announcer, minus the apps held for the family.</summary>
+    private readonly FamilyHoldAnnouncer _announcer;
     private readonly ILogger _logger;
 
     private readonly SteamClient _client;
@@ -141,7 +143,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         _account = account;
         _reconnectDelay = reconnectDelay;
         _tokenStore = tokenStore;
-        _announcer = announcer;
+        _announcer = new FamilyHoldAnnouncer(announcer);
         _announcer.SetOnlineStatus(account.OnlineStatus);
         _logger = logger;
 
@@ -165,6 +167,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         _licenseClaimer = new VerifiedLicenseClaimer(_library, ClaimOneAsync, wait => Task.Delay(wait));
         _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
         _live = new LiveSteamAccount(_client, this, logger);
+        _progress = new LiveProgressAccount(_client, _callbacks, this, _live, logger);
 
         if (claimOnly)
         {
@@ -821,7 +824,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
         lock (_appsGate)
         {
-            apps = _activeApps.ToArray();
+            // Family-held apps are hidden from Steam, so they are not idled.
+            apps = _announcer.Unheld(_activeApps);
         }
 
         foreach (uint appId in apps)
@@ -1496,6 +1500,44 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         IReadOnlyList<(string Name, string Value)>? fields = null,
         string? titleUrl = null) =>
         NotifyEvent(title, description, color, fields: fields, titleUrl: titleUrl);
+
+    #endregion
+
+    #region Steam progress
+
+    private readonly LiveProgressAccount _progress;
+
+    /// <summary>Level, family watch, discovery queue, privacy and player counts; null until logged on.</summary>
+    public IProgressAccount? Progress => Live is null ? null : _progress;
+
+    /// <summary>The card farmer's last badges read while card farming is on; the reader checks its age.</summary>
+    public BadgeSnapshot? FarmerBadges => _account.FarmCards ? _farmer.Badges : null;
+
+    public IReadOnlySet<uint> HeldFamilyApps => _announcer.Held;
+
+    /// <summary>Stops announcing borrowed apps a family member is playing; an empty set resumes them.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    public void HoldFamilyApps(IReadOnlySet<uint> appIds)
+    {
+        // Time banked so far belongs to the apps announced until now.
+        bool inGame = InGameSince is not null;
+        CommitSession();
+
+        lock (_appsGate)
+        {
+            _announcer.Hold(appIds);
+        }
+
+        if (inGame)
+        {
+            InGameSince = DateTimeOffset.UtcNow;
+        }
+
+        if (_client.SteamID is not null && Status == WorkerStatus.InGame)
+        {
+            _announcer.Announce(_client, _friends);
+        }
+    }
 
     #endregion
 

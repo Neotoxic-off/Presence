@@ -61,6 +61,22 @@ public sealed class CardFarmerTests : IDisposable
     }
 
     [Fact]
+    public async Task Badges_read_keeps_the_xp_and_card_sets_for_the_progress_view()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(
+            "<div class=\"profile_xp_block_xp\">XP 900</div>"
+            + BadgePageProgressTests.Row(440, "TF2", BadgePageProgressTests.Collected(2, 8))
+            + Page((440, 3, 5))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+
+        await farmer.RunAsync(_run.Token);
+
+        Assert.Equal(900, farmer.Badges?.Xp);
+        Assert.Equal(new CardSet(440, "TF2", 2, 8, false), Assert.Single(farmer.Badges?.CardSets ?? []));
+    }
+
+    [Fact]
     public async Task Farms_a_game_with_drops_and_reports_the_start()
     {
         _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3, 5), (730, 0, 5), (570, 1, 5))));

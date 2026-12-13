@@ -70,6 +70,9 @@ internal sealed class CardFarmer
     /// <summary>Games still dropping cards at the last badges read; null until read.</summary>
     public IReadOnlyList<CardDropGame>? CardDrops { get; private set; }
 
+    /// <summary>XP and card sets from the same badges read, so the progress view need not read them again.</summary>
+    public BadgeSnapshot? Badges { get; private set; }
+
     /// <summary>The last read found no drop left; cleared when the loop starts again.</summary>
     public bool IsDone { get; private set; }
 
@@ -185,6 +188,8 @@ internal sealed class CardFarmer
     private async Task<IReadOnlyList<CardDropGame>?> ReadDropsAsync(CancellationToken runToken)
     {
         List<CardDropGame> drops = [];
+        List<CardSet>? sets = [];
+        long? xp = null;
         int pages = 1;
 
         try
@@ -202,7 +207,9 @@ internal sealed class CardFarmer
                 }
 
                 pages = page == 1 ? BadgePage.ParsePageCount(html) : pages;
+                xp = page == 1 ? BadgePage.ParseXp(html) : xp;
                 drops.AddRange(BadgePage.ParseDrops(html));
+                sets = BadgePage.AddCardSets(sets, html);
             }
         }
         catch (HttpRequestException exception)
@@ -217,6 +224,7 @@ internal sealed class CardFarmer
             return null;
         }
 
+        Badges = new BadgeSnapshot(xp, sets, DateTimeOffset.UtcNow);
         return drops;
     }
 
