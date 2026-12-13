@@ -118,15 +118,20 @@ internal static class FreeGamesEndpoints
     {
         uint[] claimable = [.. ClaimableAppIds(games)];
         HashSet<string> running = new(manager.RunningUsernames, StringComparer.OrdinalIgnoreCase);
-        string[] due = [.. usernames.Where(username => running.Contains(username) || offers.HasNew(username, claimable))];
+        string[] due =
+        [
+            .. usernames.Where(username =>
+                running.Contains(username) || offers.HasNew(username, claimable.Except(manager.RemovedByOwner(username)))),
+        ];
 
         IReadOnlyList<AccountClaimResult> claims =
             await ClaimOnAccountsAsync(manager, due, games, cancellationToken).ConfigureAwait(false);
 
         // Running accounts too, so one that stops later is not logged on for the same games.
+        // A game past the hourly budget was not offered: the next sweep tries it again.
         foreach (AccountClaimResult claim in claims.Where(claim => ReachedSteam(claim.Result)))
         {
-            offers.MarkOffered(claim.Username, claimable);
+            offers.MarkOffered(claim.Username, claimable.Except(claim.Result.Waiting ?? []));
         }
 
         return claims;
@@ -170,7 +175,11 @@ internal static class FreeGamesEndpoints
         bool running = manager.RunningUsernames.Contains(username, StringComparer.OrdinalIgnoreCase);
 
         if (!running && manager.KnownOwnedAmong(username, ListedAppIds(games)) is { } library
-            && !ClaimableAppIds(games).Except(library).Except(NeedsBaseGame(games, library)).Any())
+            && !ClaimableAppIds(games)
+                .Except(library)
+                .Except(NeedsBaseGame(games, library))
+                .Except(manager.RemovedByOwner(username))
+                .Any())
         {
             return NothingLeft(username, games, library);
         }
@@ -243,6 +252,7 @@ internal static class FreeGamesEndpoints
             .Select(game => game.AppId)
             .Where(appId => appId > 0)
             .Except(needsBaseGame)
+            .Except(manager.RemovedByOwner(username))
             .ToArray();
 
         if (requested.Length == 0)
@@ -260,14 +270,45 @@ internal static class FreeGamesEndpoints
                 : nothing;
         }
 
+        IReadOnlyList<uint> library = owned.GetValueOrDefault(username) ?? [];
+        uint[] sent = WithinBudget(manager, username, requested, library);
+        uint[] waiting = [.. requested.Except(sent)];
+
+        if (waiting.Length > 0 && sent.All(library.Contains))
+        {
+            return new FreeLicenseResult(
+                false,
+                [],
+                $"This hour's {LicenseBudget.PerHour} license requests are used — the free games go out next hour");
+        }
+
         FreeLicenseResult result =
-            await manager.RequestFreeLicensesAsync(username, requested, FreePackages(games)).ConfigureAwait(false);
+            await manager.RequestFreeLicensesAsync(username, sent, FreePackages(games)).ConfigureAwait(false);
 
         // A request Steam never saw (account stopped, not logged on) carries no
         // per-game outcome, only its own reason: explaining each game would hide it.
-        return ReachedSteam(result)
-            ? Summarize(username, games, requested, result with { NeedsBaseGame = needsBaseGame })
+        FreeLicenseResult summary = ReachedSteam(result)
+            ? Summarize(username, games, sent, result with { NeedsBaseGame = needsBaseGame })
             : result;
+
+        return waiting.Length == 0
+            ? summary
+            : summary with
+            {
+                Message = $"{summary.Message}; {waiting.Length} more go out with next hour's license budget",
+                Waiting = waiting,
+            };
+    }
+
+    /// <summary>
+    /// The requested games that fit the account's hourly license budget, shared
+    /// with the free-DLC claimer, which leaves room for them. Owned games cost no request, so they always fit.
+    /// </summary>
+    private static uint[] WithinBudget(IFreeLicenseClaimer manager, string username, uint[] requested, IReadOnlyList<uint> library)
+    {
+        uint[] notOwned = [.. requested.Except(library)];
+        HashSet<uint> waiting = [.. notOwned.Skip(manager.TakeLicenseRequests(username, notOwned.Length))];
+        return [.. requested.Where(appId => !waiting.Contains(appId))];
     }
 
     /// <summary>

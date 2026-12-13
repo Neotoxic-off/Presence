@@ -18,6 +18,7 @@ import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
 import { FreeLicenses } from "@/components/free-licenses";
+import { StoreLicensesCard } from "@/components/store-licenses-card";
 import { CardFarming } from "@/components/card-farming";
 import { ErrorBanner } from "@/components/error-banner";
 import { TokenPill, tokenHint } from "@/components/token-pill";
@@ -556,6 +557,8 @@ export default function AccountDashboard(): React.JSX.Element {
                 />
 
                 <FreeLicenses account={account} onError={setError} />
+
+                <StoreLicensesCard username={account.username} />
 
                 <CardFarming key={String(account.farmCards)} account={account} onError={setError} />
 

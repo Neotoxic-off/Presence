@@ -75,6 +75,8 @@ internal sealed class ClaimOnlySession : IClaimOnlySession
         IReadOnlyDictionary<uint, uint>? freePackages = null) =>
         _worker.RequestFreeLicensesAsync(appIds, freePackages);
 
+    public IStoreSession? Store => _worker.Store;
+
     public Task<IReadOnlyList<uint>?> OwnedAmongAsync(
         IReadOnlyList<uint> appIds,
         IReadOnlyDictionary<uint, uint>? freePackages) =>

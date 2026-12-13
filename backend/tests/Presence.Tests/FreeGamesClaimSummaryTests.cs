@@ -299,6 +299,81 @@ public sealed class FreeGamesClaimSummaryTests
     }
 
     [Fact]
+    public async Task ClaimAsync_NeverRequestsAGameTheOwnerRemoved()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [2u], "Added", Ungranted: []))
+        {
+            Removed = new Dictionary<string, uint[]> { ["alice"] = [1] },
+        };
+
+        await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Promo(1, 501), Promo(2, 502)]);
+
+        Assert.Equal([2u], claimer.LastAppIds);
+    }
+
+    [Fact]
+    public async Task AutoClaim_ListHoldingOnlyAGameTheOwnerRemoved_LeavesTheStoppedAccountAlone()
+    {
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "Added"))
+        {
+            Removed = new Dictionary<string, uint[]> { ["bob"] = [1] },
+        };
+
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], new AutoClaimOffers(), [Promo(1, 501)], CancellationToken.None);
+
+        Assert.Empty(claimer.SessionUsernames);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_SpendsTheSharedHourlyBudgetOnlyOnGamesNotOwnedAndDefersTheRest()
+    {
+        LicenseBudget budget = new(new ManualClock());
+        budget.Take("alice", LicenseBudget.PerHour - 1);
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []))
+        {
+            Budget = budget,
+            Owned = Owns([3]),
+        };
+
+        await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Promo(1, 501), Promo(2, 502), Promo(3, 503)]);
+
+        Assert.Equal([1u, 3u], claimer.LastAppIds);
+        Assert.Equal(0, budget.Remaining("alice"));
+    }
+
+    [Fact]
+    public async Task AutoClaim_AGameDeferredByTheBudgetOnAStoppedAccount_IsRetriedAtTheNextSweep()
+    {
+        ManualClock clock = new();
+        LicenseBudget budget = new(clock);
+        budget.Take("bob", LicenseBudget.PerHour - 1);
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: [])) { Budget = budget };
+        AutoClaimOffers offers = new();
+        FreeGame[] games = [Promo(1, 501), Promo(2, 502)];
+
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, games, CancellationToken.None);
+        clock.Advance(TimeSpan.FromHours(1));
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, games, CancellationToken.None);
+        await FreeGamesEndpoints.AutoClaimAsync(claimer, ["bob"], offers, games, CancellationToken.None);
+
+        Assert.Equal(["bob", "bob"], claimer.SessionUsernames);
+        Assert.Equal([1u, 2u], claimer.LastAppIds);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_WithTheHourlyBudgetUsedUp_AsksNothingAndSaysWhy()
+    {
+        LicenseBudget budget = new(new ManualClock());
+        budget.Take("alice", LicenseBudget.PerHour);
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added")) { Budget = budget };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAsync(claimer, "alice", [Promo(1, 501)]);
+
+        Assert.Equal(0, claimer.Calls);
+        Assert.Equal((false, "This hour's 40 license requests are used — the free games go out next hour"), (result.Ok, result.Message));
+    }
+
+    [Fact]
     public void Summarize_NamesAtMostFiveStoreOnlyGames()
     {
         FreeGame[] games = [.. Enumerable.Range(1, 6).Select(id => Promo((uint)id, null))];
@@ -406,5 +481,15 @@ public sealed class FreeGamesClaimSummaryTests
                 ? new FreeLicenseResult(false, [], reason)
                 : await claim();
         }
+
+        /// <summary>Apps each account's owner removed after Presence added them.</summary>
+        public Dictionary<string, uint[]> Removed { get; init; } = [];
+
+        /// <summary>The accounts' shared hourly budget; null = unlimited.</summary>
+        public LicenseBudget? Budget { get; init; }
+
+        public IReadOnlyCollection<uint> RemovedByOwner(string username) => Removed.GetValueOrDefault(username) ?? [];
+
+        public int TakeLicenseRequests(string username, int wanted) => Budget?.Take(username, wanted) ?? wanted;
     }
 }

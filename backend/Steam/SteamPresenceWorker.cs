@@ -162,6 +162,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             wait => Task.Delay(wait),
             logger);
         _library = new AccountLibrary(ReadOwnedAppsAsync);
+        _store = new LiveStoreSession(_client, _library, logger);
         _licenseClaimer = new VerifiedLicenseClaimer(_library, ClaimOneAsync, wait => Task.Delay(wait));
         _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
         _live = new LiveSteamAccount(_client, this, logger);
@@ -1180,7 +1181,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
                 return (callback.GrantedPackages.ToList(), null);
             }
 
-            failure = FreeLicenseOutcome.Describe(callback.Result);
+            string? country = callback.Result == EResult.RegionLocked ? await _store.GetCountryAsync().ConfigureAwait(false) : null;
+            failure = FreeLicenseOutcome.Describe(callback.Result, country);
         }
         catch (Exception exception) when (exception is AsyncJobFailedException or TaskCanceledException)
         {
@@ -1510,6 +1512,11 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
     private readonly AccountLibrary _library;
 
     private readonly VerifiedLicenseClaimer _licenseClaimer;
+
+    private readonly LiveStoreSession _store;
+
+    /// <summary>Store calls over this session; null until logged on.</summary>
+    public IStoreSession? Store => _client.SteamID is not null ? _store : null;
 
     private bool _firstLicenseListSeen;
 
