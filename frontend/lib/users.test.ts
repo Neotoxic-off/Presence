@@ -44,6 +44,7 @@ describe("can", () => {
     ["editProfile", [false, false, true]],
     ["manageApiTokens", [false, true, true]],
     ["readAudit", [false, false, true]],
+    ["viewMetrics", [false, false, true]],
   ];
 
   for (const [capability, allowed] of matrix) {
@@ -70,6 +71,8 @@ describe("canOpen", () => {
     ["Operator", "/settings", true],
     ["Admin", "/settings", true],
     [undefined, "/settings", false],
+    ["Operator", "/admin", false],
+    ["Admin", "/admin", true],
   ];
 
   for (const [role, path, expected] of cases) {

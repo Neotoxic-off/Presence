@@ -123,6 +123,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["POST /api/tokens/"] = nameof(Role.Operator),
         ["DELETE /api/tokens/{id}"] = nameof(Role.Operator),
         ["GET /api/audit"] = nameof(Role.Admin),
+        ["GET /api/admin/metrics"] = nameof(Role.Admin),
     };
 
     public static TheoryData<string, string> RefusedCalls()

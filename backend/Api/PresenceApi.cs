@@ -203,5 +203,6 @@ internal static class PresenceApi
         app.MapSetupEndpoints();
         app.MapApiTokenEndpoints();
         app.MapAuditEndpoints();
+        app.MapMetricsEndpoints();
     }
 }

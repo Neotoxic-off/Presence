@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it, mock } from "node:test";
+
+import * as fleet from "./fleet.ts";
+
+const NOW = Date.parse("2026-12-13T12:00:00Z");
+const DAY_S = 86_400;
+
+function account(overrides: Partial<fleet.AccountMetrics>): fleet.AccountMetrics {
+  return {
+    username: "alice",
+    status: "InGame",
+    connection: "Connected",
+    tokenState: "ok",
+    tokenExpiresAt: NOW / 1000 + 100 * DAY_S,
+    connects: 3,
+    disconnects: 1,
+    sessionConflicts: 0,
+    reconnects: 1,
+    uptimePercent: 99.5,
+    lastClaimAt: null,
+    ...overrides,
+  };
+}
+
+function webhook(overrides: Partial<fleet.WebhookMetrics>): fleet.WebhookMetrics {
+  return {
+    name: "Main",
+    kind: "discord",
+    enabled: true,
+    lastOk: true,
+    lastAt: "2026-12-13T10:00:00Z",
+    ...overrides,
+  };
+}
+
+const REPORT: fleet.FleetReport = {
+  online: 1,
+  total: 1,
+  accounts: [account({})],
+  webhooks: [webhook({})],
+  process: { activeSessions: 2, uptimeSeconds: 3600, memoryBytes: 104_857_600 },
+};
+
+afterEach(() => {
+  mock.restoreAll();
+});
+
+describe("getFleetMetrics", () => {
+  it("reads the admin metrics", async () => {
+    const sent: string[] = [];
+    mock.method(globalThis, "fetch", (input: string): Promise<Response> => {
+      sent.push(input);
+      return Promise.resolve(Response.json(REPORT));
+    });
+
+    assert.deepEqual(await fleet.getFleetMetrics(), REPORT);
+    assert.deepEqual(sent, ["/api/admin/metrics"]);
+  });
+
+  it("rejects an account with an unknown connection state", async () => {
+    mock.method(globalThis, "fetch", () =>
+      Promise.resolve(
+        Response.json({ ...REPORT, accounts: [{ ...account({}), connection: "Up" }] }),
+      ),
+    );
+
+    await assert.rejects(fleet.getFleetMetrics());
+  });
+
+  it("rejects a refusal", async () => {
+    mock.method(globalThis, "fetch", () =>
+      Promise.resolve(Response.json({ error: "forbidden" }, { status: 403 })),
+    );
+
+    await assert.rejects(fleet.getFleetMetrics());
+  });
+});
+
+describe("accountsNeedingAction", () => {
+  it("lists dead tokens, then offline, then retrying, then dying tokens, each by name", () => {
+    const accounts = [
+      account({ username: "healthy" }),
+      account({
+        username: "dying",
+        tokenState: "expiring",
+        tokenExpiresAt: NOW / 1000 + 3 * DAY_S,
+      }),
+      account({ username: "retrying", connection: "BackingOff" }),
+      account({ username: "zed", connection: "Disconnected" }),
+      account({ username: "bob", connection: "Disconnected" }),
+      account({ username: "dead", tokenState: "expired", connection: "Disconnected" }),
+    ];
+
+    assert.deepEqual(fleet.accountsNeedingAction(accounts, NOW), [
+      { username: "dead", reason: "Token expired", rank: 0 },
+      { username: "bob", reason: "Offline", rank: 1 },
+      { username: "zed", reason: "Offline", rank: 1 },
+      { username: "retrying", reason: "Retrying the connection", rank: 2 },
+      { username: "dying", reason: "Token: 3 d left", rank: 3 },
+    ]);
+  });
+
+  it("is empty when every account runs fine", () => {
+    assert.deepEqual(fleet.accountsNeedingAction([account({})], NOW), []);
+  });
+});
+
+describe("healthHref", () => {
+  it("opens the account on its Health tab", () => {
+    assert.equal(fleet.healthHref("a b"), "/accounts/a%20b?tab=health");
+  });
+});
+
+describe("webhookSummary", () => {
+  const cases: [string, fleet.WebhookMetrics[], string][] = [
+    ["no integration", [], "None"],
+    ["only disabled ones", [webhook({ enabled: false, lastOk: false })], "None"],
+    ["all delivered or not tried yet", [webhook({}), webhook({ lastOk: null })], "All OK"],
+    [
+      "one failing",
+      [webhook({ lastOk: false }), webhook({}), webhook({ enabled: false, lastOk: false })],
+      "1 of 2 failing",
+    ],
+  ];
+
+  for (const [name, webhooks, expected] of cases) {
+    it(`reads ${expected} for ${name}`, () => {
+      assert.equal(fleet.webhookSummary(webhooks), expected);
+    });
+  }
+});
+
+describe("formatMegabytes", () => {
+  it("rounds to whole megabytes", () => {
+    assert.equal(fleet.formatMegabytes(157_286_400), "150 MB");
+  });
+});
+
+describe("barPercent", () => {
+  const cases: [number, number, number][] = [
+    [5, 10, 50],
+    [10, 10, 100],
+    [0, 0, 0],
+  ];
+
+  for (const [value, max, expected] of cases) {
+    it(`draws ${String(value)} of ${String(max)} as ${String(expected)} %`, () => {
+      assert.equal(fleet.barPercent(value, max), expected);
+    });
+  }
+});
