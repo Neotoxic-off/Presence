@@ -50,6 +50,12 @@ internal sealed record PresenceOptions
     /// <summary>Per account: the last sign-in detail change times Steam reported.</summary>
     public string CredentialChangesPath => Path.Combine(DataDirectory, "credential-changes.json");
 
+    /// <summary>Hashes of the API tokens; never in a backup.</summary>
+    public string ApiTokensPath => Path.Combine(DataDirectory, "api-tokens.json");
+
+    /// <summary>The audit trail of writes and sign-ins; never in a backup.</summary>
+    public string AuditPath => Path.Combine(DataDirectory, "audit.json");
+
     /// <summary>Where the files without a path setting of their own live: next to the stats.</summary>
     private string DataDirectory => Path.GetDirectoryName(StatsPath) ?? "/data";
 

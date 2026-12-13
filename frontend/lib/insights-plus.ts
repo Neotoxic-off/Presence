@@ -47,7 +47,7 @@ export interface PlaytimeReport {
   readAt: string;
 }
 
-const CONNECTION_STATES = ["Connected", "BackingOff", "Disconnected"] as const;
+export const CONNECTION_STATES = ["Connected", "BackingOff", "Disconnected"] as const;
 
 export type ConnectionState = (typeof CONNECTION_STATES)[number];
 

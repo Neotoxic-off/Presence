@@ -19,6 +19,7 @@ internal sealed class LoginThrottle(TimeProvider time, ILogger logger)
 
     public const string SignIn = "sign-in";
     public const string SetupCode = "setup code";
+    public const string ApiToken = "API token";
 
     /// <summary>Short enough that a guesser holding the name costs its owner a minute at most.</summary>
     public static readonly TimeSpan MaxDelay = TimeSpan.FromMinutes(1);
@@ -33,7 +34,16 @@ internal sealed class LoginThrottle(TimeProvider time, ILogger logger)
     private readonly Dictionary<string, Failures> _failures = [];
 
     /// <summary>How long <paramref name="name"/> on <paramref name="client"/> must wait before its next try.</summary>
-    public TimeSpan WaitFor(string? name, string? client, string what = SignIn)
+    public TimeSpan WaitFor(string? name, string? client, string what = SignIn) => Wait(NameKey(what, name), name, client, what);
+
+    /// <summary>For a credential that names no one (an API token): the client's failures alone.</summary>
+    public TimeSpan WaitForClient(string? client, string what) => Wait(null, null, client, what);
+
+    public void RecordFailure(string? name, string? client, string what = SignIn) => Record(NameKey(what, name), name, client, what);
+
+    public void RecordClientFailure(string? client, string what) => Record(null, null, client, what);
+
+    private TimeSpan Wait(string? nameKey, string? name, string? client, string what)
     {
         DateTimeOffset now = time.GetUtcNow();
         TimeSpan wait;
@@ -41,7 +51,7 @@ internal sealed class LoginThrottle(TimeProvider time, ILogger logger)
         lock (_gate)
         {
             wait = Max(
-                WaitOf(NameKey(what, name), FreeFailuresPerName, now),
+                nameKey is null ? TimeSpan.Zero : WaitOf(nameKey, FreeFailuresPerName, now),
                 WaitOf(ClientKey(client), FreeFailuresPerClient, now));
         }
 
@@ -55,13 +65,17 @@ internal sealed class LoginThrottle(TimeProvider time, ILogger logger)
         return wait;
     }
 
-    public void RecordFailure(string? name, string? client, string what = SignIn)
+    private void Record(string? nameKey, string? name, string? client, string what)
     {
         DateTimeOffset now = time.GetUtcNow();
 
         lock (_gate)
         {
-            Count(NameKey(what, name), now);
+            if (nameKey is not null)
+            {
+                Count(nameKey, now);
+            }
+
             Count(ClientKey(client), now);
 
             if (_failures.Count > PruneAbove)

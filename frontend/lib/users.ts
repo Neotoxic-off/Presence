@@ -83,6 +83,10 @@ const CAPABILITIES = {
   revokeDevices: "Admin",
   /** Settings: users, integrations, backup and restore. */
   manageSettings: "Admin",
+  /** Settings → API tokens (/api/tokens): no visitor holds one. */
+  manageApiTokens: "Operator",
+  /** The audit trail (/api/audit), in Settings and on the account page. */
+  readAudit: "Admin",
   /** The key redeemer (/api/accounts/{username}/keys): its results are sensitive. */
   redeemKeys: "Admin",
   /** Claim the free DLC and remove licenses Presence added: both change the library on Steam. */
@@ -93,6 +97,8 @@ const CAPABILITIES = {
   editProfile: "Admin",
   /** The setup wizard's disclaimer and completion. */
   finishSetup: "Admin",
+  /** The Fleet page (/admin) and GET /api/admin/metrics: sessions and process figures. */
+  viewMetrics: "Admin",
 } as const satisfies Record<string, Role>;
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -135,7 +141,8 @@ export function isLastAdmin(users: readonly User[], user: User): boolean {
 
 /** The pages a role may open; the backend refuses the rest anyway. */
 export function canOpen(role: Role | undefined, path: string): boolean {
-  if (path.startsWith("/settings")) return can(role, "manageSettings");
+  if (path.startsWith("/settings")) return can(role, "manageApiTokens");
+  if (path.startsWith("/admin")) return can(role, "viewMetrics");
   if (path.startsWith("/manage") || path.startsWith("/accounts")) return can(role, "viewFleet");
   return true;
 }

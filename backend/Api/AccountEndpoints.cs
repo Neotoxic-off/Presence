@@ -30,9 +30,9 @@ internal static class AccountEndpoints
             HttpContext context,
             IAccountRepository repository,
             PresenceManager manager,
-            SessionStore sessions) =>
+            SessionStore sessions,
+            ApiTokenStore tokens) =>
         {
-            string token = context.Request.Headers[SessionAuthenticationHandler.SessionHeader].ToString();
             context.Response.Headers.Append("Content-Type", "text/event-stream");
             context.Response.Headers.Append("Cache-Control", "no-cache");
 
@@ -41,9 +41,10 @@ internal static class AccountEndpoints
 
             try
             {
-                while (!context.RequestAborted.IsCancellationRequested && sessions.Resolve(token) is { } user)
+                while (!context.RequestAborted.IsCancellationRequested
+                    && SessionAuthenticationHandler.Recheck(context.Request, sessions, tokens) is { } principal)
                 {
-                    var scope = AccountScope.Of(SessionAuthenticationHandler.PrincipalOf(user));
+                    var scope = AccountScope.Of(principal);
                     string json = JsonSerializer.Serialize(ViewOf(repository, manager, scope), StreamJsonOptions);
 
                     if (json != previous || ticksSinceWrite >= 15)

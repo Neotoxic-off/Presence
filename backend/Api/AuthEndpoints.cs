@@ -78,6 +78,8 @@ internal static class AuthEndpoints
     {
         string? username = request?.Username;
         string? client = ClientOf(http);
+        UserRecord? user = UserRules.IsValidUsername(username) ? users.FindByUsername(username) : null;
+        AuditEndpoints.AttributeSignIn(http.HttpContext, user);
 
         if (throttle.WaitFor(username, client) is { Ticks: > 0 } wait)
         {
@@ -85,7 +87,6 @@ internal static class AuthEndpoints
         }
 
         string password = request?.Password is { Length: <= UserRules.MaxPasswordLength } given ? given : string.Empty;
-        UserRecord? user = UserRules.IsValidUsername(username) ? users.FindByUsername(username) : null;
 
         bool verified = user is null
             ? PasswordHasher.VerifyDecoy(password)
@@ -110,6 +111,11 @@ internal static class AuthEndpoints
         SessionStore sessions,
         LoginThrottle throttle)
     {
+        if (SessionAuthenticationHandler.IsApiToken(principal))
+        {
+            return Results.Json(new { error = "an API token cannot change a password" }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
         if (users.FindById(UserIdOf(principal)) is not { } user)
         {
             return Results.NotFound();
