@@ -13,6 +13,7 @@ public sealed class MessageTextTests
     [InlineData("[evil](https://e.test/\"onmouseover=x)", """<a href="https://e.test/&quot;onmouseover=x">evil</a>""")]
     [InlineData("until <t:1765540800:R>", "until 12 Dec 2025, 12:00 UTC")]
     [InlineData("**unclosed", "**unclosed")]
+    [InlineData(@"on **my\_acct** from **\[TAG\] Bob \> me**", "on <b>my_acct</b> from <b>[TAG] Bob &gt; me</b>")]
     public void Html_EscapesEverythingAndRebuildsOnlyWellFormedMarkup(string markdown, string expected)
     {
         Assert.Equal(expected, MessageText.Html(markdown));
@@ -21,6 +22,7 @@ public sealed class MessageTextTests
     [Theory]
     [InlineData("**[Epic](https://e.test/)** & <b>", "*<https://e.test/|Epic>* &amp; &lt;b&gt;")]
     [InlineData("<t:1765540800:F>", "<!date^1765540800^{date_short_pretty} {time}|12 Dec 2025, 12:00 UTC>")]
+    [InlineData(@"on **my\_acct** from **\[TAG\] Bob \> me**", "on *my_acct* from *[TAG] Bob &gt; me*")]
     public void Slack_EscapesControlCharactersAndUsesItsOwnLinksAndDates(string markdown, string expected)
     {
         Assert.Equal(expected, MessageText.Slack(markdown));
@@ -29,6 +31,7 @@ public sealed class MessageTextTests
     [Theory]
     [InlineData("Free on **[Epic](https://e.test/)** <t:1765540800>", "Free on Epic 12 Dec 2025, 12:00 UTC")]
     [InlineData("<t:99999999999999:R>", "<t:99999999999999:R>")]
+    [InlineData(@"on **my\_acct** from **\[TAG\] Bob**, \*not bold\*", "on my_acct from [TAG] Bob, *not bold*")]
     public void Plain_DropsMarkupAndWritesDatesOut(string markdown, string expected)
     {
         Assert.Equal(expected, MessageText.Plain(markdown));

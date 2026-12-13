@@ -34,6 +34,7 @@ internal sealed record AccountDto(
     bool FarmCards,
     IReadOnlyList<CardDropGame>? CardDrops,
     OnlineStatus OnlineStatus,
+    bool IncludeMessageText,
     // "Label: detail" of each account check to fix; the account page shows the whole checklist.
     // Sensitive like the checklist's details: a Visitor-scoped account list should leave it out.
     IReadOnlyList<string> ChecklistToFix)
@@ -68,6 +69,7 @@ internal sealed record AccountDto(
         account.FarmCards,
         snapshot.CardDrops,
         account.OnlineStatus,
+        account.IncludeMessageText,
         AccountChecklist.ToFix(snapshot.Health));
 }
 
@@ -104,4 +106,6 @@ internal sealed record UpdateAccountRequest(
     // Card-drop farming on/off; absent keeps the stored value.
     bool? FarmCards = null,
     // auto | online | away | invisible | offline; absent keeps the stored value.
-    string? OnlineStatus = null);
+    string? OnlineStatus = null,
+    // Private-message pings quote the text; absent keeps the stored value.
+    bool? IncludeMessageText = null);

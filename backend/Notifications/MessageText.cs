@@ -25,7 +25,7 @@ internal static partial class MessageText
 
     /// <summary>No markup at all: link texts kept, bold dropped, timestamps written out.</summary>
     public static string Plain(string markdown) =>
-        Link().Replace(Markdown(markdown), "$1").Replace("**", string.Empty, StringComparison.Ordinal);
+        Unescape(Link().Replace(Markdown(markdown), "$1").Replace("**", string.Empty, StringComparison.Ordinal));
 
     /// <summary>Telegram's and Pushover's HTML: everything escaped, then only well-formed markup rebuilt.</summary>
     public static string Html(string markdown)
@@ -34,7 +34,7 @@ internal static partial class MessageText
         string dated = EscapedTimestamp().Replace(escaped, match => DateOf(match.Groups[1].Value));
         string linked = Link().Replace(dated, """<a href="$2">$1</a>""");
 
-        return Bold().Replace(linked, "<b>$1</b>");
+        return Unescape(Bold().Replace(linked, "<b>$1</b>"));
     }
 
     /// <summary>Slack's mrkdwn: &amp;, &lt; and &gt; escaped, then links, bold and native dates.</summary>
@@ -49,7 +49,7 @@ internal static partial class MessageText
             match => $"<!date^{match.Groups[1].Value}^{{date_short_pretty}} {{time}}|{DateOf(match.Groups[1].Value)}>");
         string linked = Link().Replace(dated, "<$2|$1>");
 
-        return Bold().Replace(linked, "*$1*");
+        return Unescape(Bold().Replace(linked, "*$1*"));
     }
 
     public static string EscapeHtml(string text) => text
@@ -184,4 +184,11 @@ internal static partial class MessageText
 
     [GeneratedRegex(@"\*\*(.+?)\*\*")]
     private static partial Regex Bold();
+
+    /// <summary>A character escaped for Discord ("my\_acct"), its backslash dropped last, once the markup is converted.</summary>
+    private static string Unescape(string text) => DiscordEscape().Replace(text, "$1");
+
+    // &gt; is Discord's escaped > after the HTML and Slack escaping.
+    [GeneratedRegex(@"\\(&gt;|[\\*_~`|>\[\]()#-])")]
+    private static partial Regex DiscordEscape();
 }

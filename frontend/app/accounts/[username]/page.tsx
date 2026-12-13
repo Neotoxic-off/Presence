@@ -11,6 +11,8 @@ import { formatHours } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
 import { useAccountControl } from "@/lib/use-account-control";
+import { usePending } from "@/lib/use-pending";
+import type { PendingCounts } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 import { accountTransitionName } from "@/lib/view-transition";
 import { AccountSettings } from "@/components/account-settings";
@@ -21,6 +23,8 @@ import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
 import { FreeLicenses } from "@/components/free-licenses";
 import { CardFarming } from "@/components/card-farming";
+import { KeyRedeemer } from "@/components/key-redeemer";
+import { PendingPills } from "@/components/pending-items";
 import { ErrorBanner } from "@/components/error-banner";
 import { TokenPill, tokenHint } from "@/components/token-pill";
 import { HealthPills } from "@/components/health-pills";
@@ -352,7 +356,13 @@ function AccountHero({ username, account, actions }: AccountHeroProps): React.JS
 }
 
 /** One item per fact the numbers below don't already repeat: what it plays, how it looks on Steam, when it sleeps. */
-function AccountFacts({ account }: { account: Account }): React.JSX.Element {
+function AccountFacts({
+  account,
+  pending,
+}: {
+  account: Account;
+  pending: PendingCounts | undefined;
+}): React.JSX.Element {
   return (
     <div className="-mt-1 flex animate-rise flex-wrap items-center gap-x-4 gap-y-1.5">
       <Pill icon={<Gamepad2 />} title={`App ${account.appId}`}>
@@ -364,6 +374,7 @@ function AccountFacts({ account }: { account: Account }): React.JSX.Element {
       <PersonaPill state={account.personaState} />
       <TokenPill account={account} />
       <HealthPills health={account.health} />
+      <PendingPills counts={pending} />
       {account.profile !== "Custom" ? (
         <Pill tone="muted" icon={<Moon />}>
           {account.profile} schedule
@@ -393,6 +404,7 @@ export default function AccountDashboard(): React.JSX.Element {
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
+  const pending = usePending().get(username.toLowerCase());
   const [relinking, setRelinking] = useState(false);
 
   useEffect(
@@ -446,7 +458,7 @@ export default function AccountDashboard(): React.JSX.Element {
 
         {account && (
           <>
-            <AccountFacts account={account} />
+            <AccountFacts account={account} pending={pending} />
 
             {editTarget && (
               <AccountSettings
@@ -594,6 +606,8 @@ export default function AccountDashboard(): React.JSX.Element {
                 />
 
                 <FreeLicenses account={account} onError={setError} />
+
+                <KeyRedeemer username={account.username} live={isLive(account.status)} />
 
                 <CardFarming key={String(account.farmCards)} account={account} onError={setError} />
 

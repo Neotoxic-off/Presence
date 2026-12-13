@@ -3,6 +3,7 @@ using Presence.Api;
 using Presence.Configuration;
 using Presence.Security;
 using Presence.Steam;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
 using System.Threading.RateLimiting;
 using Serilog;
@@ -105,6 +106,7 @@ internal static class Program
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
                 _ = insights.RunAsync(app.Lifetime.ApplicationStopping);
+                _ = app.Services.GetRequiredService<SteamBellWatcher>().RunAsync(app.Lifetime.ApplicationStopping);
             });
 
             app.Lifetime.ApplicationStopping.Register(() =>

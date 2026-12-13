@@ -153,6 +153,8 @@ export interface Account {
   farmCards: boolean;
   /** Games still dropping cards at the last badges read; null until read. */
   cardDrops: CardDropGame[] | null;
+  /** Private-message pings quote the message text (off by default: it is a third party's). */
+  includeMessageText: boolean;
   /** "Label: detail" of each account check to fix; the account page has the whole checklist. */
   checklistToFix: string[];
 }
@@ -192,6 +194,7 @@ export interface AccountInput {
   /** Profile "playing" text, max 64 chars; "" turns it off. */
   customGameTitle?: string;
   farmCards?: boolean;
+  includeMessageText?: boolean;
 }
 
 export interface FreeLicenseResult {
@@ -442,6 +445,7 @@ const isAccount = objectOf<Account>({
   cardDrops: nullable(
     arrayOf(objectOf<CardDropGame>({ appId: isNumber, dropsRemaining: isNumber })),
   ),
+  includeMessageText: isBoolean,
   checklistToFix: arrayOf(isString),
 });
 

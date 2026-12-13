@@ -6,6 +6,7 @@ using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
 using Presence.Stats;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
 using Serilog;
 
@@ -79,7 +80,7 @@ internal sealed record AccountSnapshot(
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
 /// </summary>
-internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource, ILiveAccounts
+internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource, ILiveAccounts, IAccountActivities
 {
     /// <summary>A running worker and the cancellation source that stops it, which it owns.</summary>
     private sealed class ManagedWorker : IDisposable
@@ -789,6 +790,16 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
     }
 
+    public IAccountActivity? FindActivity(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted
+                ? managed.Worker.Activity
+                : null;
+        }
+    }
+
     public bool IsRunning(string username)
     {
         lock (_gate)
@@ -880,6 +891,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             _gameNames,
             _events,
             _achievementRates,
+            _clock,
             accountLogger,
             claimOnly)
         {

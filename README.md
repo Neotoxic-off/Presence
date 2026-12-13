@@ -29,6 +29,24 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   Family View, VAC bans, limited status and wallet at a glance.
 - **Family sharing aware.** Lists your Steam Family and warns when an account
   idles a borrowed game, which would lock its owner out.
+- **Key activation.** Paste up to 10 Steam keys on an account's **Games** tab
+  and see, per key, what Steam did: activated (with its games), already
+  owned, invalid, already used, region locked or rate limited. Presence stops
+  after 3 failed keys in a row and pauses that account for an hour, so Steam
+  never locks it out. Keys are shown and logged masked, never stored.
+- **What waits on Steam.** Pending gifts, friend and family invites, trade
+  offers and mobile confirmations show as a badge in the accounts table and as
+  links to the right Steam page on the account page (counts only, no sender).
+- **Steam's own bell, mirrored.** Each new Steam notification (gift, friend
+  invite, trade offer, comment, new item, wishlist sale, family request...)
+  becomes one Presence notification on its account; the first read of an
+  account is remembered silently, and nothing is marked read on Steam.
+- **Pings.** "Card dropped" while farming (at most one per account every 5
+  minutes, and the drops left re-read at once), and "New message on
+  _account_ from _friend_" for private messages, at most one per
+  conversation every 10 minutes. The message text is left out unless the
+  account opts in ("Quote private messages in pings"); messages are never
+  marked read.
 - **QR sign-in only.** Accounts join by scanning a QR code with the Steam
   mobile app. Presence never asks for, nor stores, a password.
 - **Notifications.** Unlocks, free games, new sign-ins, expiring tokens and a
