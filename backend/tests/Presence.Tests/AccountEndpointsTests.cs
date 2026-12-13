@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
 using Presence.Api;
+using Presence.Steam.Insights;
 using Xunit;
 
 namespace Presence.Tests;
@@ -250,6 +252,18 @@ public sealed class AccountEndpointsTests : ApiTest
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Null(Host.Accounts.Find("alice"));
         Assert.False(File.Exists(token));
+    }
+
+    [Fact]
+    public async Task Delete_ForgetsTheSignInDetailChangeTimes()
+    {
+        PerAccountStore<CredentialTimes> credentials = Host.Services.GetRequiredService<PerAccountStore<CredentialTimes>>();
+        await credentials.UpdateAsync("alice", _ => new CredentialTimes(1_600_000_000, 0, 0));
+
+        using HttpResponseMessage response = await Host.Client.DeleteAsync(new Uri("/api/accounts/alice", UriKind.RelativeOrAbsolute));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Null(credentials.Get("alice"));
     }
 
     [Fact]

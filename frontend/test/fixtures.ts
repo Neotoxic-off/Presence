@@ -123,6 +123,8 @@ export function demoAccount(): Account {
     },
     farmCards: false,
     cardDrops: null,
+    includeMessageText: false,
+    checklistToFix: [],
   };
 }
 

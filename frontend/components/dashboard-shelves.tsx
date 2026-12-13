@@ -3,6 +3,8 @@
 import type { Account } from "@/lib/api";
 import { dropsLeft, goalPercent, todayMinutes } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
+import { formatPlayers } from "@/lib/steam-progress";
+import { usePlayerCounts } from "@/lib/use-player-counts";
 import { accountTransitionName } from "@/lib/view-transition";
 import { sortAccounts } from "@/components/accounts-table";
 import { GameCapsule } from "@/components/game-capsule";
@@ -48,11 +50,18 @@ function LiveChip({ account, now }: { account: Account; now: Date }): React.JSX.
   );
 }
 
+/** The lead tile's facts, then how many people play the game right now, when known. */
+function tileCaption(facts: string[], players: number | undefined): string | undefined {
+  const parts = players === undefined ? facts : [...facts, formatPlayers(players)];
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
 /** In-game accounts as live tiles over their game's art, the first one larger. */
 export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JSX.Element {
   const live = sortAccounts(accounts).filter((account) => account.status === "InGame");
   const now = new Date();
   const updated = useUpdatedGames(now.getTime());
+  const players = usePlayerCounts(live.map((account) => account.appId));
 
   return (
     <Shelf id="now-playing-heading" title="Now playing">
@@ -73,7 +82,10 @@ export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JS
               art={<GameCapsule key={account.appId} appId={account.appId} variant="hero" />}
               chip={<LiveChip account={account} now={now} />}
               name={account.gameName ?? `App ${account.appId}`}
-              caption={index === 0 ? leadFacts(account).join(" · ") : undefined}
+              caption={tileCaption(
+                index === 0 ? leadFacts(account) : [],
+                players.get(account.appId),
+              )}
               badge={
                 updated.has(account.appId) && (
                   <TileBadge tone="lavender" title="Patched in the last 7 days">

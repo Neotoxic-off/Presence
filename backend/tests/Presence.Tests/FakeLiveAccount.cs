@@ -42,6 +42,12 @@ internal sealed class FakeLiveAccount : ILiveAccount
 
     public long? PointsBalance { get; set; }
 
+    public CCredentials_LastCredentialChangeTime_Response? CredentialTimes { get; set; }
+
+    public CPlayer_GetPrivacySettings_Response? Privacy { get; set; }
+
+    public List<string> Renames { get; } = [];
+
     /// <summary>The whole shop, answered as one page; null = Steam silent.</summary>
     public List<LoyaltyRewardDefinition>? ShopItems { get; set; }
 
@@ -99,6 +105,13 @@ internal sealed class FakeLiveAccount : ILiveAccount
     public Task<CCredentials_GetSteamGuardDetails_Response?> GetSteamGuardDetailsAsync() => Task.FromResult(SteamGuard);
 
     public Task<CTwoFactor_Status_Response?> GetTwoFactorStatusAsync() => Task.FromResult(TwoFactor);
+
+    public Task<CCredentials_LastCredentialChangeTime_Response?> GetCredentialChangeTimesAsync() =>
+        Task.FromResult(CredentialTimes);
+
+    public Task<CPlayer_GetPrivacySettings_Response?> GetPrivacySettingsAsync() => Task.FromResult(Privacy);
+
+    public void SetPersonaName(string name) => Renames.Add(name);
 
     public Task<long?> GetPointsBalanceAsync() => Task.FromResult(PointsBalance);
 

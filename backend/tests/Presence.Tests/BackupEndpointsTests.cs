@@ -4,9 +4,11 @@ using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
+using Presence.Authentication;
 using Presence.Notifications;
 using Presence.Setup;
 using Presence.Steam;
+using Presence.Steam.Insights;
 using Xunit;
 
 namespace Presence.Tests;
@@ -247,7 +249,7 @@ public sealed class BackupEndpointsTests : ApiTest
     public async Task Restore_OfABackupWithoutWebhookList_ImportsItsAccountWebhooks()
     {
         WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
-        _ = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept");
+        _ = webhooks.AddDiscord("Kept", "https://discord.com/api/webhooks/1/kept");
         byte[] zip = ZipWithContent((
             "accounts.json",
             """
@@ -266,7 +268,7 @@ public sealed class BackupEndpointsTests : ApiTest
     public async Task Restore_ReplacesTheWebhooksAndNotificationsHeldInMemory()
     {
         WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
-        Webhook kept = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept").Webhook ?? throw new InvalidOperationException("list full");
+        Webhook kept = webhooks.AddDiscord("Kept", "https://discord.com/api/webhooks/1/kept").Webhook ?? throw new InvalidOperationException("list full");
         Host.Services.GetRequiredService<NotificationFeed>().Add([new NotificationDraft("alice", "Backed up", "", NotificationFeed.Info)]);
         byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
         webhooks.Remove(kept.Id);
@@ -295,6 +297,77 @@ public sealed class BackupEndpointsTests : ApiTest
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(backedUp, setup.Get());
+    }
+
+    [Fact]
+    public async Task Restore_OfAWebhookListFromBeforeIntegrations_KeepsItsWebhooksAsDiscordIntegrations()
+    {
+        WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
+        byte[] zip = ZipWithContent((
+            "webhooks.json",
+            """[{"id":"a","name":"Old","hint":"discord.com/…/1","url":"https://discord.com/api/webhooks/1/old","createdAt":"2026-11-01T12:00:00Z"}]"""));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Webhook restored = Assert.Single(webhooks.GetAll());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((WebhookKind.Discord, true), (restored.Kind, restored.Enabled));
+        Assert.Equal("https://discord.com/api/webhooks/1/old", webhooks.Decrypt(restored)?.Settings.Url);
+    }
+
+    [Fact]
+    public async Task Restore_BringsBackTheLinkHistoryHeldInMemory()
+    {
+        LinkHistory links = Host.Services.GetRequiredService<LinkHistory>();
+        LinkEvent linked = new(LinkKind.Linked, 1_700_000_000, 1_800_000_000);
+        await links.RecordAsync("alice", linked);
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        await links.ForgetAsync("alice");
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([linked], links.Get("alice"));
+    }
+
+    [Fact]
+    public async Task Backup_LeavesTheCredentialTimesOut()
+    {
+        PerAccountStore<CredentialTimes> credentials = Host.Services.GetRequiredService<PerAccountStore<CredentialTimes>>();
+        await credentials.UpdateAsync("alice", _ => new CredentialTimes(1_600_000_000, 0, 0));
+
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+
+        using ZipArchive archive = new(new MemoryStream(zip), ZipArchiveMode.Read);
+        Assert.Null(archive.GetEntry("credential-changes.json"));
+    }
+
+    [Fact]
+    public async Task Restore_OfOlderCredentialTimes_KeepsTheCurrentOnes()
+    {
+        PerAccountStore<CredentialTimes> credentials = Host.Services.GetRequiredService<PerAccountStore<CredentialTimes>>();
+        CredentialTimes current = new(1_800_000_000, 0, 0);
+        await credentials.UpdateAsync("alice", _ => current);
+        string older = """{"alice":{"passwordChangedAt":1600000000,"emailChangedAt":0,"passwordResetAt":0}}""";
+
+        using HttpResponseMessage response = await RestoreAsync(ZipWithContent(("credential-changes.json", older)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(current, credentials.Get("alice"));
+        Assert.DoesNotContain("1600000000", await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "credential-changes.json")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_OfABackupWithoutLinkHistory_KeepsTheCurrentOne()
+    {
+        LinkHistory links = Host.Services.GetRequiredService<LinkHistory>();
+        LinkEvent linked = new(LinkKind.Relinked, 1_700_000_000, null);
+        await links.RecordAsync("alice", linked);
+
+        using HttpResponseMessage response = await RestoreAsync(ZipWithContent(("events.json", "[]")));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([linked], links.Get("alice"));
     }
 
     private async Task WriteDataAsync(string relativePath, string content)

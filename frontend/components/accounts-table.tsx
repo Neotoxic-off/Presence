@@ -1,7 +1,8 @@
 "use client";
 
+import { use } from "react";
 import Link from "next/link";
-import { ChevronRight, QrCode, TriangleAlert } from "lucide-react";
+import { ChevronRight, ListChecks, QrCode, TriangleAlert } from "lucide-react";
 
 import { type Account, type AccountStatus } from "@/lib/api";
 import {
@@ -12,10 +13,13 @@ import {
   statusLine,
 } from "@/lib/account-row";
 import { goalPercent, todayMinutes } from "@/lib/account-summary";
+import { checklistBadge } from "@/lib/account-tools";
 import { cn } from "@/lib/utils";
 import { formatHours } from "@/lib/format";
 import { MOTION_BASE_MS, MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
+import { PendingContext, usePending } from "@/lib/use-pending";
 import { GameCapsule } from "@/components/game-capsule";
+import { PendingBadge } from "@/components/pending-items";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { StatusLabel, statusRingClass } from "@/components/status-label";
 import { Button } from "@/components/ui/button";
@@ -126,6 +130,8 @@ export function AccountIdentity({
   className?: string;
 }): React.JSX.Element {
   const problem = problemLabel(account, now.getTime());
+  const pending = use(PendingContext).get(account.username.toLowerCase());
+  const checks = checklistBadge(account);
 
   return (
     <div className={cn("flex min-w-0 items-center gap-3", className)}>
@@ -154,6 +160,17 @@ export function AccountIdentity({
             <span className={cn(CHIP, "bg-peach/15 text-peach")}>
               <TriangleAlert aria-hidden />
               {problem}
+            </span>
+          )}
+          <PendingBadge counts={pending} />
+          {checks !== null && (
+            <span
+              className={cn(CHIP, "bg-secondary text-muted-foreground")}
+              title={checks.title}
+              aria-label={checks.title}
+            >
+              <ListChecks aria-hidden />
+              {checks.label}
             </span>
           )}
         </div>
@@ -339,65 +356,68 @@ interface AccountsTableProps {
 export function AccountsTable({ accounts, onAdd }: AccountsTableProps): React.JSX.Element {
   const now = new Date();
   const empty = accounts !== null && accounts.length === 0;
+  const pending = usePending();
 
   return (
-    <section aria-labelledby="accounts-heading" className="flex flex-col gap-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="accounts-heading" className="shelf-title">
-          Account details
-          {accounts !== null && accounts.length > 0 && (
-            <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
-              {accounts.length}
-            </span>
-          )}
-        </h2>
-        {/* The screen's one primary action while there is no account yet. */}
-        <Button size="sm" variant={empty ? "primary" : "outline"} onClick={onAdd}>
-          <QrCode aria-hidden />
-          Add account
-        </Button>
-      </div>
-      {empty ? (
-        <p className="rounded-lg border border-border bg-card px-4 py-8 text-center text-muted-foreground">
-          No accounts yet. Add one by scanning a QR code with the Steam app.
-        </p>
-      ) : (
-        <>
-          <AccountCards accounts={accounts} now={now} />
-          {/* A data table scrolls sideways; browsers make such a scroller keyboard-focusable. */}
-          <div
-            role="region"
-            aria-labelledby="accounts-heading"
-            className="hidden overflow-x-auto rounded-lg sm:block"
-          >
-            <Table className="min-w-[760px] table-fixed">
-              <TableHeader>
-                <TableRow>
-                  {COLUMNS.map((column) => (
-                    <TableHead
-                      key={column.label}
-                      scope="col"
-                      className={cn(HEAD, column.className)}
-                    >
-                      {column.label}
-                    </TableHead>
-                  ))}
-                  <TableHead className={cn(HEAD, "w-10 pl-0")} />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {accounts === null ? (
-                  <SkeletonRows />
-                ) : (
-                  sortAccounts(accounts).map((account) => (
-                    <AccountRow key={account.username} account={account} now={now} />
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </>
-      )}
-    </section>
+    <PendingContext value={pending}>
+      <section aria-labelledby="accounts-heading" className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="accounts-heading" className="shelf-title">
+            Account details
+            {accounts !== null && accounts.length > 0 && (
+              <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
+                {accounts.length}
+              </span>
+            )}
+          </h2>
+          {/* The screen's one primary action while there is no account yet. */}
+          <Button size="sm" variant={empty ? "primary" : "outline"} onClick={onAdd}>
+            <QrCode aria-hidden />
+            Add account
+          </Button>
+        </div>
+        {empty ? (
+          <p className="rounded-lg border border-border bg-card px-4 py-8 text-center text-muted-foreground">
+            No accounts yet. Add one by scanning a QR code with the Steam app.
+          </p>
+        ) : (
+          <>
+            <AccountCards accounts={accounts} now={now} />
+            {/* A data table scrolls sideways; browsers make such a scroller keyboard-focusable. */}
+            <div
+              role="region"
+              aria-labelledby="accounts-heading"
+              className="hidden overflow-x-auto rounded-lg sm:block"
+            >
+              <Table className="min-w-[760px] table-fixed">
+                <TableHeader>
+                  <TableRow>
+                    {COLUMNS.map((column) => (
+                      <TableHead
+                        key={column.label}
+                        scope="col"
+                        className={cn(HEAD, column.className)}
+                      >
+                        {column.label}
+                      </TableHead>
+                    ))}
+                    <TableHead className={cn(HEAD, "w-10 pl-0")} />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {accounts === null ? (
+                    <SkeletonRows />
+                  ) : (
+                    sortAccounts(accounts).map((account) => (
+                      <AccountRow key={account.username} account={account} now={now} />
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </>
+        )}
+      </section>
+    </PendingContext>
   );
 }
