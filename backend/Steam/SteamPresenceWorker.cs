@@ -344,9 +344,36 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
         LogOn(refreshToken);
     }
 
+    /// <summary>A Steam outage, not an account problem: warn once per outage, then retry quietly.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnSteamUnavailable(EResult result)
+    {
+        LastError = $"Steam unavailable: {result}, retrying";
+        _logger.Warning("Steam did not answer the logon: {Result}, retrying", result);
+
+        // A healthy logon resets the attempts: 0 means the first failure of this outage.
+        if (_reconnectAttempts > 0)
+        {
+            return;
+        }
+
+        _events.Add(_account.Username, "warning", $"Steam did not answer the logon ({result}), retrying");
+        NotifyEvent(
+            "Steam unavailable",
+            "Steam did not answer the logon. Presence retries on its own, nothing to do.",
+            DiscordNotifier.Orange,
+            fields: [("Reason", PresenceEmbeds.Humanize(result.ToString()))]);
+    }
+
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLoggedOn(SteamUser.LoggedOnCallback callback)
     {
+        if (SessionRules.IsSteamUnavailable(callback.Result))
+        {
+            OnSteamUnavailable(callback.Result);
+            return; // DisconnectedCallback follows and retries with backoff
+        }
+
         if (callback.Result != EResult.OK)
         {
             LastError = $"Logon failed: {callback.Result}";
