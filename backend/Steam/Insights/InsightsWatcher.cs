@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using Presence.Accounts;
 using Presence.Notifications;
 using Serilog;
 using SteamKit2.Internal;
@@ -20,6 +21,7 @@ internal sealed class InsightsWatcher
     private readonly ILiveAccounts _accounts;
     private readonly AccountIdStore _knownSignIns;
     private readonly PointsShop _pointsShop;
+    private readonly PerAccountStore<CredentialTimes> _credentials;
     private readonly TimeProvider _clock;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastSignInCheck = new(StringComparer.OrdinalIgnoreCase);
@@ -29,12 +31,14 @@ internal sealed class InsightsWatcher
         ILiveAccounts accounts,
         AccountIdStore knownSignIns,
         PointsShop pointsShop,
+        PerAccountStore<CredentialTimes> credentials,
         TimeProvider clock,
         ILogger logger)
     {
         _accounts = accounts;
         _knownSignIns = knownSignIns;
         _pointsShop = pointsShop;
+        _credentials = credentials;
         _clock = clock;
         _logger = logger;
     }
@@ -48,6 +52,7 @@ internal sealed class InsightsWatcher
         }
 
         await CheckSignInsAsync(account).ConfigureAwait(false);
+        await CheckCredentialsAsync(account).ConfigureAwait(false);
 
         if (await FamilySharing.ReadAsync(account).ConfigureAwait(false) is { BorrowedIdledApps: { Count: > 0 } borrowed })
         {
@@ -73,6 +78,7 @@ internal sealed class InsightsWatcher
             if (Since(_lastSignInCheck, username, now) >= SignInCheckInterval)
             {
                 await CheckSignInsAsync(account).ConfigureAwait(false);
+                await CheckCredentialsAsync(account).ConfigureAwait(false);
             }
 
             if (Since(_lastPointsClaim, username, now) >= PointsClaimInterval)
@@ -124,6 +130,37 @@ internal sealed class InsightsWatcher
         }
 
         await _knownSignIns.SetAsync(account.Username, TokenIds(tokens)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Alerts once on a password, email or password-reset change since the
+    /// last check; the first check of an account only records the times.
+    /// </summary>
+    private async Task CheckCredentialsAsync(ILiveAccount account)
+    {
+        if (await account.GetCredentialChangeTimesAsync().ConfigureAwait(false) is not { } response)
+        {
+            return;
+        }
+
+        CredentialTimes current = CredentialChanges.TimesOf(response);
+        IReadOnlyList<CredentialChange> changes = CredentialChanges.Detect(_credentials.Get(account.Username), current);
+        await _credentials.UpdateAsync(account.Username, _ => current).ConfigureAwait(false);
+
+        if (changes.Count == 0)
+        {
+            return;
+        }
+
+        string title = CredentialChanges.Title(changes);
+        _logger.Warning("{Account}: {Title}", account.Username, title);
+        account.AddEvent("warning", $"{title} on Steam — not you? Recover the account");
+        account.Notify(
+            title,
+            CredentialChanges.Description,
+            DiscordNotifier.Orange,
+            CredentialChanges.Fields(changes),
+            CredentialChanges.RecoveryUrl);
     }
 
     private const string PointsShopUrl = "https://store.steampowered.com/points/shop";

@@ -382,6 +382,33 @@ public sealed class CardFarmerTests : IDisposable
         Assert.Empty(_session.Swaps);
     }
 
+    [Fact]
+    public async Task RefreshAfterNewItemsAsync_WhileFarming_RereadsAtOnceAndGivesTheGamesThatDropped()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3, 5), (570, 1, 5))));
+        _stopAtWait = 2;
+        CardFarmer farmer = NewFarmer();
+        await farmer.RunAsync(_run.Token);
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 2, 5), (570, 1, 5))));
+
+        IReadOnlyList<uint> dropped = await farmer.RefreshAfterNewItemsAsync(CancellationToken.None);
+
+        Assert.Equal([440u], dropped);
+        Assert.Equal(2, farmer.CardDrops?.First(game => game.AppId == 440).DropsRemaining);
+        Assert.Empty(_session.Pages);
+    }
+
+    [Fact]
+    public async Task RefreshAfterNewItemsAsync_WhenNotFarming_ReadsNothing()
+    {
+        _session.Pages.Enqueue(() => Task.FromResult<string?>(Page((440, 3, 5))));
+
+        IReadOnlyList<uint> dropped = await NewFarmer().RefreshAfterNewItemsAsync(CancellationToken.None);
+
+        Assert.Empty(dropped);
+        Assert.Single(_session.Pages);
+    }
+
     private sealed class FakeSession : ICardFarmSession
     {
         public Queue<Func<Task<string?>>> Pages { get; } = new();

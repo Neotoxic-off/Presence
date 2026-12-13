@@ -43,6 +43,14 @@ internal interface ILiveAccount
 
     Task<CTwoFactor_Status_Response?> GetTwoFactorStatusAsync();
 
+    /// <summary>When the password and email last changed, and the password was last reset.</summary>
+    Task<CCredentials_LastCredentialChangeTime_Response?> GetCredentialChangeTimesAsync();
+
+    Task<CPlayer_GetPrivacySettings_Response?> GetPrivacySettingsAsync();
+
+    /// <summary>Asks Steam to rename the profile; the new name comes back as a persona update.</summary>
+    void SetPersonaName(string name);
+
     Task<long?> GetPointsBalanceAsync();
 
     /// <summary>One page of Points Shop items; <paramref name="definitionIds"/> narrows it to those items.</summary>

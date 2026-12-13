@@ -130,3 +130,11 @@ export async function runLinkSession(options: LinkSessionOptions): Promise<void>
     await options.client.cancel(started.id).catch(() => undefined);
   }
 }
+
+/** What the dialog says after adding accounts in a row, e.g. "Linked alice and bob." */
+export function linkedText(usernames: readonly string[]): string {
+  const last = usernames.at(-1);
+  if (last === undefined) return "Account linked.";
+  const before = usernames.slice(0, -1);
+  return before.length === 0 ? `Linked ${last}.` : `Linked ${before.join(", ")} and ${last}.`;
+}

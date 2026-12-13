@@ -1,6 +1,8 @@
+using Presence.Accounts;
 using Presence.Notifications;
 using Presence.Steam.Insights;
 using Serilog.Core;
+using SteamKit2.Internal;
 using Xunit;
 
 namespace Presence.Tests;
@@ -130,6 +132,86 @@ public sealed class InsightsWatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task OnLogon_FirstCredentialReading_RecordsTheBaselineSilently()
+    {
+        _alice.CredentialTimes = Times(password: 1_700_000_000);
+
+        await NewWatcher().OnLogonAsync("alice");
+
+        Assert.Empty(_alice.Notifications);
+        Assert.True(File.Exists(Path.Combine(_directory, "credential-changes.json")));
+    }
+
+    [Fact]
+    public async Task Tick_PasswordChangedAfterSixHours_NotifiesOnceWithWhen()
+    {
+        _alice.CredentialTimes = Times(password: 1_700_000_000);
+        InsightsWatcher watcher = NewWatcher();
+        await watcher.OnLogonAsync("alice");
+        _alice.CredentialTimes = Times(password: 1_800_000_000);
+        _clock.Advance(InsightsWatcher.SignInCheckInterval);
+
+        await watcher.TickAsync();
+        _clock.Advance(InsightsWatcher.SignInCheckInterval);
+        await watcher.TickAsync();
+
+        Assert.Equal([("Password changed", CredentialChanges.Description, DiscordNotifier.Orange)], _alice.Notifications);
+        Assert.Equal([("Password changed", "<t:1800000000:R>")], Assert.Single(_alice.NotificationFields));
+        Assert.Equal([CredentialChanges.RecoveryUrl], _alice.NotificationUrls);
+        Assert.Equal([("warning", "Password changed on Steam — not you? Recover the account")], _alice.Events);
+    }
+
+    [Fact]
+    public async Task OnLogon_AfterARestartWithNoChange_StaysSilent()
+    {
+        _alice.CredentialTimes = Times(password: 1_700_000_000, email: 1_600_000_000);
+        await NewWatcher().OnLogonAsync("alice");
+
+        await NewWatcher().OnLogonAsync("alice");
+
+        Assert.Empty(_alice.Notifications);
+    }
+
+    [Fact]
+    public async Task OnLogon_AfterARestartWithTwoChanges_SendsOneNotificationNewestFirst()
+    {
+        _alice.CredentialTimes = Times(password: 1_700_000_000);
+        await NewWatcher().OnLogonAsync("alice");
+        _alice.CredentialTimes = Times(password: 1_700_000_000, email: 1_750_000_000, reset: 1_760_000_000);
+
+        await NewWatcher().OnLogonAsync("alice");
+
+        Assert.Equal("Sign-in details changed", Assert.Single(_alice.Notifications).Title);
+        Assert.Equal(
+            [("Password reset", "<t:1760000000:R>"), ("Email changed", "<t:1750000000:R>")],
+            Assert.Single(_alice.NotificationFields));
+    }
+
+    [Fact]
+    public async Task Tick_BeforeSixHours_DoesNotReadTheCredentialsAgain()
+    {
+        _alice.CredentialTimes = Times(password: 1_700_000_000);
+        InsightsWatcher watcher = NewWatcher();
+        await watcher.OnLogonAsync("alice");
+        _alice.CredentialTimes = Times(password: 1_800_000_000);
+        _clock.Advance(InsightsWatcher.SignInCheckInterval - TimeSpan.FromMinutes(1));
+
+        await watcher.TickAsync();
+
+        Assert.Empty(_alice.Notifications);
+    }
+
+    [Fact]
+    public async Task OnLogon_SteamSilentOnCredentials_StoresNothing()
+    {
+        _alice.CredentialTimes = null;
+
+        await NewWatcher().OnLogonAsync("alice");
+
+        Assert.False(File.Exists(Path.Combine(_directory, "credential-changes.json")));
+    }
+
+    [Fact]
     public async Task OnLogon_AccountNotLoggedOn_DoesNothing()
     {
         await NewWatcher().OnLogonAsync("bob");
@@ -141,6 +223,14 @@ public sealed class InsightsWatcherTests : IDisposable
         _accounts,
         new AccountIdStore(Path.Combine(_directory, "known-sessions.json"), Logger.None),
         new PointsShop(new AccountIdStore(Path.Combine(_directory, "points-owned.json"), Logger.None), _clock),
+        new PerAccountStore<CredentialTimes>(Path.Combine(_directory, "credential-changes.json"), Logger.None),
         _clock,
         Logger.None);
+
+    private static CCredentials_LastCredentialChangeTime_Response Times(uint password, uint email = 0, uint reset = 0) => new()
+    {
+        timestamp_last_password_change = password,
+        timestamp_last_email_change = email,
+        timestamp_last_password_reset = reset,
+    };
 }

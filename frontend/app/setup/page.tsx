@@ -269,7 +269,7 @@ export default function SetupPage(): React.JSX.Element {
               {ready ? "to continue" : step === "welcome" ? "once you tick the box" : "once linked"}
             </span>
             <Button
-              // Discord's own primary action is "Add webhook": one pink button per screen.
+              // The integrations panel's own primary action is "Add integration": one pink button per screen.
               variant={step === "notify" ? "default" : "primary"}
               className="ml-auto h-11 px-6 text-[15px] sm:ml-0"
               disabled={!ready}

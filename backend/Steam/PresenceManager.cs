@@ -6,6 +6,7 @@ using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
 using Presence.Stats;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
 using Presence.Steam.Progress;
 using Serilog;
@@ -80,7 +81,7 @@ internal sealed record AccountSnapshot(
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
 /// </summary>
-internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource, ILiveAccounts, IProgressAccounts
+internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource, ILiveAccounts, IProgressAccounts, IAccountActivities
 {
     /// <summary>A running worker and the cancellation source that stops it, which it owns.</summary>
     private sealed class ManagedWorker : IDisposable
@@ -800,6 +801,16 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         }
     }
 
+    public IAccountActivity? FindActivity(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted
+                ? managed.Worker.Activity
+                : null;
+        }
+    }
+
     public bool IsRunning(string username)
     {
         lock (_gate)
@@ -891,6 +902,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             _gameNames,
             _events,
             _achievementRates,
+            _clock,
             accountLogger,
             claimOnly)
         {
@@ -980,6 +992,14 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         Start(username);
         return true;
     }
+
+    /// <summary>
+    /// SteamID64 of the account as linked: from its session, else from its
+    /// stored refresh token; null when neither tells.
+    /// </summary>
+    public ulong? LinkedSteamId(string username) =>
+        GetSteamId64(username)
+        ?? SteamTokens.GetSteamId(TokenStoreFor(username, _logger.ForContext("Account", username)).Load());
 
     /// <summary>The account's refresh token file, which the worker, the QR link and the delete share.</summary>
     private FileTokenStore TokenStoreFor(string username, ILogger logger) =>

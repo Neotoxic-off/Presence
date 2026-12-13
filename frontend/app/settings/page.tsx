@@ -5,7 +5,7 @@ import { useState } from "react";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { BackupPanel } from "@/components/backup-panel";
 import { ErrorBanner } from "@/components/error-banner";
-import { WebhooksPanel } from "@/components/webhooks-panel";
+import { IntegrationsPanel } from "@/components/integrations-panel";
 
 export default function SettingsPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export default function SettingsPage(): React.JSX.Element {
 
         <ErrorBanner message={error} />
 
-        <WebhooksPanel />
+        <IntegrationsPanel />
         <BackupPanel onError={setError} />
       </main>
     </div>

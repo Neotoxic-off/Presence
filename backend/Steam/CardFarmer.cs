@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Presence.Steam.Activity;
 using Serilog;
 
 namespace Presence.Steam;
@@ -141,6 +142,22 @@ internal sealed class CardFarmer
 
         RunAsync(runToken).LogFailure(_logger, "Card farming stopped on an error");
         return new FarmToggle(OwnsAnnouncedSet: _farmApps is not null, TurnedOff: false);
+    }
+
+    /// <summary>
+    /// A new item reached the inventory while farming: re-reads the badges now
+    /// instead of at the next check. The games whose remaining drops went down;
+    /// empty when not farming or the read failed.
+    /// </summary>
+    public async Task<IReadOnlyList<uint>> RefreshAfterNewItemsAsync(CancellationToken runToken)
+    {
+        if (_farmApps is null || CardDrops is not { } before)
+        {
+            return [];
+        }
+
+        await CheckAsync(runToken).ConfigureAwait(false);
+        return CardDropAlerts.Dropped(before, CardDrops);
     }
 
     /// <summary>A title set mid-run needs a games-played entry: drops the last farmed app when the list is full.</summary>
