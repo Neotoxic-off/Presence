@@ -144,18 +144,12 @@ public sealed class DiscordNotifierTests : IDisposable
     [Fact]
     public async Task NotifyBatch_WithAFeedSummary_KeepsOnlyItInTheFeedButPostsEveryEmbed()
     {
-        TaskCompletionSource posted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _discord.Respond = _ =>
-        {
-            posted.TrySetResult();
-            return new HttpResponseMessage(HttpStatusCode.NoContent);
-        };
         DiscordNotifier.Embed summary = new("Summary", "D", DiscordNotifier.Green);
 
-        Notifier().NotifyBatch([new DiscordNotifier.Embed("Alice", "D", DiscordNotifier.Gray), summary], feedSummary: summary);
+        Task delivery = Notifier().NotifyInBackground([new DiscordNotifier.Embed("Alice", "D", DiscordNotifier.Gray), summary], feedSummary: summary);
 
         Assert.Equal(["Summary"], Feed().Page().Items.Select(item => item.Title));
-        await posted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await delivery.WaitAsync(TimeSpan.FromSeconds(10));
         string? body = Assert.Single(_discord.Requests).Body;
         Assert.Contains("\"Alice\"", body, StringComparison.Ordinal);
         Assert.Contains("\"Summary\"", body, StringComparison.Ordinal);
@@ -320,17 +314,11 @@ public sealed class DiscordNotifierTests : IDisposable
     [Fact]
     public async Task NotifyBatch_PostsInTheBackground()
     {
-        TaskCompletionSource<string?> posted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _discord.Respond = request =>
-        {
-            posted.TrySetResult(request.RequestUri?.ToString());
-            return new HttpResponseMessage(HttpStatusCode.NoContent);
-        };
-
-        Notifier().NotifyBatch([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Red)]);
+        Task delivery = Notifier().NotifyInBackground([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Red)]);
 
         Assert.Single(Feed().Page().Items);
-        Assert.Equal(WebhookUrl, await posted.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        await delivery.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(WebhookUrl, Assert.Single(_discord.Requests).Uri?.ToString());
     }
 
     [Fact]
