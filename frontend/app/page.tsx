@@ -220,9 +220,13 @@ function FleetDashboard(): React.JSX.Element {
           <>
             <AttentionCard
               accounts={accounts}
-              onRelink={(account) => {
-                setLinkTarget({ username: account.username });
-              }}
+              onRelink={
+                canLink
+                  ? (account): void => {
+                      setLinkTarget({ username: account.username });
+                    }
+                  : null
+              }
             />
             <NowPlayingShelf accounts={accounts} />
             <FreeGamesCard accounts={accounts} />

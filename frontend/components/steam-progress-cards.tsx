@@ -24,6 +24,7 @@ import { toast } from "@/lib/toast";
 import { GameCapsule } from "@/components/game-capsule";
 import { TileBadge } from "@/components/game-tile";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
+import { useCan } from "@/components/session-gate";
 import { Button } from "@/components/ui/button";
 
 function LevelMeter({ report }: { report: ProgressReport }): React.JSX.Element {
@@ -211,6 +212,7 @@ function DiscoveryBody({
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const canClear = useCan("clearDiscoveryQueue");
 
   async function toggle(enabled: boolean): Promise<void> {
     setSaving(true);
@@ -253,10 +255,12 @@ function DiscoveryBody({
         />
         Clear it once a day while the account runs
       </label>
-      <Button size="sm" className="self-start" pending={clearing} onClick={() => void clear()}>
-        {!clearing && <ListChecks />}{" "}
-        {clearing ? "Clearing… about a minute" : "Clear discovery queue"}
-      </Button>
+      {canClear && (
+        <Button size="sm" className="self-start" pending={clearing} onClick={() => void clear()}>
+          {!clearing && <ListChecks />}{" "}
+          {clearing ? "Clearing… about a minute" : "Clear discovery queue"}
+        </Button>
+      )}
       <p role="status" className="text-[13px] empty:hidden">
         {message}
       </p>

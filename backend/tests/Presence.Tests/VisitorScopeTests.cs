@@ -33,7 +33,7 @@ public sealed class VisitorScopeTests : ApiTest
         JsonElement alice = Assert.Single(accounts.EnumerateArray());
         Assert.Equal("alice", alice.GetProperty("username").GetString());
         Assert.All(
-            ["tokenState", "tokenExpiresAt", "health", "lastError", "richPresence", "customGameTitle", "counters"],
+            ["tokenState", "tokenExpiresAt", "health", "lastError", "richPresence", "customGameTitle", "counters", "includeMessageText", "checklistToFix"],
             field => Assert.False(alice.TryGetProperty(field, out _), field));
     }
 
@@ -122,6 +122,9 @@ public sealed class VisitorScopeTests : ApiTest
         {
             new ActivityEvent("2026-12-01T12:00:03Z", "alice", "info", "Playing CS2"),
             new ActivityEvent("2026-12-01T12:00:02Z", "alice", "success", "Refresh token renewed"),
+            new ActivityEvent("2026-12-01T12:00:02Z", "alice", "success", "Key AAAAA-BBBBB-CCCCC: Activated"),
+            new ActivityEvent("2026-12-01T12:00:02Z", "alice", "info", "License removed — Some DLC"),
+            new ActivityEvent("2026-12-01T12:00:02Z", "alice", "warning", "Email changed"),
             new ActivityEvent("2026-12-01T12:00:01Z", "bob", "info", "Playing Dota 2"),
         }));
         Host.Services.GetRequiredService<PresenceManager>().ReloadData();
@@ -138,6 +141,8 @@ public sealed class VisitorScopeTests : ApiTest
         [
             new NotificationDraft("alice", "Goal reached", "CS2: 10 h", NotificationFeed.Success),
             new NotificationDraft("alice", "New sign-in", "A new device signed in", NotificationFeed.Warning),
+            new NotificationDraft("alice", "New message", "From Kim: see you tonight", NotificationFeed.Info),
+            new NotificationDraft("alice", "Password changed", "Steam reports a change to this account's sign-in details.", NotificationFeed.Warning),
             new NotificationDraft("bob", "Goal reached", "Dota 2: 5 h", NotificationFeed.Success),
             new NotificationDraft(null, "Free game", "Something is free", NotificationFeed.Info),
         ]);

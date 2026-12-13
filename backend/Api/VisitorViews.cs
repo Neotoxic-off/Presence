@@ -45,8 +45,13 @@ internal static class VisitorRedaction
 {
     // shortcut: a keyword match on the text; mark sensitive items at their source if the wording drifts.
     private static readonly string[] SensitiveWords =
-        ["token", "sign-in", "signed in", "device", "QR", "wallet", "Steam Guard", "VAC", "limited", "Family View", "re-link"];
+        [
+            "token", "sign-in", "signed in", "device", "QR", "wallet", "Steam Guard", "VAC", "limited", "Family View", "re-link",
+            "password", "email", "phone", "privacy", "private", "New message", "redeem", "License removed",
+        ];
 
+    // A key redeemer result reads "Key XXXXX-…: outcome".
     public static bool IsSensitive(string text) =>
-        SensitiveWords.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
+        text.StartsWith("Key ", StringComparison.Ordinal)
+        || SensitiveWords.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 }

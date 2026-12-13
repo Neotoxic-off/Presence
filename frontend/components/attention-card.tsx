@@ -34,7 +34,7 @@ function FlaggedAccount({
   onRelink,
 }: {
   account: Account;
-  onRelink: (account: Account) => void;
+  onRelink: ((account: Account) => void) | null;
 }): React.JSX.Element {
   return (
     <li className="flex items-center gap-4 border-b border-divider px-3.5 py-2 text-[13px] last:border-b-0">
@@ -54,7 +54,7 @@ function FlaggedAccount({
       <span className="min-w-0 flex-1 truncate text-muted-foreground" title={tokenHint(account)}>
         {reason(account)}
       </span>
-      {relinkReason(account) !== null && (
+      {onRelink && relinkReason(account) !== null && (
         <Button
           size="sm"
           variant="ghost"
@@ -80,7 +80,8 @@ export function AttentionCard({
   onRelink,
 }: {
   accounts: Account[];
-  onRelink: (account: Account) => void;
+  /** Null for a role that cannot re-link. */
+  onRelink: ((account: Account) => void) | null;
 }): React.JSX.Element | null {
   const flagged = accounts.filter(needsAttention);
 

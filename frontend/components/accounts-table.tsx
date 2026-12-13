@@ -373,10 +373,10 @@ export function AccountsTable({ accounts, onAdd }: AccountsTableProps): React.JS
           </h2>
           {/* The screen's one primary action while there is no account yet. */}
           {onAdd && (
-          <Button size="sm" variant={empty ? "primary" : "outline"} onClick={onAdd}>
-            <QrCode aria-hidden />
-            Add account
-          </Button>
+            <Button size="sm" variant={empty ? "primary" : "outline"} onClick={onAdd}>
+              <QrCode aria-hidden />
+              Add account
+            </Button>
           )}
         </div>
         {empty ? (

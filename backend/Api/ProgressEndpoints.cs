@@ -1,6 +1,8 @@
 using System.Globalization;
 using Presence.Accounts;
+using Presence.Security;
 using Presence.Steam.Progress;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -28,20 +30,23 @@ internal static class ProgressEndpoints
             WithLiveAccountAsync(route, async account =>
                 await reader.ReadAsync(account, cancellationToken).ConfigureAwait(false) is { } report
                     ? Results.Ok(report)
-                    : SteamDidNotAnswer("the level")));
+                    : SteamDidNotAnswer("the level")))
+            .RequireRole(Role.Visitor);
 
         // Roles: Operator+ (which parts of the profile are private is sensitive).
         group.MapGet("/privacy", ([AsParameters] ProgressAccountRoute route) =>
             WithLiveAccountAsync(route, async account =>
                 await account.GetPrivacySettingsAsync().ConfigureAwait(false) is { } settings
                     ? Results.Ok(PrivacyAudit.Build(settings))
-                    : SteamDidNotAnswer("the privacy settings")));
+                    : SteamDidNotAnswer("the privacy settings")))
+            .RequireRole(Role.Operator);
 
         // Roles: Visitor (the opt-in state and the last run only).
         group.MapGet("/discovery-queue", ([AsParameters] ProgressAccountRoute route, DiscoveryQueue queue) =>
             route.Repository.Find(route.Username) is { } account
                 ? Results.Ok(queue.StateOf(account.Username))
-                : Results.NotFound());
+                : Results.NotFound())
+            .RequireRole(Role.Visitor);
 
         // Roles: Operator (acts on the Steam account).
         group.MapPut("/discovery-queue", async (
@@ -56,9 +61,9 @@ internal static class ProgressEndpoints
 
             await queue.SetEnabledAsync(account.Username, toggle.Enabled).ConfigureAwait(false);
             return Results.Ok(queue.StateOf(account.Username));
-        });
+        }).RequireRole(Role.Operator);
 
-        // Roles: Operator (acts on the Steam account).
+        // Roles: Operator (acts on the Steam account). Admin here: the UI gates it with the other write tools.
         group.MapPost("/discovery-queue/clear", (
             [AsParameters] ProgressAccountRoute route,
             DiscoveryQueue queue,
@@ -70,7 +75,8 @@ internal static class ProgressEndpoints
                     (ClearOutcome.Cleared, { } run) => Results.Ok(run),
                     (ClearOutcome.AlreadyClearing, _) => Results.Conflict(new { error = "this account's queue is already being cleared" }),
                     _ => SteamDidNotAnswer("the discovery queue"),
-                }));
+                }))
+            .RequireRole(Role.Admin);
 
         // Roles: Visitor (public Steam data, no account).
         app.MapGet("/api/player-counts", async (string? appids, PlayerCounts counts) =>
@@ -80,7 +86,8 @@ internal static class ProgressEndpoints
                     counts = (await counts.GetAsync(ids).ConfigureAwait(false))
                         .ToDictionary(entry => entry.Key.ToString(CultureInfo.InvariantCulture), entry => entry.Value),
                 })
-                : Results.BadRequest(new { error = $"appids must be 1 to {PlayerCounts.MaxBatch} comma-separated app ids" }));
+                : Results.BadRequest(new { error = $"appids must be 1 to {PlayerCounts.MaxBatch} comma-separated app ids" }))
+            .RequireRole(Role.Visitor);
     }
 
     /// <summary>"730,570" as app ids; null when empty, malformed or over <see cref="PlayerCounts.MaxBatch"/>.</summary>

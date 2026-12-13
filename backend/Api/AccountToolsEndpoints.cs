@@ -1,7 +1,10 @@
+using System.Security.Claims;
 using Presence.Accounts;
 using Presence.Authentication;
-using Presence.Steam;
+using Presence.Security;
 using Presence.Steam.Insights;
+using Presence.Steam;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -23,25 +26,32 @@ internal static class AccountToolsEndpoints
             string username,
             IAccountRepository repository,
             PresenceManager manager,
-            PerAccountStore<CredentialTimes> credentials) =>
+            PerAccountStore<CredentialTimes> credentials,
+            ClaimsPrincipal user) =>
             repository.Find(username) is { } account
-                ? Results.Ok(AccountChecklist.Build(manager.GetSnapshot(account).Health, credentials.Get(account.Username)))
-                : Results.NotFound());
+                ? Results.Ok(ForScope(
+                    AccountChecklist.Build(manager.GetSnapshot(account).Health, credentials.Get(account.Username)),
+                    AccountScope.Of(user)))
+                : Results.NotFound())
+            .RequireRole(Role.Visitor);
 
         // Role: Operator. Sensitive: tokenExpiresAt (when the stored sign-in stops working); no Visitor access.
         group.MapGet("/links", (string username, IAccountRepository repository, LinkHistory history) =>
             repository.Find(username) is { } account
                 ? Results.Ok(history.Get(account.Username))
-                : Results.NotFound());
+                : Results.NotFound())
+            .RequireRole(Role.Operator);
 
         // Role: Operator. Visitor-scoped only with personaName; privacy is sensitive.
-        group.MapGet("/profile", ([AsParameters] LiveAccountRoute route) =>
+        group.MapGet("/profile", ([AsParameters] LiveAccountRoute route, ClaimsPrincipal user) =>
             InsightsEndpoints.WithLiveAccountAsync(route, async account =>
                 Results.Ok(new ProfileReport(
                     account.PersonaNameOf(account.SteamId),
-                    await account.GetPrivacySettingsAsync().ConfigureAwait(false) is { privacy_settings: { } settings }
+                    !AccountScope.Of(user).IsLimited
+                    && await account.GetPrivacySettingsAsync().ConfigureAwait(false) is { privacy_settings: { } settings }
                         ? AccountProfile.PrivacyOf(settings)
-                        : null))));
+                        : null))))
+            .RequireRole(Role.Visitor);
 
         // Role: Admin: it changes the account on Steam.
         group.MapPut("/profile/name", (
@@ -50,8 +60,18 @@ internal static class AccountToolsEndpoints
             ProfileEdits edits) =>
             AccountProfile.ValidName(request.Name) is not { } name
                 ? Task.FromResult(Results.BadRequest(new { error = AccountProfile.NameError }))
-                : InsightsEndpoints.WithLiveAccountAsync(route, account => Task.FromResult(Rename(account, name, edits))));
+                : InsightsEndpoints.WithLiveAccountAsync(route, account => Task.FromResult(Rename(account, name, edits))))
+            .RequireRole(Role.Admin);
     }
+
+    /// <summary>Checks that map the account's weak spots, left out of a visitor's checklist.</summary>
+    private static readonly HashSet<string> VisitorHiddenChecks = ["email", "steam-guard", "phone"];
+
+    /// <summary>A visitor gets the checklist without the email, Steam Guard and phone checks nor the sign-in detail changes.</summary>
+    private static ChecklistReport ForScope(ChecklistReport report, AccountScope scope) =>
+        scope.IsLimited
+            ? report with { Items = [.. report.Items.Where(item => !VisitorHiddenChecks.Contains(item.Id))], CredentialChanges = [] }
+            : report;
 
     private static IResult Rename(ILiveAccount account, string name, ProfileEdits edits)
     {

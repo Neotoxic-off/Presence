@@ -81,8 +81,16 @@ const CAPABILITIES = {
   deleteAccounts: "Admin",
   /** Revoke a Steam sign-in (security/sessions/{id}/revoke). */
   revokeDevices: "Admin",
-  /** Settings: users, Discord webhooks, backup and restore. */
+  /** Settings: users, integrations, backup and restore. */
   manageSettings: "Admin",
+  /** The key redeemer (/api/accounts/{username}/keys): its results are sensitive. */
+  redeemKeys: "Admin",
+  /** Claim the free DLC and remove licenses Presence added: both change the library on Steam. */
+  changeLibrary: "Admin",
+  /** Run the discovery queue now (discovery-queue/clear); its opt-in switch is runAccounts. */
+  clearDiscoveryQueue: "Admin",
+  /** Rename the Steam profile (profile/name). */
+  editProfile: "Admin",
   /** The setup wizard's disclaimer and completion. */
   finishSetup: "Admin",
 } as const satisfies Record<string, Role>;

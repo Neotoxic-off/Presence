@@ -1,7 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using Presence.Accounts;
-using Presence.Steam;
+using Presence.Security;
 using Presence.Steam.Insights;
+using Presence.Steam;
+using Presence.Users;
 using Serilog;
 
 namespace Presence.Api;
@@ -73,7 +75,8 @@ internal static class InsightsPlusEndpoints
                     !wishlist.SweptRecently(live.Username)
                     && await wishlist.SweepAsync(live, cancellationToken).ConfigureAwait(false) is { } fresh
                         ? Results.Ok(fresh)
-                        : InsightsEndpoints.SteamDidNotAnswer("the wishlist")));
+                        : InsightsEndpoints.SteamDidNotAnswer("the wishlist")))
+            .RequireRole(Role.Visitor);
 
         // Role: Visitor-scoped — games and hours.
         account.MapGet("/playtime", ([AsParameters] LiveAccountRoute route, LibraryPlaytime playtime) =>
@@ -84,7 +87,8 @@ internal static class InsightsPlusEndpoints
                 : InsightsEndpoints.WithLiveAccountAsync(route, async live =>
                     await playtime.ReadAsync(live).ConfigureAwait(false) is { } report
                         ? Results.Ok(report)
-                        : InsightsEndpoints.SteamDidNotAnswer("the library")));
+                        : InsightsEndpoints.SteamDidNotAnswer("the library")))
+            .RequireRole(Role.Visitor);
 
         // Role: Operator — shows the token expiry and the last error, which visitors must not see.
         account.MapGet("/health", (
@@ -102,15 +106,17 @@ internal static class InsightsPlusEndpoints
                     AccountHealthReport.LastClaimOf(manager.GetRecentEvents(EventsScanned), record.Username),
                     AccountHealthReport.Latest(wishlist.Report(record.Username)?.ReadAt, playtime.Cached(record.Username)?.ReadAt),
                     clock.GetUtcNow() - HealthTimeline.Window))
-                : Results.NotFound());
+                : Results.NotFound())
+            .RequireRole(Role.Operator);
 
         // Role: Visitor — patch notes are public game data, not tied to an account.
-        app.MapGet("/api/news", (NewsWatcher news) => Results.Ok(news.Headlines()));
+        app.MapGet("/api/news", (NewsWatcher news) => Results.Ok(news.Headlines())).RequireRole(Role.Visitor);
 
         // Role: Visitor — patch notes are public game data, not tied to an account.
         app.MapGet("/api/news/{appId}", (uint appId, NewsWatcher news) =>
             news.Find(appId) is { } appNews
                 ? Results.Ok(appNews)
-                : Results.NotFound(new { error = "no news read for this game yet" }));
+                : Results.NotFound(new { error = "no news read for this game yet" }))
+            .RequireRole(Role.Visitor);
     }
 }

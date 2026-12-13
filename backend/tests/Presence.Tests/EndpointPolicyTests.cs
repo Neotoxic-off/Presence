@@ -98,6 +98,27 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["PUT /api/users/{id}"] = nameof(Role.Admin),
         ["POST /api/users/{id}/reset-password"] = nameof(Role.Admin),
         ["DELETE /api/users/{id}"] = nameof(Role.Admin),
+        ["GET /api/news"] = nameof(Role.Visitor),
+        ["GET /api/news/{appId}"] = nameof(Role.Visitor),
+        ["GET /api/player-counts"] = nameof(Role.Visitor),
+        ["GET /api/activity/pending"] = nameof(Role.Operator),
+        ["POST /api/accounts/{username}/keys"] = nameof(Role.Admin),
+        ["GET /api/accounts/{username}/wishlist"] = nameof(Role.Visitor),
+        ["GET /api/accounts/{username}/playtime"] = nameof(Role.Visitor),
+        ["GET /api/accounts/{username}/health"] = nameof(Role.Operator),
+        ["GET /api/accounts/{username}/progress"] = nameof(Role.Visitor),
+        ["GET /api/accounts/{username}/privacy"] = nameof(Role.Operator),
+        ["GET /api/accounts/{username}/discovery-queue"] = nameof(Role.Visitor),
+        ["PUT /api/accounts/{username}/discovery-queue"] = nameof(Role.Operator),
+        ["POST /api/accounts/{username}/discovery-queue/clear"] = nameof(Role.Admin),
+        ["GET /api/accounts/{username}/checklist"] = nameof(Role.Visitor),
+        ["GET /api/accounts/{username}/links"] = nameof(Role.Operator),
+        ["GET /api/accounts/{username}/profile"] = nameof(Role.Visitor),
+        ["PUT /api/accounts/{username}/profile/name"] = nameof(Role.Admin),
+        ["GET /api/accounts/{username}/store"] = nameof(Role.Operator),
+        ["POST /api/accounts/{username}/free-dlc"] = nameof(Role.Admin),
+        ["POST /api/accounts/{username}/claimed-licenses/remove"] = nameof(Role.Admin),
+        ["PUT /api/settings/webhooks/{id}"] = nameof(Role.Admin),
     };
 
     public static TheoryData<string, string> RefusedCalls()
@@ -194,7 +215,8 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
             .Replace("{username}", "alice", StringComparison.Ordinal)
             .Replace("{appId:long}", "730", StringComparison.Ordinal)
             .Replace("{icon}", "icon", StringComparison.Ordinal)
-            .Replace("{id}", "some-id", StringComparison.Ordinal);
+            .Replace("{id}", "some-id", StringComparison.Ordinal)
+            .Replace("{appId}", "730", StringComparison.Ordinal);
 
         using HttpRequestMessage request = new(new HttpMethod(parts[0]), path) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);

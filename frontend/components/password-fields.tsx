@@ -71,7 +71,7 @@ export function PasswordFields({
           {STRENGTH_TEXT[strength]}
         </p>
       </div>
-      <div className="space-y-2">
+      <div className="flex flex-col gap-3">
         <Label htmlFor={`${idPrefix}-confirm`}>Confirm the password</Label>
         <Input
           id={`${idPrefix}-confirm`}

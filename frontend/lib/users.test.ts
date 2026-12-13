@@ -38,6 +38,10 @@ describe("can", () => {
     ["revokeDevices", [false, false, true]],
     ["manageSettings", [false, false, true]],
     ["finishSetup", [false, false, true]],
+    ["redeemKeys", [false, false, true]],
+    ["changeLibrary", [false, false, true]],
+    ["clearDiscoveryQueue", [false, false, true]],
+    ["editProfile", [false, false, true]],
   ];
 
   for (const [capability, allowed] of matrix) {
