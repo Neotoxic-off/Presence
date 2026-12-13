@@ -71,24 +71,28 @@ function NavLinks({
     <nav aria-label="Main" className="scroll-x flex min-w-0 items-center gap-1.5 p-1">
       {items.map((item, index) => {
         const active = isActive(item.href, pathname);
+        const label =
+          item.href === "/manage" && accountCount !== undefined
+            ? `${item.label} (${String(accountCount)})`
+            : item.label;
 
         return (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
+            data-label={label}
             className={cn(
               // 44 px tall on a phone, the smallest comfortable touch target.
               index >= PHONE_TABS && "max-sm:hidden",
-              "inline-flex min-h-11 shrink-0 items-center rounded-full px-3 py-2 text-[15px] transition-colors duration-base ease-out-expo sm:min-h-0 sm:px-[18px]",
+              // The hidden bold copy holds the bold width, so the active tab never shifts the others.
+              "inline-flex min-h-11 shrink-0 flex-col items-center justify-center rounded-full px-3 py-2 text-[15px] transition-colors duration-base ease-out-expo after:invisible after:h-0 after:overflow-hidden after:font-bold after:content-[attr(data-label)] sm:min-h-0 sm:px-[18px]",
               active
                 ? "bg-foreground font-bold text-background"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
-            {item.href === "/manage" && accountCount !== undefined
-              ? `${item.label} (${String(accountCount)})`
-              : item.label}
+            {label}
           </Link>
         );
       })}
@@ -106,15 +110,23 @@ interface SiteHeaderProps {
   accountCount?: number | null | undefined;
 }
 
-/** The page's own count, else one fetch of the list; undefined until known or when it fails. */
+// Each page mounts its own header: the last count keeps the Accounts tab its width while the next page loads.
+let lastAccountCount: number | undefined;
+
+/** The page's own count, else one fetch of the list; the last known count until then, undefined if none. */
 function useAccountCount(known: number | null | undefined): number | undefined {
-  const [fetched, setFetched] = useState<number | undefined>(undefined);
+  const [fetched, setFetched] = useState<number | undefined>(lastAccountCount);
 
   useEffect(() => {
+    if (typeof known === "number") {
+      lastAccountCount = known;
+      return;
+    }
     if (known !== undefined) return;
     let cancelled = false;
     listAccounts().then(
       (accounts) => {
+        lastAccountCount = accounts.length;
         if (!cancelled) setFetched(accounts.length);
       },
       () => {
@@ -126,7 +138,7 @@ function useAccountCount(known: number | null | undefined): number | undefined {
     };
   }, [known]);
 
-  return known ?? (known === null ? undefined : fetched);
+  return known ?? (known === null ? lastAccountCount : fetched);
 }
 
 export function SiteHeader({ crumb, accountCount }: SiteHeaderProps): React.JSX.Element {

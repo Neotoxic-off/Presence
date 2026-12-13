@@ -167,6 +167,54 @@
     cursor: pointer;
   }
 
+  /* Chromium 135+ draws the open list in the page, so it takes the theme instead of the OS blue highlight.
+     Other browsers keep the native list, coloured by the `option` rule above. */
+  @supports (appearance: base-select) {
+    .select,
+    .select::picker(select) {
+      appearance: base-select;
+    }
+
+    .select {
+      align-items: center;
+      padding-block: 0;
+    }
+
+    .select::picker-icon {
+      display: none;
+    }
+
+    .select::picker(select) {
+      margin-block: 4px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background-color: var(--popover);
+      padding: 4px;
+      box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+    }
+
+    .select option {
+      border-radius: 4px;
+      padding: 6px 10px;
+      color: var(--popover-foreground);
+      cursor: pointer;
+    }
+
+    .select option:hover,
+    .select option:focus-visible {
+      outline: none;
+      background-color: var(--border);
+    }
+
+    .select option:checked {
+      font-weight: 500;
+    }
+
+    .select option::checkmark {
+      color: var(--muted-foreground);
+    }
+  }
+
   /* Checkbox: outlined box, white with a dark tick when on, like `.switch`. Tick stroke is --background. */
   .checkbox {
     appearance: none;
