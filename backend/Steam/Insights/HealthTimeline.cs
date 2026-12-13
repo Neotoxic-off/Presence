@@ -139,6 +139,24 @@ internal sealed class HealthTimeline
         return observed > 0 ? Math.Round(100 * connected / observed, 1) : null;
     }
 
+    /// <summary>
+    /// Uptime of each 24-hour slice of the window ending at <paramref name="now"/>, oldest first;
+    /// null for a slice never observed. Slices, not calendar days: the server does not know the viewer's time zone.
+    /// </summary>
+    public static IReadOnlyList<double?> DailyUptime(IReadOnlyList<TimelineSegment> segments, DateTimeOffset now) =>
+        [.. Enumerable.Range(0, Window.Days).Select(day =>
+        {
+            DateTimeOffset from = now - Window + TimeSpan.FromDays(day);
+            DateTimeOffset to = from.AddDays(1);
+            return UptimePercent([.. segments
+                .Where(segment => segment.To > from && segment.From < to)
+                .Select(segment => segment with
+                {
+                    From = segment.From > from ? segment.From : from,
+                    To = segment.To < to ? segment.To : to,
+                })]);
+        })];
+
     /// <summary>Times the account came back online after being off or backing off.</summary>
     public static int Reconnects(IReadOnlyList<TimelineSegment> segments) =>
         segments.Skip(1).Zip(segments, (current, previous) => (current, previous))

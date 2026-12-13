@@ -5,20 +5,25 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
 import {
+  type AccountMetrics,
   accountsNeedingAction,
-  barPercent,
+  failingWebhooks,
   type FleetReport,
   formatMegabytes,
   getFleetMetrics,
   healthHref,
+  type Tone,
+  uptimeTone,
   webhookSummary,
 } from "@/lib/fleet";
 import { formatHours, formatRelativeTime } from "@/lib/format";
 import { formatUptime } from "@/lib/insights-plus";
+import { integrationHref } from "@/lib/integrations";
 import { cn } from "@/lib/utils";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { ErrorBanner } from "@/components/error-banner";
 import { StatStrip } from "@/components/stat-strip";
+import { StatusLabel } from "@/components/status-label";
 import {
   Table,
   TableBody,
@@ -36,6 +41,14 @@ type FleetLoad =
 
 const HEAD = "px-4 py-2.5 text-xs font-medium tracking-wide uppercase";
 const TITLE = "text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] sm:text-[56px]";
+
+/** Mint OK, peach needs action, red failed, muted without data. */
+const TONE_BG: Record<Tone, string> = {
+  ok: "bg-mint",
+  action: "bg-peach",
+  failed: "bg-destructive",
+  none: "bg-quiet",
+};
 
 /** Reads the metrics once on mount: the page is a snapshot, reloading it reads again. */
 function useFleetMetrics(): FleetLoad {
@@ -84,13 +97,10 @@ function NeedsAction({ report, nowMs }: { report: FleetReport; nowMs: number }):
                 href={healthHref(action.username)}
                 className="flex items-center gap-4 px-3.5 py-2.5 text-sm transition-colors duration-base ease-out-expo hover:bg-row-hover"
               >
-                {/* Red marks only a dead token: the one problem that needs a QR re-link. */}
+                {/* Red when the account is down or cannot log on, peach while it still runs. */}
                 <span
                   aria-hidden
-                  className={cn(
-                    "size-2 shrink-0 rounded-full",
-                    action.rank === 0 ? "bg-destructive" : "bg-warning",
-                  )}
+                  className={cn("size-2 shrink-0 rounded-full", TONE_BG[action.tone])}
                 />
                 <span className="w-[150px] shrink-0 truncate font-medium sm:w-[200px]">
                   {action.username}
@@ -108,41 +118,59 @@ function NeedsAction({ report, nowMs }: { report: FleetReport; nowMs: number }):
   );
 }
 
-function Bar({ percent, color }: { percent: number; color: string }): React.JSX.Element {
+/** "6 days ago", …, "Last 24 h" for a band of `days` cells, oldest first. */
+function dayName(index: number, days: number): string {
+  const ago = days - 1 - index;
+  if (ago === 0) return "Last 24 h";
+  return `${String(ago)} ${ago === 1 ? "day" : "days"} ago`;
+}
+
+/** One cell per day, oldest first, coloured by its uptime. */
+function DayBand({ account }: { account: AccountMetrics }): React.JSX.Element {
+  const cells = account.dailyUptime.map((percent, index, all) => ({
+    name: dayName(index, all.length),
+    percent,
+    label: `${dayName(index, all.length)}: ${percent === null ? "no data" : formatUptime(percent)}`,
+  }));
+
   return (
-    <span aria-hidden className="block h-2 w-full overflow-hidden rounded-sm bg-background">
-      <span
-        className={cn("block h-full animate-fill rounded-sm", color)}
-        style={{ width: `${String(percent)}%` }}
-      />
+    <span
+      role="img"
+      aria-label={`Uptime by day, oldest first. ${cells.map((cell) => cell.label).join(", ")}`}
+      className="flex gap-1"
+    >
+      {cells.map((cell) => (
+        <span
+          key={cell.name}
+          title={cell.label}
+          className={cn("h-5 w-3 rounded-[3px]", TONE_BG[uptimeTone(cell.percent)])}
+        />
+      ))}
     </span>
   );
 }
 
 function LastWeek({ report, now }: { report: FleetReport; now: Date }): React.JSX.Element {
-  const maxReconnects = Math.max(0, ...report.accounts.map((account) => account.reconnects));
-
   return (
     <section aria-labelledby="fleet-week" className="flex flex-col gap-2.5">
       <h2 id="fleet-week" className="shelf-title">
         Last 7 days
       </h2>
       {/* A data table scrolls sideways; browsers make such a scroller keyboard-focusable. */}
-      <div
-        role="region"
-        aria-labelledby="fleet-week"
-        className="overflow-x-auto rounded-lg border border-border bg-card"
-      >
-        <Table className="min-w-[640px] table-fixed">
+      <div role="region" aria-labelledby="fleet-week" className="overflow-x-auto">
+        <Table className="min-w-[720px] table-fixed">
           <TableHeader>
             <TableRow>
               <TableHead scope="col" className={cn(HEAD, "w-[200px]")}>
                 Account
               </TableHead>
+              <TableHead scope="col" className={cn(HEAD, "w-[170px]")}>
+                Status
+              </TableHead>
               <TableHead scope="col" className={HEAD}>
                 Uptime
               </TableHead>
-              <TableHead scope="col" className={HEAD}>
+              <TableHead scope="col" className={cn(HEAD, "w-[120px] text-right")}>
                 Reconnects
               </TableHead>
               <TableHead scope="col" className={cn(HEAD, "w-[140px]")}>
@@ -159,24 +187,15 @@ function LastWeek({ report, now }: { report: FleetReport; now: Date }): React.JS
                   </Link>
                 </TableRowHeader>
                 <TableCell className="px-4">
-                  <span className="flex items-center gap-3">
-                    <Bar percent={account.uptimePercent ?? 0} color="bg-mint" />
-                    <span className="w-14 shrink-0 text-right tabular-nums">
-                      {formatUptime(account.uptimePercent)}
-                    </span>
-                  </span>
+                  <StatusLabel status={account.status} />
                 </TableCell>
                 <TableCell className="px-4">
                   <span className="flex items-center gap-3">
-                    <Bar
-                      percent={barPercent(account.reconnects, maxReconnects)}
-                      color="bg-lavender"
-                    />
-                    <span className="w-14 shrink-0 text-right tabular-nums">
-                      {account.reconnects}
-                    </span>
+                    <DayBand account={account} />
+                    <span className="tabular-nums">{formatUptime(account.uptimePercent)}</span>
                   </span>
                 </TableCell>
+                <TableCell className="px-4 text-right tabular-nums">{account.reconnects}</TableCell>
                 <TableCell className="px-4 text-muted-foreground">
                   {account.lastClaimAt === null
                     ? "None"
@@ -193,6 +212,8 @@ function LastWeek({ report, now }: { report: FleetReport; now: Date }): React.JS
 
 function Fleet({ report }: { report: FleetReport }): React.JSX.Element {
   const now = new Date();
+  // The tile links to the first failing integration's row in Settings.
+  const failing = failingWebhooks(report.webhooks)[0];
 
   return (
     <>
@@ -211,7 +232,11 @@ function Fleet({ report }: { report: FleetReport }): React.JSX.Element {
           { label: "Signed-in sessions", value: String(report.process.activeSessions) },
           { label: "Process uptime", value: formatHours(report.process.uptimeSeconds / 60) },
           { label: "Memory", value: formatMegabytes(report.process.memoryBytes) },
-          { label: "Integrations", value: webhookSummary(report.webhooks) },
+          {
+            label: "Integrations",
+            value: webhookSummary(report.webhooks),
+            ...(failing && { failed: true, href: integrationHref(failing.id) }),
+          },
         ]}
       />
 

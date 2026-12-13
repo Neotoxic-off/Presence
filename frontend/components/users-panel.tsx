@@ -12,6 +12,7 @@ import {
   updateUser,
 } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import {
   isLastAdmin,
   ROLE_DESCRIPTIONS,
@@ -23,7 +24,6 @@ import {
   usernameProblem,
 } from "@/lib/users";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -35,6 +35,7 @@ import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SecretField } from "@/components/secret-field";
 import { useMe } from "@/components/session-gate";
+import { LIST_SURFACE, SettingsSection } from "@/components/settings-section";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed";
@@ -303,7 +304,7 @@ function NewUserForm({
       onSubmit={(event) => {
         void handleSubmit(event);
       }}
-      className="space-y-4 border-t border-divider px-3.5 py-4"
+      className="space-y-4"
     >
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex max-w-[360px] min-w-48 flex-1 flex-col gap-2">
@@ -371,67 +372,62 @@ export function UsersPanel(): React.JSX.Element {
   }, []);
 
   return (
-    <Card>
-      <CardHeader className="border-b border-divider px-3.5 py-3">
-        <CardTitle>Users</CardTitle>
-        <CardDescription className="flex items-center gap-2">
+    <SettingsSection
+      title="Users"
+      description={
+        <>
           Who signs in to Presence.
           <InfoTip label="About roles">
             Admins do everything; operators run the accounts; visitors only see the accounts linked
             to them.
           </InfoTip>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="p-0">
-        {loadError && <p className="px-3.5 py-3 text-[13px] text-destructive">{loadError}</p>}
-        {users === null && !loadError && (
-          <div
-            aria-hidden
-            className="m-3.5 h-12 rounded-md bg-secondary motion-safe:animate-pulse"
-          />
-        )}
-        {users && (
-          <ul className="divide-y divide-divider">
-            {users.map((user) => (
-              <UserRow
-                key={user.id}
-                user={user}
-                users={users}
-                usernames={usernames}
-                isSelf={user.id === me?.id}
-                onChanged={(changed) => {
-                  setUsers(
-                    (current) =>
-                      current?.map((other) => (other.id === changed.id ? changed : other)) ?? null,
-                  );
-                }}
-                onDeleted={(id) => {
-                  setUsers((current) => current?.filter((other) => other.id !== id) ?? null);
-                }}
-                onTemporary={(result) => {
-                  setUsers(
-                    (current) =>
-                      current?.map((other) =>
-                        other.id === result.user.id ? result.user : other,
-                      ) ?? null,
-                  );
-                  setTemporary(result);
-                }}
-              />
-            ))}
-          </ul>
-        )}
-        {users && (
-          <NewUserForm
-            usernames={usernames}
-            onCreated={(result) => {
-              setUsers((current) => [...(current ?? []), result.user]);
-              setTemporary(result);
-              toast(`Added ${result.user.username}.`);
-            }}
-          />
-        )}
-      </CardContent>
+        </>
+      }
+    >
+      {loadError && <p className="text-[13px] text-destructive">{loadError}</p>}
+      {users === null && !loadError && (
+        <div aria-hidden className="h-12 rounded-md bg-secondary motion-safe:animate-pulse" />
+      )}
+      {users && (
+        <ul className={cn(LIST_SURFACE, "divide-y divide-divider")}>
+          {users.map((user) => (
+            <UserRow
+              key={user.id}
+              user={user}
+              users={users}
+              usernames={usernames}
+              isSelf={user.id === me?.id}
+              onChanged={(changed) => {
+                setUsers(
+                  (current) =>
+                    current?.map((other) => (other.id === changed.id ? changed : other)) ?? null,
+                );
+              }}
+              onDeleted={(id) => {
+                setUsers((current) => current?.filter((other) => other.id !== id) ?? null);
+              }}
+              onTemporary={(result) => {
+                setUsers(
+                  (current) =>
+                    current?.map((other) => (other.id === result.user.id ? result.user : other)) ??
+                    null,
+                );
+                setTemporary(result);
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      {users && (
+        <NewUserForm
+          usernames={usernames}
+          onCreated={(result) => {
+            setUsers((current) => [...(current ?? []), result.user]);
+            setTemporary(result);
+            toast(`Added ${result.user.username}.`);
+          }}
+        />
+      )}
       {temporary && (
         <TemporaryPasswordDialog
           result={temporary}
@@ -440,6 +436,6 @@ export function UsersPanel(): React.JSX.Element {
           }}
         />
       )}
-    </Card>
+    </SettingsSection>
   );
 }

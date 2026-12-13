@@ -7,12 +7,12 @@ import { type Account } from "@/lib/api";
 import { todayMinutes } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
 import { needYouLabel, needsAttention, statusSummary } from "@/lib/dashboard-summary";
-import { greeting } from "@/lib/greeting";
 import { cn } from "@/lib/utils";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
+import { useFailingIntegrations } from "@/lib/use-failing-integrations";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { AccountsTable } from "@/components/accounts-table";
-import { AttentionCard } from "@/components/attention-card";
+import { AttentionList } from "@/components/attention-card";
 import { NowPlayingShelf } from "@/components/dashboard-shelves";
 import { ErrorBanner } from "@/components/error-banner";
 import { FreeGamesCard } from "@/components/free-games-card";
@@ -95,7 +95,7 @@ function derive(accounts: Account[], now: Date): Stats {
   };
 }
 
-/** Headline numbers across every account, read as one line under the greeting. */
+/** Headline numbers across every account, read as one line under the headline. */
 function summaryLine(stats: Stats): string {
   const parts = [
     `${formatHours(stats.todayEmulated)} emulated today`,
@@ -142,33 +142,23 @@ function LiveLine({ inGame, needYou }: { inGame: number; needYou: number }): Rea
   );
 }
 
-/**
- * Greeting plus how many accounts are live and how many need a human.
- * Rendered once the stream has answered, so the local hour never differs
- * between server and browser.
- */
+/** How many accounts are live and how many things need a human, then the numbers of the day. */
 function Headline({
   accounts,
   stats,
+  needYou,
 }: {
   accounts: Account[];
   stats: Stats | null;
+  needYou: number;
 }): React.JSX.Element {
   return (
     <section className="flex flex-col gap-3">
-      <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] text-balance sm:text-[56px]">
-        {greeting(new Date())}
-        <br />
-        {stats === null ? (
-          "No accounts yet."
-        ) : (
-          <LiveLine inGame={stats.inGame} needYou={accounts.filter(needsAttention).length} />
-        )}
+      <h1 className="text-[44px] leading-[1.05] font-extrabold tracking-[-0.02em] text-balance sm:text-[64px]">
+        {stats === null ? "No accounts yet." : <LiveLine inGame={stats.inGame} needYou={needYou} />}
       </h1>
       {stats && (
-        <p className="text-lg text-muted-foreground tabular-nums sm:text-xl">
-          {summaryLine(stats)}
-        </p>
+        <p className="text-[17px] text-muted-foreground tabular-nums">{summaryLine(stats)}</p>
       )}
       {/* Spoken only when the sentence changes, not on every stream push. */}
       <p aria-live="polite" className="sr-only">
@@ -198,6 +188,9 @@ function FleetDashboard(): React.JSX.Element {
   const router = useRouter();
   const canLink = useCan("linkAccounts");
   const { accounts, error } = useAccountsStream();
+  // Integrations are admin-only, like Settings.
+  const canSeeIntegrations = useCan("manageSettings");
+  const failingIntegrations = useFailingIntegrations(canSeeIntegrations);
   // Who the QR dialog signs in: null for a new account, a username to re-link it.
   const [linkTarget, setLinkTarget] = useState<{ username: string | null } | null>(null);
   const hasAccounts = accounts !== null && accounts.length > 0;
@@ -213,13 +206,15 @@ function FleetDashboard(): React.JSX.Element {
         {accounts === null ? (
           <div aria-hidden className="h-[118px] rounded-tile bg-card motion-safe:animate-pulse" />
         ) : (
-          <Headline accounts={accounts} stats={stats} />
-        )}
-
-        {hasAccounts && (
-          <>
-            <AttentionCard
+          <div className="flex flex-col gap-6">
+            <Headline
               accounts={accounts}
+              stats={stats}
+              needYou={accounts.filter(needsAttention).length + failingIntegrations.length}
+            />
+            <AttentionList
+              accounts={accounts}
+              integrations={failingIntegrations}
               onRelink={
                 canLink
                   ? (account): void => {
@@ -228,6 +223,11 @@ function FleetDashboard(): React.JSX.Element {
                   : null
               }
             />
+          </div>
+        )}
+
+        {hasAccounts && (
+          <>
             <NowPlayingShelf accounts={accounts} />
             <FreeGamesCard accounts={accounts} />
           </>
