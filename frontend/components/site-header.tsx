@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -21,9 +22,19 @@ const NAV = [
 /** Page width shared by the header and every page body. */
 export const PAGE_CONTAINER = "mx-auto w-full max-w-[1320px] px-4 sm:px-8 lg:px-14";
 
-/** The Presence mark: the favicon. */
+/** The Presence mark: the round app icon. */
 export function LogoMark({ className }: { className?: string }): React.JSX.Element {
-  return <span aria-hidden className={cn("brand-mark size-9 shrink-0", className)} />;
+  return (
+    // Already sized for the screen: the PWA icon, served as is.
+    <Image
+      unoptimized
+      src="/icon-192.png"
+      alt=""
+      width={192}
+      height={192}
+      className={cn("size-9 shrink-0", className)}
+    />
+  );
 }
 
 function isActive(href: string, pathname: string): boolean {

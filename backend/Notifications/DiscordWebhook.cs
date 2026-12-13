@@ -8,6 +8,9 @@ internal sealed class DiscordWebhook : IWebhookService
 {
     public const string UrlError = "url must be a Discord webhook URL (https://discord.com/api/webhooks/...)";
 
+    /// <summary>The app icon beside every footer: chat services fetch it themselves, so it must be public.</summary>
+    public const string IconUrl = "https://raw.githubusercontent.com/Neotoxic-off/Presence/master/docs/icon.png";
+
     private const int EmbedsPerMessage = 10;
 
     public string DisplayName => "Discord";
@@ -52,7 +55,7 @@ internal sealed class DiscordWebhook : IWebhookService
         NullIfBlank(spec.Description),
         spec.Color,
         now.ToString("O"),
-        new FooterPayload(spec.FooterText ?? "Presence"),
+        new FooterPayload(spec.FooterText ?? "Presence", IconUrl),
         spec.Url,
         spec.ImageUrl is null ? null : new ImagePayload(spec.ImageUrl),
         spec.ThumbnailUrl is null ? null : new ImagePayload(spec.ThumbnailUrl),
@@ -86,7 +89,7 @@ internal sealed class DiscordWebhook : IWebhookService
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldPayload[]? Fields,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuthorPayload? Author);
 
-    private sealed record FooterPayload(string Text);
+    private sealed record FooterPayload(string Text, [property: JsonPropertyName("icon_url")] string IconUrl);
 
     private sealed record ImagePayload(string Url);
 

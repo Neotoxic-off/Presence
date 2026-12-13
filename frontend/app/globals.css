@@ -289,11 +289,6 @@
   --toast-lift: 4.75rem;
 }
 
-/* Brand mark: the favicon, flat. */
-.brand-mark {
-  background: url("/icon.svg") center / contain no-repeat;
-}
-
 /* Deprecated alias of `text-live` (plain pink, no gradient): only the headline still uses it. */
 .gradient-text {
   color: var(--live);
