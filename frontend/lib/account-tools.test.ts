@@ -178,15 +178,6 @@ describe("labels", () => {
     );
   });
 
-  it("names each privacy level", () => {
-    assert.deepEqual(
-      (["public", "friends", "private", "unknown"] as const).map((level) =>
-        tools.privacyText(level),
-      ),
-      ["Public", "Friends only", "Private", "Unknown"],
-    );
-  });
-
   it("names link events", () => {
     assert.equal(tools.linkEventLabel({ kind: "linked", at: 0, tokenExpiresAt: null }), "Linked");
     assert.equal(

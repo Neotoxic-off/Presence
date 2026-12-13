@@ -7,7 +7,7 @@ import { formatHours } from "@/lib/format";
 import { getPlaytime, sortGames, type PlayedGame, type PlaytimeOrder } from "@/lib/insights-plus";
 import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
-import { TileBadge } from "@/components/game-tile";
+import { ArtBadge } from "@/components/game-tile";
 import { NewsDialog, useUpdatedGames } from "@/components/news-dialog";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { Button } from "@/components/ui/button";
@@ -96,9 +96,15 @@ export function LibraryCard({ username }: { username: string }): React.JSX.Eleme
                   <tr key={game.appId} className="border-t border-divider">
                     <td className="py-2 pr-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <GameCapsule appId={game.appId} className="h-[27px] w-[72px]" />
+                        <span className="relative shrink-0">
+                          <GameCapsule appId={game.appId} className="h-[45px] w-[120px]" />
+                          {updated.has(game.appId) && (
+                            <span className="absolute bottom-1 left-1">
+                              <ArtBadge>Updated</ArtBadge>
+                            </span>
+                          )}
+                        </span>
                         <span className="min-w-0 truncate">{game.name}</span>
-                        {updated.has(game.appId) && <TileBadge tone="neutral">Updated</TileBadge>}
                       </div>
                     </td>
                     <td className="py-2 pr-3 text-[13px] text-muted-foreground">

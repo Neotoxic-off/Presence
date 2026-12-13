@@ -215,6 +215,12 @@ account page also lists its own entries.
   </tr>
 </table>
 
+On a phone, a Visitor sees each linked account's game art first, then its
+hours and achievements; the header stays on one line and every control is a
+44 px touch target.
+
+<p align="center"><img src="docs/screenshots/visitor-phone.png" alt="Visitor view on a phone" width="390"></p>
+
 **Lost the admin password?** Set `RESET_ADMIN_PASSWORD` (15+ characters, and
 `RESET_ADMIN_USER` to pick an admin other than the oldest), restart, sign in
 with it and choose a new one, then remove the variable. A value is applied

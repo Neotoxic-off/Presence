@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, ViewTransition } from "react";
+import { startTransition, useEffect, useState, ViewTransition } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Gamepad2, Moon, Pause, Play, QrCode, Settings, Square, TriangleAlert } from "lucide-react";
 
@@ -84,7 +84,7 @@ function ProfileControl({
     <section aria-labelledby="schedule-heading" className="rounded-lg border border-border bg-card">
       <h2
         id="schedule-heading"
-        className="border-b border-divider px-3.5 py-2.5 text-sm font-semibold"
+        className="border-b border-divider px-3.5 py-2.5 text-[17px] font-semibold"
       >
         Play schedule
       </h2>
@@ -137,7 +137,7 @@ function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
             key={game.appId}
             className="flex items-center gap-3 border-b border-divider px-3 py-2 last:border-b-0"
           >
-            <GameCapsule appId={game.appId} className="h-[27px] w-[72px]" />
+            <GameCapsule appId={game.appId} className="h-[45px] w-[120px]" />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="truncate">{game.name ?? `App ${game.appId}`}</p>
@@ -218,7 +218,7 @@ function HeroActions({
   const busy = pending !== null;
 
   return (
-    <div className="flex w-full items-center gap-2 sm:w-auto">
+    <div className="flex w-full items-center gap-2 sm:w-auto max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
       <Button
         size="icon"
         variant="outline"
@@ -521,7 +521,12 @@ export default function AccountDashboard(): React.JSX.Element {
               <AccountSidebar
                 idPrefix={TABS_ID}
                 value={tab}
-                onChange={setTab}
+                onChange={(next) => {
+                  // A transition, so the group panels cross-fade (see .group-fade).
+                  startTransition(() => {
+                    setTab(next);
+                  });
+                }}
                 hints={{
                   games: String(1 + account.extraAppIds.length),
                   achievements: account.achievements
@@ -531,146 +536,150 @@ export default function AccountDashboard(): React.JSX.Element {
                 toFix={account.checklistToFix.length}
               />
 
-              <div
+              <ViewTransition
                 key={tab}
-                {...tabPanelProps(TABS_ID, tab)}
-                className="flex min-w-0 animate-rise flex-col gap-7"
+                name="account-group"
+                share="group-fade"
+                enter="group-fade"
+                default="none"
               >
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <h2 className="text-[28px] leading-tight font-bold tracking-[-0.01em]">
-                    {SECTION_META[tab].label}
-                  </h2>
-                  {tab === "security" && <FixBadge count={account.checklistToFix.length} />}
-                  <p className="text-[13px] text-muted-foreground">{SECTION_META[tab].intro}</p>
+                <div {...tabPanelProps(TABS_ID, tab)} className="flex min-w-0 flex-col gap-7">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <h2 className="text-[28px] leading-tight font-bold tracking-[-0.01em]">
+                      {SECTION_META[tab].label}
+                    </h2>
+                    {tab === "security" && <FixBadge count={account.checklistToFix.length} />}
+                    <p className="text-[13px] text-muted-foreground">{SECTION_META[tab].intro}</p>
+                  </div>
+
+                  {tab === "overview" && (
+                    <>
+                      <TitledSection title="Stats">
+                        <StatStrip
+                          className="grid-cols-1 sm:grid-cols-3"
+                          stats={[
+                            {
+                              label: "Emulated by Presence",
+                              value: formatHours(account.emulatedMinutes),
+                              hint:
+                                goal === null
+                                  ? "Time announced in-game by this app"
+                                  : `${goal.toFixed(0)} % of the ${account.goalHours} h goal`,
+                            },
+                            {
+                              label: "Total on Steam",
+                              value: steamMinutes === null ? "—" : formatHours(steamMinutes),
+                              hint:
+                                steamMinutes === null
+                                  ? "Available once the account is connected"
+                                  : "Steam playtime for this game, all sources",
+                            },
+                            {
+                              label: "Emulated share",
+                              value: emulatedShare === null ? "—" : `${emulatedShare.toFixed(0)} %`,
+                              hint: "Part of the Steam total added by Presence",
+                            },
+                          ]}
+                        />
+                      </TitledSection>
+                      <TrendChart data={account.daily} title="Last 14 days" />
+                      <EmulatedPerGame account={account} />
+                    </>
+                  )}
+
+                  {tab === "games" && (
+                    <>
+                      <TitledSection title="Announced games and goals">
+                        <Button
+                          variant="outline"
+                          className="self-start"
+                          onClick={() => {
+                            setCatalogOpen(true);
+                          }}
+                        >
+                          <Gamepad2 /> Pick games
+                        </Button>
+                        <GameGoals
+                          key={`${account.appId}-${account.extraAppIds.join(",")}`}
+                          account={account}
+                          onError={setError}
+                        />
+                      </TitledSection>
+                      <TitledSection title="Behaviour schedule">
+                        <ProfileControl
+                          key={`${account.username}-${account.profile}`}
+                          username={account.username}
+                          initial={account.profile}
+                          onError={setError}
+                        />
+                      </TitledSection>
+                      <TitledSection title="Card farming">
+                        <CardFarming
+                          key={String(account.farmCards)}
+                          account={account}
+                          onError={setError}
+                        />
+                      </TitledSection>
+                      <TitledSection title="Library">
+                        <LibraryCard username={account.username} />
+                      </TitledSection>
+                    </>
+                  )}
+
+                  {tab === "achievements" && (
+                    <Achievements
+                      key={account.appId}
+                      username={account.username}
+                      appId={account.appId}
+                      progress={account.achievements}
+                      pinnedApiName={account.pinnedAchievement}
+                      onError={setError}
+                    />
+                  )}
+
+                  {tab === "store" && <StoreSection account={account} onError={setError} />}
+
+                  {tab === "profile" && (
+                    <ProfileSection
+                      account={account}
+                      onPickGames={() => {
+                        setCatalogOpen(true);
+                      }}
+                    />
+                  )}
+
+                  {tab === "security" && (
+                    <SecuritySection
+                      account={account}
+                      onRelink={() => {
+                        setRelinking(true);
+                      }}
+                    />
+                  )}
+
+                  {tab === "health" && (
+                    <>
+                      <TitledSection title="Uptime, 7 days">
+                        <HealthPanel account={account} />
+                      </TitledSection>
+                      <TitledSection title="Connection counters">
+                        <StatStrip
+                          className="grid-cols-2 sm:grid-cols-4"
+                          stats={[
+                            { label: "Connections", value: String(account.counters.connects) },
+                            { label: "Logins", value: String(account.counters.auths) },
+                            { label: "Disconnects", value: String(account.counters.disconnects) },
+                            {
+                              label: "Session conflicts",
+                              value: String(account.counters.sessionConflicts),
+                            },
+                          ]}
+                        />
+                      </TitledSection>
+                    </>
+                  )}
                 </div>
-
-                {tab === "overview" && (
-                  <>
-                    <TitledSection title="Stats">
-                      <StatStrip
-                        className="grid-cols-1 sm:grid-cols-3"
-                        stats={[
-                          {
-                            label: "Emulated by Presence",
-                            value: formatHours(account.emulatedMinutes),
-                            hint:
-                              goal === null
-                                ? "Time announced in-game by this app"
-                                : `${goal.toFixed(0)} % of the ${account.goalHours} h goal`,
-                          },
-                          {
-                            label: "Total on Steam",
-                            value: steamMinutes === null ? "—" : formatHours(steamMinutes),
-                            hint:
-                              steamMinutes === null
-                                ? "Available once the account is connected"
-                                : "Steam playtime for this game, all sources",
-                          },
-                          {
-                            label: "Emulated share",
-                            value: emulatedShare === null ? "—" : `${emulatedShare.toFixed(0)} %`,
-                            hint: "Part of the Steam total added by Presence",
-                          },
-                        ]}
-                      />
-                    </TitledSection>
-                    <TrendChart data={account.daily} title="Last 14 days" />
-                    <EmulatedPerGame account={account} />
-                  </>
-                )}
-
-                {tab === "games" && (
-                  <>
-                    <TitledSection title="Announced games and goals">
-                      <Button
-                        variant="outline"
-                        className="self-start"
-                        onClick={() => {
-                          setCatalogOpen(true);
-                        }}
-                      >
-                        <Gamepad2 /> Pick games
-                      </Button>
-                      <GameGoals
-                        key={`${account.appId}-${account.extraAppIds.join(",")}`}
-                        account={account}
-                        onError={setError}
-                      />
-                    </TitledSection>
-                    <TitledSection title="Behaviour schedule">
-                      <ProfileControl
-                        key={`${account.username}-${account.profile}`}
-                        username={account.username}
-                        initial={account.profile}
-                        onError={setError}
-                      />
-                    </TitledSection>
-                    <TitledSection title="Card farming">
-                      <CardFarming
-                        key={String(account.farmCards)}
-                        account={account}
-                        onError={setError}
-                      />
-                    </TitledSection>
-                    <TitledSection title="Library">
-                      <LibraryCard username={account.username} />
-                    </TitledSection>
-                  </>
-                )}
-
-                {tab === "achievements" && (
-                  <Achievements
-                    key={account.appId}
-                    username={account.username}
-                    appId={account.appId}
-                    progress={account.achievements}
-                    pinnedApiName={account.pinnedAchievement}
-                    onError={setError}
-                  />
-                )}
-
-                {tab === "store" && <StoreSection account={account} onError={setError} />}
-
-                {tab === "profile" && (
-                  <ProfileSection
-                    account={account}
-                    onPickGames={() => {
-                      setCatalogOpen(true);
-                    }}
-                  />
-                )}
-
-                {tab === "security" && (
-                  <SecuritySection
-                    account={account}
-                    onRelink={() => {
-                      setRelinking(true);
-                    }}
-                  />
-                )}
-
-                {tab === "health" && (
-                  <>
-                    <TitledSection title="Uptime, 7 days">
-                      <HealthPanel account={account} />
-                    </TitledSection>
-                    <TitledSection title="Connection counters">
-                      <StatStrip
-                        className="grid-cols-2 sm:grid-cols-4"
-                        stats={[
-                          { label: "Connections", value: String(account.counters.connects) },
-                          { label: "Logins", value: String(account.counters.auths) },
-                          { label: "Disconnects", value: String(account.counters.disconnects) },
-                          {
-                            label: "Session conflicts",
-                            value: String(account.counters.sessionConflicts),
-                          },
-                        ]}
-                      />
-                    </TitledSection>
-                  </>
-                )}
-              </div>
+              </ViewTransition>
             </div>
           </>
         )}

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound } from "lucide-react";
 
 import {
   MAX_KEYS,
@@ -62,8 +61,8 @@ export function KeyRedeemer({
     <Card>
       <CardContent className="space-y-3 p-4 sm:p-5">
         <div>
-          <label htmlFor="cdKeys" className="flex items-center gap-1.5 text-sm font-semibold">
-            <KeyRound className="size-3.5" aria-hidden /> Activate keys
+          <label htmlFor="cdKeys" className="text-[17px] font-semibold">
+            Activate keys
           </label>
           <p id="cdKeysHint" className="mt-1 text-[13px] text-muted-foreground">
             {live

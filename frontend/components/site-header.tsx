@@ -45,17 +45,31 @@ function isActive(href: string, pathname: string): boolean {
   return pathname.startsWith(href) || (href === "/manage" && pathname.startsWith("/accounts"));
 }
 
-function NavLinks({ accountCount }: { accountCount: number | undefined }): React.JSX.Element {
-  const pathname = usePathname();
+/** The tabs this role may open. */
+function useNav(): typeof NAV {
   const role = useMe()?.role;
+  // Until the role is known every tab shows, except Fleet, which only an Admin ever sees:
+  // the backend refuses what the role cannot do.
+  return NAV.filter((item) =>
+    role === undefined ? item.href !== "/admin" : canOpen(role, item.href),
+  );
+}
+
+/** Tabs a phone keeps in the header; the rest move into the user menu so the header stays on one line. */
+const PHONE_TABS = 2;
+
+function NavLinks({
+  items,
+  accountCount,
+}: {
+  items: typeof NAV;
+  accountCount: number | undefined;
+}): React.JSX.Element {
+  const pathname = usePathname();
 
   return (
     <nav aria-label="Main" className="scroll-x flex min-w-0 items-center gap-1.5 p-1">
-      {/* Until the role is known every tab shows, except Fleet, which only an Admin ever sees:
-          the backend refuses what the role cannot do. */}
-      {NAV.filter((item) =>
-        role === undefined ? item.href !== "/admin" : canOpen(role, item.href),
-      ).map((item) => {
+      {items.map((item, index) => {
         const active = isActive(item.href, pathname);
 
         return (
@@ -64,7 +78,9 @@ function NavLinks({ accountCount }: { accountCount: number | undefined }): React
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "shrink-0 rounded-full px-4 py-2 text-[15px] transition-colors duration-base ease-out-expo sm:px-[18px]",
+              // 44 px tall on a phone, the smallest comfortable touch target.
+              index >= PHONE_TABS && "max-sm:hidden",
+              "inline-flex min-h-11 shrink-0 items-center rounded-full px-3 py-2 text-[15px] transition-colors duration-base ease-out-expo sm:min-h-0 sm:px-[18px]",
               active
                 ? "bg-foreground font-bold text-background"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -118,6 +134,7 @@ export function SiteHeader({ crumb, accountCount }: SiteHeaderProps): React.JSX.
   const me = useMe();
   const fleet = me === null || can(me.role, "viewFleet");
   const count = useAccountCount(fleet ? accountCount : null);
+  const nav = useNav();
 
   return (
     <header className="sticky top-0 z-10">
@@ -126,23 +143,25 @@ export function SiteHeader({ crumb, accountCount }: SiteHeaderProps): React.JSX.
         aria-hidden
         className="absolute inset-x-0 top-0 -bottom-6 -z-10 bg-background/70 [mask-image:linear-gradient(to_bottom,black_55%,transparent)] backdrop-blur-md"
       />
-      <div className={cn(PAGE_CONTAINER, "flex h-[72px] items-center gap-3 sm:gap-5")}>
+      <div className={cn(PAGE_CONTAINER, "flex h-[72px] items-center gap-2 sm:gap-5")}>
         <Link
           href="/"
-          className="flex shrink-0 items-center gap-3 rounded-full text-xl font-bold"
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-3 rounded-full text-xl font-bold"
           aria-label="Presence home"
         >
           <LogoMark />
           <span className="hidden xs:inline">Presence</span>
         </Link>
-        <NavLinks accountCount={count} />
+        <NavLinks items={nav} accountCount={count} />
         {crumb && (
           <span className="ml-auto hidden min-w-0 truncate text-muted-foreground md:block">
             {crumb}
           </span>
         )}
-        <NotificationBell className={cn(!crumb && "ml-auto", "max-md:ml-auto")} />
-        <UserMenu />
+        <NotificationBell
+          className={cn(!crumb && "ml-auto", "max-md:ml-auto max-sm:[&>button]:size-11")}
+        />
+        <UserMenu phonePages={nav.slice(PHONE_TABS)} />
       </div>
     </header>
   );

@@ -24,7 +24,7 @@ export function WishlistCard({ username }: { username: string }): React.JSX.Elem
                   key={game.appId}
                   className="flex items-center gap-3 border-b border-divider py-2 last:border-b-0"
                 >
-                  <GameCapsule appId={game.appId} className="h-[27px] w-[72px]" />
+                  <GameCapsule appId={game.appId} className="h-[45px] w-[120px]" />
                   <span className="min-w-0 flex-1 truncate text-sm">{game.name}</span>
                   {game.finalPrice !== null && (
                     <span className="shrink-0 text-[13px] tabular-nums">

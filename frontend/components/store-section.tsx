@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { Gift, Sparkles } from "lucide-react";
+import { Gift } from "lucide-react";
 
 import type { Account } from "@/lib/api";
 import { isLive } from "@/lib/account-summary";
@@ -22,12 +22,17 @@ import { StoreLicensesCard } from "@/components/store-licenses-card";
 import { TitledSection } from "@/components/titled-section";
 import { WishlistCard } from "@/components/wishlist-card";
 import { Button } from "@/components/ui/button";
+import { ImageFallback } from "@/components/ui/image-fallback";
 
 function ItemImage({ item }: { item: FreePointsItem }): React.JSX.Element {
   const [failed, setFailed] = useState(false);
 
   if (item.imageUrl === null || failed) {
-    return <span aria-hidden className="size-10 shrink-0 rounded-md bg-background" />;
+    return (
+      <ImageFallback className="size-10 rounded-md bg-background">
+        <Gift />
+      </ImageFallback>
+    );
   }
   return (
     // Steam CDN artwork, already sized for the shop: served as is.
@@ -67,7 +72,7 @@ function PointsCard({ username }: { username: string }): React.JSX.Element {
   }
 
   return (
-    <InsightCard id="steam-points-heading" title="Points Shop" icon={<Sparkles />} load={load}>
+    <InsightCard id="steam-points-heading" title="Points Shop" load={load}>
       {(points) => (
         <>
           <p className="flex items-baseline gap-1.5">

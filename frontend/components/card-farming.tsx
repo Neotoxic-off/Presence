@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Layers } from "lucide-react";
 
 import { updateAccount, type Account } from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -59,9 +58,7 @@ export function CardFarming({
       <CardContent className="space-y-3 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-sm font-semibold">
-              <Layers className="size-3.5" /> Card drops
-            </p>
+            <p className="text-[17px] font-semibold">Card drops</p>
             <p className="mt-1 text-[13px] text-muted-foreground">{farmStatus(enabled, account)}</p>
           </div>
           <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
@@ -78,7 +75,7 @@ export function CardFarming({
           <ul className="max-h-48 space-y-2 overflow-y-auto pr-1">
             {drops.map((game) => (
               <li key={game.appId} className="flex items-center gap-3">
-                <GameCapsule appId={game.appId} className="h-[27px] w-[72px]" />
+                <GameCapsule appId={game.appId} className="h-[45px] w-[120px]" />
                 <a
                   href={`https://store.steampowered.com/app/${game.appId}`}
                   target="_blank"

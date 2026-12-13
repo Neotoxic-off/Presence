@@ -135,7 +135,7 @@ export function MenuItem({
         onClick?.(event);
       }}
       className={cn(
-        "flex h-8 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
+        "flex h-8 w-full items-center gap-2.5 max-sm:h-11 rounded-sm px-2 text-left text-[13px] transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
         destructive
           ? "text-destructive hover:bg-destructive/10"
           : "text-foreground hover:bg-secondary",

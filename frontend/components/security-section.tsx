@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  CircleCheck,
-  CircleHelp,
-  ExternalLink,
-  History,
-  ListChecks,
-  QrCode,
-  TriangleAlert,
-} from "lucide-react";
+import { CircleCheck, CircleHelp, ExternalLink, QrCode, TriangleAlert } from "lucide-react";
 
 import type { Account } from "@/lib/api";
 import {
@@ -91,7 +83,7 @@ function ChecklistCard({ username }: { username: string }): React.JSX.Element {
   const now = new Date();
 
   return (
-    <InsightCard id="account-checklist-heading" title="Checklist" icon={<ListChecks />} load={load}>
+    <InsightCard id="account-checklist-heading" title="Checklist" load={load}>
       {(checklist) => (
         <>
           <p className="flex items-baseline justify-between gap-3 text-[13px] text-muted-foreground">
@@ -142,7 +134,7 @@ function LinksCard({
   const now = new Date();
 
   return (
-    <InsightCard id="account-links-heading" title="Linking" icon={<History />} load={load}>
+    <InsightCard id="account-links-heading" title="Linking" load={load}>
       {(events) => (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">

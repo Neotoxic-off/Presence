@@ -182,6 +182,20 @@
   animation-timing-function: var(--ease-in-out);
 }
 
+/* Account sidebar groups: a short cross-fade in place, nothing slides. */
+::view-transition-group(.group-fade) {
+  animation-duration: 160ms;
+  animation-timing-function: var(--ease-in-out);
+}
+
+::view-transition-old(.group-fade) {
+  animation: 100ms var(--ease-in-out) both fade reverse;
+}
+
+::view-transition-new(.group-fade) {
+  animation: 160ms var(--ease-out-expo) 40ms both fade;
+}
+
 /* Setup wizard steps (the enter/exit types of its <ViewTransition>): forward slides left, back slides right. */
 ::view-transition-old(.step-forward),
 ::view-transition-old(.step-back) {

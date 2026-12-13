@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { KeyRound, LogOut, Smartphone } from "lucide-react";
 
 import { toast } from "@/lib/toast";
@@ -11,9 +12,15 @@ import { ChangePasswordForm } from "@/components/change-password-form";
 import { PhoneNotifications } from "@/components/phone-notifications";
 import { signOut, useMe } from "@/components/session-gate";
 
+interface UserMenuProps {
+  /** Header tabs a phone has no room for, listed first in the menu there. */
+  readonly phonePages: readonly { href: string; label: string }[];
+}
+
 /** Who is signed in, with the own password change, phone notifications and the sign-out. */
-export function UserMenu(): React.JSX.Element {
+export function UserMenu({ phonePages }: UserMenuProps): React.JSX.Element {
   const me = useMe();
+  const router = useRouter();
   const [changing, setChanging] = useState(false);
   const [phone, setPhone] = useState(false);
 
@@ -26,7 +33,7 @@ export function UserMenu(): React.JSX.Element {
             size="sm"
             variant="ghost"
             aria-label={me ? `Account: ${me.username}, ${me.role}` : "Account"}
-            className="shrink-0 gap-2 pl-1"
+            className="shrink-0 gap-2 pl-1 max-sm:size-11 max-sm:justify-center max-sm:p-0"
           >
             <span
               aria-hidden
@@ -47,6 +54,17 @@ export function UserMenu(): React.JSX.Element {
             <MenuSeparator />
           </>
         )}
+        {phonePages.map((page) => (
+          <MenuItem
+            key={page.href}
+            className="sm:hidden"
+            onClick={() => {
+              router.push(page.href);
+            }}
+          >
+            {page.label}
+          </MenuItem>
+        ))}
         <MenuItem
           onClick={() => {
             setChanging(true);
