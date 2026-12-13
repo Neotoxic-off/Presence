@@ -184,7 +184,7 @@ export interface CardDropGame {
   dropsRemaining: number;
 }
 
-const TOKEN_STATES = ["missing", "ok", "expiring", "expired"] as const;
+export const TOKEN_STATES = ["missing", "ok", "expiring", "expired"] as const;
 
 export type TokenState = (typeof TOKEN_STATES)[number];
 

@@ -197,5 +197,6 @@ internal static class PresenceApi
         app.MapWebhookEndpoints();
         app.MapNotificationEndpoints();
         app.MapSetupEndpoints();
+        app.MapMetricsEndpoints();
     }
 }

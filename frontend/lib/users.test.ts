@@ -42,6 +42,7 @@ describe("can", () => {
     ["changeLibrary", [false, false, true]],
     ["clearDiscoveryQueue", [false, false, true]],
     ["editProfile", [false, false, true]],
+    ["viewMetrics", [false, false, true]],
   ];
 
   for (const [capability, allowed] of matrix) {
@@ -67,6 +68,8 @@ describe("canOpen", () => {
     ["Operator", "/settings", false],
     ["Admin", "/settings", true],
     [undefined, "/settings", false],
+    ["Operator", "/admin", false],
+    ["Admin", "/admin", true],
   ];
 
   for (const [role, path, expected] of cases) {

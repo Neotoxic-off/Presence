@@ -181,5 +181,29 @@ public sealed class SessionStoreTests : IDisposable
         Assert.Null(Open().Resolve("anything"));
     }
 
+    [Fact]
+    public void ActiveCount_LeavesOutARevokedSession()
+    {
+        SessionStore store = Open();
+        string revoked = store.Create(_user);
+        store.Create(_user);
+        store.Create(_user);
+
+        store.Revoke(revoked);
+
+        Assert.Equal(2, store.ActiveCount());
+    }
+
+    [Fact]
+    public void ActiveCount_AfterTheIdleTimeout_IsZero()
+    {
+        SessionStore store = Open();
+        store.Create(_user);
+
+        _clock.Advance(SessionStore.IdleTimeout);
+
+        Assert.Equal(0, store.ActiveCount());
+    }
+
     private SessionStore Open() => new(StorePath, _users, _clock, Logger.None);
 }
