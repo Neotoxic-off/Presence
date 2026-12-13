@@ -19,7 +19,8 @@ internal static class AuditEndpoints
 
     private const string NoRoute = "(no route)";
     private const string SignInItem = "presence:audit-sign-in";
-    private const int MaxRouteValueLength = 64;
+    private const string TargetNameItem = "presence:audit-target-name";
+    private const int MaxValueLength = 64;
     private const int MaxPage = AuditLog.MaxEntries / AuditLog.PageSize;
 
     public static IServiceCollection AddAuditServices(this IServiceCollection services, PresenceOptions options) =>
@@ -70,6 +71,14 @@ internal static class AuditEndpoints
     public static void AttributeSignIn(HttpContext context, UserRecord? user) =>
         context.Items[SignInItem] = new SignInAttempt(user);
 
+    /// <summary>
+    /// Names what a write acted on (a user, a token, an integration) when the
+    /// route only holds an id or nothing; the endpoint passes a name it checked
+    /// or looked up, never a secret.
+    /// </summary>
+    public static void NameTarget(HttpContext context, string name) =>
+        context.Items[TargetNameItem] = Bounded(name);
+
     private static bool IsWrite(string method) =>
         HttpMethods.IsPost(method) || HttpMethods.IsPut(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
 
@@ -91,7 +100,8 @@ internal static class AuditEndpoints
             RouteValueOf(values, "username"),
             RouteValueOf(values, "id"),
             status,
-            ClientOf(AuthEndpoints.ClientOf(context.Request)));
+            ClientOf(AuthEndpoints.ClientOf(context.Request)),
+            context.Items[TargetNameItem] as string);
     }
 
     private static (string UserId, string Username, string Role, string Via) ActorOf(HttpContext context)
@@ -113,11 +123,11 @@ internal static class AuditEndpoints
             : (Unknown, Unknown, string.Empty, string.Empty);
     }
 
-    /// <summary>Route values come from the URL: bounded, so a crafted path cannot bloat the file.</summary>
     private static string? RouteValueOf(RouteValueDictionary values, string name) =>
-        values.TryGetValue(name, out object? value) && value is string text
-            ? text[..Math.Min(text.Length, MaxRouteValueLength)]
-            : null;
+        values.TryGetValue(name, out object? value) && value is string text ? Bounded(text) : null;
+
+    /// <summary>Values come from the URL or a body: bounded, so a crafted request cannot bloat the file.</summary>
+    private static string Bounded(string text) => text[..Math.Min(text.Length, MaxValueLength)];
 
     private static string ClientOf(string? address) =>
         IPAddress.TryParse(address, out IPAddress? parsed) ? parsed.ToString() : Unknown;

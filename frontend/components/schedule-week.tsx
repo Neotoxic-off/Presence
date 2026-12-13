@@ -4,7 +4,7 @@ import type { BehaviorProfile } from "@/lib/api";
 import { getSchedulePreview, weekdayOf, type ScheduleDay } from "@/lib/account-tools";
 import { useInsight } from "@/components/steam-insight-card";
 
-/** The account's next 7 UTC days under every profile; empty while loading or failed. */
+/** The account's next 7 local days under every profile; empty while loading or failed. */
 export function useScheduleWeek(username: string): ScheduleDay[] {
   const { insight } = useInsight(username, getSchedulePreview);
   return insight.state === "ready" ? insight.value : [];

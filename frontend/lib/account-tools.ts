@@ -71,7 +71,7 @@ export interface Profile {
   privacy: ProfilePrivacy | null;
 }
 
-/** In-game hours of one UTC day ("2026-12-13") under each behavior profile. */
+/** In-game hours of one day ("2026-12-13") in the viewer's time zone under each behavior profile. */
 export interface ScheduleDay {
   date: string;
   hours: Record<BehaviorProfile, number>;
@@ -158,9 +158,10 @@ export function getProfile(username: string): Promise<Profile> {
   return getJson(username, "profile", isProfile);
 }
 
-/** The next 7 UTC days, today first. */
+/** The next 7 days in the browser's time zone, today first. */
 export function getSchedulePreview(username: string): Promise<ScheduleDay[]> {
-  return getJson(username, "schedule-preview", isSchedulePreview);
+  const timeZone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return getJson(username, `schedule-preview?timeZone=${timeZone}`, isSchedulePreview);
 }
 
 /** "Human · ~5 h/day" from the week's mean; the bare label while the week is unknown. */
@@ -174,7 +175,7 @@ export function profileOptionLabel(
   return `${label} · ~${String(Math.round(mean))} h/day`;
 }
 
-/** "Mon" for "2026-12-14": the day is UTC, so it is read in UTC. */
+/** "Mon" for "2026-12-14": a calendar date, so it is parsed and named at the same offset. */
 export function weekdayOf(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {
     weekday: "short",

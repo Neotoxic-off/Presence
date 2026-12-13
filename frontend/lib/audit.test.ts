@@ -33,6 +33,7 @@ const ENTRY: audit.AuditEntry = {
   target: null,
   status: 200,
   client: "203.0.113.10",
+  targetName: null,
 };
 
 const PAGE: audit.AuditPage = { entries: [ENTRY], total: 1, page: 1, pageSize: 50 };
@@ -107,6 +108,17 @@ describe("audit labels", () => {
     [{ route: "/api/auth/login", account: null }, "Signed in"],
     [{ route: "/api/auth/login", account: null, status: 401 }, "Failed to sign in"],
     [{ route: "/api/users/", account: null }, "Created a user"],
+    [{ route: "/api/users/", account: null, targetName: "sam" }, "Created user sam"],
+    [
+      { method: "DELETE", route: "/api/users/{id}", target: "gone", targetName: "kim" },
+      "Deleted user kim",
+    ],
+    [{ route: "/api/tokens/", targetName: "ci" }, "Created API token ci"],
+    [{ route: "/api/tokens/" }, "Created an API token"],
+    [{ route: "/api/settings/webhooks/", targetName: "Discord" }, "Added integration Discord"],
+    [{ route: "/api/settings/webhooks/" }, "Added an integration"],
+    [{ route: "/api/links/", targetName: "alice" }, "Started a QR link for alice"],
+    [{ route: "/api/links/" }, "Started a QR link"],
     [{ method: "PUT", route: "/api/users/{id}", target: "u2" }, "Changed user sam"],
     [{ route: "/api/users/{id}/reset-password", target: "u2" }, "Reset the password of user sam"],
     [{ method: "DELETE", route: "/api/users/{id}", target: "gone" }, "Deleted a user"],

@@ -88,7 +88,7 @@ internal static class WebhookEndpoints
         group.MapPost("/{id}/test", TestAsync);
     }
 
-    private static IResult Create(NewWebhookRequest request, WebhookStore webhooks)
+    private static IResult Create(NewWebhookRequest request, HttpContext http, WebhookStore webhooks)
     {
         WebhookKind kind = request.Kind ?? WebhookKind.Discord;
         string name = request.Name?.Trim() ?? string.Empty;
@@ -103,6 +103,8 @@ internal static class WebhookEndpoints
         {
             return Results.BadRequest(new { error = problem });
         }
+
+        AuditEndpoints.NameTarget(http, name);
 
         return webhooks.Add(kind, name, settings) switch
         {

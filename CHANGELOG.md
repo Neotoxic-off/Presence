@@ -52,3 +52,6 @@ First numbered version.
   shifts between pages.
 - Several page-level visual glitches (bell, audit log, home, Fleet,
   Settings).
+- Profile hours per day follow your own time zone, not UTC.
+- The audit log names the user, token or integration an action was about.
+- Every control on the account page is large enough to tap on a phone.
