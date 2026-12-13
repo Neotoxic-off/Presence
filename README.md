@@ -33,12 +33,51 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   ones you don't know, and get a Discord alert on any new sign-in. Steam Guard,
   Family View, VAC bans, limited status and wallet at a glance.
 - **Family sharing aware.** Lists your Steam Family and warns when an account
-  idles a borrowed game, which would lock its owner out.
+  idles a borrowed game, which would lock its owner out. While a family member
+  plays a borrowed game, Presence stops idling it and resumes once they stop;
+  members joining or leaving and sharing changes are notified.
+- **Level and badges.** Steam level, XP to the next level, the community badge
+  and which card sets are complete or partial, with a "level up" alert.
+- **Privacy check.** Shows the profile, game details, inventory and friends
+  privacy, and says when other people cannot see the hours or the inventory.
+- **Discovery queue.** Clears the store's discovery queue on demand, or daily
+  per account (off by default). Sale rewards depend on Valve's current rules.
+- **Live player counts.** "12 k playing" under each game in Now playing.
+- **Key activation.** Paste up to 10 Steam keys on an account's **Games** tab
+  and see, per key, what Steam did: activated (with its games), already
+  owned, invalid, already used, region locked or rate limited. Presence stops
+  after 3 failed keys in a row and pauses that account for an hour, so Steam
+  never locks it out. Keys are shown and logged masked, never stored.
+- **What waits on Steam.** Pending gifts, friend and family invites, trade
+  offers and mobile confirmations show as a badge in the accounts table and as
+  links to the right Steam page on the account page (counts only, no sender).
+- **Steam's own bell, mirrored.** Each new Steam notification (gift, friend
+  invite, trade offer, comment, new item, wishlist sale, family request...)
+  becomes one Presence notification on its account; the first read of an
+  account is remembered silently, and nothing is marked read on Steam.
+- **Pings.** "Card dropped" while farming (at most one per account every 5
+  minutes, and the drops left re-read at once), and "New message on
+  _account_ from _friend_" for private messages, at most one per
+  conversation every 10 minutes. The message text is left out unless the
+  account opts in ("Quote private messages in pings"); messages are never
+  marked read.
+- **Wishlist sales.** Each account's wishlist is checked every few hours in its
+  own store region; a new discount rings the bell and Discord, with a louder
+  alert when a wishlisted game goes 100 % off.
+- **Patch notes and playtime.** Games played in the last two weeks list their
+  last-played date, two-week and total hours; a game patched this week shows
+  "Updated", with its patch notes one click away. A game an account idles
+  notifies on each new patch.
+- **Health tab.** Uptime and reconnects over 7 days, a connected / backing off
+  / disconnected timeline, last error, session conflicts, token countdown and
+  the last claim.
 - **QR sign-in only.** Accounts join by scanning a QR code with the Steam
   mobile app. Presence never asks for, nor stores, a password.
 - **Notifications.** Unlocks, free games, new sign-ins, expiring tokens and a
-  daily recap, posted to every Discord webhook set on the **Settings** page (up
-  to 10) and listed under the bell in the header.
+  daily recap, sent to every integration set on the **Settings** page (up to
+  10: Discord, Slack, Microsoft Teams, Telegram, ntfy, Gotify, Pushover or any
+  webhook) and listed under the bell in the header. See
+  [Notifications](#notifications).
 - **Human schedules.** Behavior profiles that take breaks like a real player.
 - **No game process.** Presence speaks the Steam protocol directly; no game
   is ever launched or touched.
@@ -51,7 +90,7 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
 
 ![Notifications under the bell in the header](docs/screenshots/notifications.png)
 
-![Settings page with Discord webhooks](docs/screenshots/settings.png)
+![Settings page with integrations](docs/screenshots/settings.png)
 
 ## Quick start
 
@@ -93,7 +132,64 @@ To build from source instead: clone the repository, copy `.env.example` to
 create a *Docker Compose* app from this repository, paste `.env.example` into
 the *Environment* tab, set `ADMIN_KEY`, and deploy.
 
-Discord webhooks and backup / restore live on the **Settings** page.
+Integrations and backup / restore live on the **Settings** page.
+
+## Notifications
+
+On **Settings**, press **Add integration**, pick a service and fill in only
+what it needs; each field says where to find its value. **Test** sends a sample
+message, the switch pauses an integration, and each row shows how its last
+delivery went (time, and a short reason such as `HTTP 404` when it failed).
+Every notification goes to every enabled integration; one failing service
+never holds back the others.
+
+| Service | What it needs | How it looks |
+|---|---|---|
+| Discord | Channel webhook URL | Rich embeds |
+| Slack | Incoming webhook URL (`hooks.slack.com/services/…`) | Block Kit with a colour bar |
+| Microsoft Teams | Workflows webhook URL ("Post to a channel when a webhook request is received") | Adaptive Card |
+| Telegram | Bot token from @BotFather and a chat id | HTML message with a game art preview |
+| ntfy | Server (ntfy.sh or your own), topic, optional access token | Markdown push with priority and click link |
+| Gotify | Server and app token | Markdown push with click link and image |
+| Pushover | API token and user key | HTML push |
+| Webhook | Any URL; signing optional | JSON POST, see below |
+
+Discord, Slack, Teams, Telegram and Pushover need https; ntfy, Gotify and the
+generic webhook also accept http, for a server on your LAN. Long messages are
+shortened to each service's limits.
+
+### Generic webhook
+
+Each notification batch is one `POST` with `Content-Type: application/json`:
+
+```json
+{
+  "version": 1,
+  "source": "presence",
+  "sentAt": "2026-12-01T12:00:00.0000000+00:00",
+  "notifications": [
+    {
+      "title": "Portal",
+      "description": "Free on **[Epic](https://store.epicgames.com/…)** until 12 Dec 2026, 16:00 UTC.",
+      "level": "warning",
+      "color": "#E67E22",
+      "url": "https://store.steampowered.com/app/400",
+      "imageUrl": "https://cdn.akamai.steamstatic.com/steam/apps/400/header.jpg",
+      "author": { "name": "alice", "avatarUrl": "https://…", "url": "https://steamcommunity.com/…" },
+      "fields": [{ "name": "Hours", "value": "**12**", "inline": true }],
+      "footer": "Presence",
+      "timestamp": "2026-12-01T12:00:00.0000000+00:00"
+    }
+  ]
+}
+```
+
+`level` is `success`, `info`, `warning` or `error`; `description` and field
+values are Markdown (`**bold**`, `[text](url)`); `url`, `imageUrl` and `author`
+are left out when unset. With **Sign each request** on, Presence generates a
+secret, shows it once, and adds `X-Presence-Signature: sha256=<hex>`: the
+HMAC-SHA256 of the raw body with that secret. Compare it in constant time
+before trusting a request.
 
 ## Configuration
 
@@ -101,9 +197,9 @@ Discord webhooks and backup / restore live on the **Settings** page.
 |---|---|---|
 | `ADMIN_KEY` | **required** | Login key, at least 16 characters |
 | `PRESENCE_PORT` | `1010` | Port of the web UI when built from source (with the image, edit `ports:`) |
-| `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" webhook, on the first start of a version with the Settings page; ignored after that |
+| `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" Discord integration, on the first start of a version with the Settings page; ignored after that |
 | `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games and DLC on from the start (free Points Shop items are always claimed) |
-| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens |
+| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens and integration secrets |
 
 All data lives in the `presence-data` volume.
 
@@ -116,9 +212,11 @@ All data lives in the `presence-data` volume.
   cookie. Failed logins are rate-limited and writes are CSRF-checked.
 - Accounts are added only by QR code, approved in the owner's Steam mobile
   app: a leaked password cannot put an account into Presence.
-- Refresh tokens and Discord webhook URLs are encrypted at rest (AES-256-GCM).
-  A webhook URL is never shown again once saved. Backups need the same secrets
-  key to restore elsewhere.
+- Refresh tokens and integration secrets (webhook URLs, bot and app tokens,
+  user keys, signing secrets) are encrypted at rest (AES-256-GCM). They are
+  never shown again once saved, nor written to the logs; posts follow no
+  redirect. Backups carry the integrations (older backups still restore) and
+  need the same secrets key to restore elsewhere.
 
 ## Disclaimer
 

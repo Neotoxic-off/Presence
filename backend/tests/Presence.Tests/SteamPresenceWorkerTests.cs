@@ -58,6 +58,7 @@ public sealed class SteamPresenceWorkerTests : IDisposable
             new GameNameResolver(Path.Combine(_directory, "gamenames.json"), _http.CreateClient(string.Empty), Logger.None),
             _events,
             new AchievementRates(_http, _clock, Logger.None),
+            _clock,
             Logger.None);
     }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { runLinkSession, type LinkClient, type LinkView } from "./account-link.ts";
+import { linkedText, runLinkSession, type LinkClient, type LinkView } from "./account-link.ts";
 import { ApiError, type LinkProgress, type LinkStart } from "./api.ts";
 
 const QR_1 = "data:image/png;base64,AAA";
@@ -250,4 +250,18 @@ describe("runLinkSession", () => {
 
     assert.deepEqual(test.calls, ["start new", "cancel s1"]);
   });
+});
+
+describe("linkedText", () => {
+  const cases: [readonly string[], string][] = [
+    [[], "Account linked."],
+    [["alice"], "Linked alice."],
+    [["alice", "bob"], "Linked alice and bob."],
+    [["alice", "bob", "carol"], "Linked alice, bob and carol."],
+  ];
+  for (const [usernames, expected] of cases) {
+    it(`${String(usernames.length)} account(s) → ${expected}`, () => {
+      assert.equal(linkedText(usernames), expected);
+    });
+  }
 });

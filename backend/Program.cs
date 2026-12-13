@@ -3,7 +3,9 @@ using Presence.Api;
 using Presence.Configuration;
 using Presence.Security;
 using Presence.Steam;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
+using Presence.Steam.Progress;
 using System.Threading.RateLimiting;
 using Serilog;
 using Serilog.Events;
@@ -111,6 +113,10 @@ internal static class Program
                 _ = freeDlc.RunAsync(() => freeGames.AutoClaim, app.Lifetime.ApplicationStopping);
                 _ = app.Services.GetRequiredService<PicsPromoWatcher>().RunAsync(app.Lifetime.ApplicationStopping);
                 _ = insights.RunAsync(app.Lifetime.ApplicationStopping);
+                app.Services.StartInsightsPlus(manager, accounts, app.Lifetime.ApplicationStopping);
+                _ = app.Services.GetRequiredService<SteamBellWatcher>().RunAsync(app.Lifetime.ApplicationStopping);
+                app.Services.GetRequiredService<ProgressWatcher>().RunAsync(app.Lifetime.ApplicationStopping)
+                    .LogFailure(Log.ForContext<ProgressWatcher>(), "Steam progress checks stopped on an error");
             });
 
             app.Lifetime.ApplicationStopping.Register(() =>
