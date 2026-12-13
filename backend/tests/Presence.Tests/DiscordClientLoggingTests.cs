@@ -12,7 +12,7 @@ namespace Presence.Tests;
 
 /// <summary>
 /// A webhook URL carries its token in the path, which the default HTTP client
-/// logging writes out in full: the Discord client must log no URL at all.
+/// logging writes out in full: the integrations client must log no URL at all.
 /// </summary>
 public sealed class DiscordClientLoggingTests : IDisposable
 {
@@ -22,9 +22,24 @@ public sealed class DiscordClientLoggingTests : IDisposable
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
-    [Fact]
-    public async Task Posting_ToAWebhook_LogsNoPartOfItsUrl()
+    private const string BotToken = "123456789:AAH-bot-token-must-not-be-logged-x";
+
+    private static readonly (WebhookKind Kind, WebhookSettings Settings, string Secret)[] Integrations =
+    [
+        (WebhookKind.Discord, new(Url: $"https://discord.com/api/webhooks/1/{Token}"), Token),
+        (WebhookKind.Slack, new(Url: $"https://hooks.slack.com/services/T/B/{Token}"), Token),
+        (WebhookKind.Teams, new(Url: $"https://prod-1.westus.logic.azure.com/workflows/x?sig={Token}"), Token),
+        (WebhookKind.Telegram, new(Token: BotToken, ChatId: "1"), BotToken),
+        (WebhookKind.Generic, new(Url: $"https://hooks.test/{Token}"), Token),
+    ];
+
+    public static TheoryData<int> IntegrationIndexes => new(Enumerable.Range(0, Integrations.Length));
+
+    [Theory]
+    [MemberData(nameof(IntegrationIndexes))]
+    public async Task Posting_ToAnIntegration_LogsNoPartOfItsUrl(int index)
     {
+        (WebhookKind kind, WebhookSettings settings, string secret) = Integrations[index];
         using CapturingLoggerProvider logs = new();
         StubHttp discord = new(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
         ServiceCollection services = new();
@@ -32,12 +47,12 @@ public sealed class DiscordClientLoggingTests : IDisposable
         services.AddPresenceServices(Options(), new SecretCipher("test-key", Serilog.Core.Logger.None));
         services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(discord.CreateHandler));
         await using ServiceProvider provider = services.BuildServiceProvider();
-        _ = provider.GetRequiredService<WebhookStore>().Add("Main", $"https://discord.com/api/webhooks/1/{Token}");
+        _ = provider.GetRequiredService<WebhookStore>().Add(kind, "Main", settings);
 
         await provider.GetRequiredService<DiscordNotifier>().SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Gray)]);
 
         Assert.Single(discord.Requests);
-        Assert.DoesNotContain(logs.Messages, message => message.Contains(Token, StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Messages, message => message.Contains(secret, StringComparison.Ordinal));
     }
 
     private PresenceOptions Options() => new()

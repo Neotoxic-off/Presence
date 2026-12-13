@@ -29,7 +29,20 @@ internal static class PresenceApi
             hostFiltering => hostFiltering.AllowedHosts = ["localhost", "127.0.0.1"]);
         services.AddHttpClient();
         // The default client logging writes each URL, and a webhook URL holds its token in the path.
-        services.AddHttpClient(DiscordNotifier.HttpClientName).RemoveAllLoggers();
+        // No redirects: a post (and its auth header) must reach the host that was checked, or nowhere.
+        services.AddHttpClient(DiscordNotifier.HttpClientName)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler((handler, _) =>
+            {
+                if (handler is SocketsHttpHandler sockets)
+                {
+                    sockets.AllowAutoRedirect = false;
+                }
+                else if (handler is HttpClientHandler client)
+                {
+                    client.AllowAutoRedirect = false;
+                }
+            });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(cipher);
