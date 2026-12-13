@@ -28,7 +28,16 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   ones you don't know, and get a Discord alert on any new sign-in. Steam Guard,
   Family View, VAC bans, limited status and wallet at a glance.
 - **Family sharing aware.** Lists your Steam Family and warns when an account
-  idles a borrowed game, which would lock its owner out.
+  idles a borrowed game, which would lock its owner out. While a family member
+  plays a borrowed game, Presence stops idling it and resumes once they stop;
+  members joining or leaving and sharing changes are notified.
+- **Level and badges.** Steam level, XP to the next level, the community badge
+  and which card sets are complete or partial, with a "level up" alert.
+- **Privacy check.** Shows the profile, game details, inventory and friends
+  privacy, and says when other people cannot see the hours or the inventory.
+- **Discovery queue.** Clears the store's discovery queue on demand, or daily
+  per account (off by default). Sale rewards depend on Valve's current rules.
+- **Live player counts.** "12 k playing" under each game in Now playing.
 - **Key activation.** Paste up to 10 Steam keys on an account's **Games** tab
   and see, per key, what Steam did: activated (with its games), already
   owned, invalid, already used, region locked or rate limited. Presence stops

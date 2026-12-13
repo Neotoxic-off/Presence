@@ -119,6 +119,7 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<PerAccountStore<CredentialTimes>>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InsightsWatcher>()));
+        services.AddProgressServices(dataDirectory);
         services.AddSingleton(serviceProvider => new SteamBellWatcher(
             serviceProvider.GetRequiredService<IAccountActivities>(),
             new AccountIdStore(Path.Combine(dataDirectory, "steam-notifications-seen.json"), Log.ForContext<AccountIdStore>()),
@@ -148,6 +149,7 @@ internal static class PresenceApi
         app.MapAuthEndpoints(adminKey, failedLogins, sessions);
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
+        app.MapProgressEndpoints();
         app.MapActivityEndpoints();
         app.MapAccountToolsEndpoints();
         app.MapAppSearchEndpoints();
