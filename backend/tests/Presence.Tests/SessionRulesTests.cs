@@ -20,6 +20,17 @@ public sealed class SessionRulesTests
         Assert.Equal(expected, SessionRules.IsTokenRejected(result));
 
     [Theory]
+    [InlineData(EResult.ServiceUnavailable, true)]
+    [InlineData(EResult.Busy, true)]
+    [InlineData(EResult.TryAnotherCM, true)]
+    [InlineData(EResult.Timeout, true)]
+    [InlineData(EResult.InvalidPassword, false)]
+    [InlineData(EResult.LoggedInElsewhere, false)]
+    [InlineData(EResult.OK, false)]
+    public void IsSteamUnavailable_OnlyWhenSteamDidNotAnswer(EResult result, bool expected) =>
+        Assert.Equal(expected, SessionRules.IsSteamUnavailable(result));
+
+    [Theory]
     [InlineData(EResult.LoggedInElsewhere, true)]
     [InlineData(EResult.LogonSessionReplaced, true)]
     [InlineData(EResult.ServiceUnavailable, false)]

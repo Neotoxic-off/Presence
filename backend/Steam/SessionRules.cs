@@ -15,6 +15,10 @@ internal static class SessionRules
     public static bool IsTokenRejected(EResult result) =>
         result is EResult.InvalidPassword or EResult.AccessDenied or EResult.Expired;
 
+    /// <summary>Steam itself did not answer (outage, maintenance, busy server): the token is fine, retry later.</summary>
+    public static bool IsSteamUnavailable(EResult result) =>
+        result is EResult.ServiceUnavailable or EResult.Busy or EResult.TryAnotherCM or EResult.Timeout;
+
     /// <summary>The account is simply in use somewhere else: a normal state, not an error.</summary>
     public static bool IsSessionConflict(EResult result) =>
         result is EResult.LoggedInElsewhere or EResult.LogonSessionReplaced;
