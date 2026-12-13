@@ -60,6 +60,7 @@ internal sealed class QrLinkSessions : IDisposable
     private readonly ISteamQrLogin _steam;
     private readonly IAccountRepository _repository;
     private readonly PresenceManager _manager;
+    private readonly LinkHistory _history;
     private readonly TimeProvider _clock;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -69,12 +70,14 @@ internal sealed class QrLinkSessions : IDisposable
         ISteamQrLogin steam,
         IAccountRepository repository,
         PresenceManager manager,
+        LinkHistory history,
         TimeProvider clock,
         ILogger logger)
     {
         _steam = steam;
         _repository = repository;
         _manager = manager;
+        _history = history;
         _clock = clock;
         _logger = logger;
     }
@@ -252,6 +255,12 @@ internal sealed class QrLinkSessions : IDisposable
         AccountRecord? stored = _repository.Find(login.AccountName);
         string username = stored?.Username ?? login.AccountName;
 
+        if (stored is not null && OtherSteamAccount(username, login.RefreshToken) is { } mismatch)
+        {
+            Finish(session, LinkStatus.Failed, null, mismatch);
+            return;
+        }
+
         // The token goes first: a new account without its token could never log on.
         if (!await _manager.SaveLinkedTokenAsync(username, login.RefreshToken).ConfigureAwait(false))
         {
@@ -264,9 +273,26 @@ internal sealed class QrLinkSessions : IDisposable
             _repository.Upsert(new AccountRecord { Username = username, AppId = 0 });
         }
 
+        await _history.RecordAsync(username, new LinkEvent(
+            stored is null ? LinkKind.Linked : LinkKind.Relinked,
+            _clock.GetUtcNow().ToUnixTimeSeconds(),
+            SteamTokens.GetExpiry(login.RefreshToken)?.ToUnixTimeSeconds())).ConfigureAwait(false);
+
         _logger.Information("Steam account {Account} linked by QR code", username);
         Finish(session, LinkStatus.Linked, username, null);
     }
+
+    /// <summary>
+    /// Why a re-link must not replace the stored token: the approved token
+    /// belongs to another SteamID than the one already linked. Null when both
+    /// match, or when either SteamID cannot be read (the account name already matched).
+    /// </summary>
+    private string? OtherSteamAccount(string username, string refreshToken) =>
+        _manager.LinkedSteamId(username) is { } linked
+        && SteamTokens.GetSteamId(refreshToken) is { } approved
+        && approved != linked
+            ? $"the QR code was approved by another Steam account (SteamID {approved}) than the one linked to '{username}' (SteamID {linked}); nothing was changed"
+            : null;
 
     private void Finish(LinkSession session, LinkStatus status, string? username, string? error)
     {

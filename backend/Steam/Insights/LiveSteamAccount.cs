@@ -31,6 +31,7 @@ internal sealed class LiveSteamAccount : ILiveAccount
     private readonly LoyaltyRewards _loyaltyRewards;
     private readonly Econ _econ;
     private readonly FamilyGroups _familyGroups;
+    private readonly Player _player;
 
     public LiveSteamAccount(SteamClient client, SteamPresenceWorker worker, ILogger logger)
     {
@@ -47,6 +48,7 @@ internal sealed class LiveSteamAccount : ILiveAccount
         _loyaltyRewards = unified.CreateService<LoyaltyRewards>();
         _econ = unified.CreateService<Econ>();
         _familyGroups = unified.CreateService<FamilyGroups>();
+        _player = unified.CreateService<Player>();
     }
 
     public string Username => _worker.Username;
@@ -90,6 +92,23 @@ internal sealed class LiveSteamAccount : ILiveAccount
 
     public Task<CTwoFactor_Status_Response?> GetTwoFactorStatusAsync() =>
         BodyAsync(_twoFactor.QueryStatus(new CTwoFactor_Status_Request { steamid = SteamId }));
+
+    public Task<CCredentials_LastCredentialChangeTime_Response?> GetCredentialChangeTimesAsync() =>
+        BodyAsync(_credentials.GetCredentialChangeTimeDetails(new CCredentials_LastCredentialChangeTime_Request()));
+
+    public Task<CPlayer_GetPrivacySettings_Response?> GetPrivacySettingsAsync() =>
+        BodyAsync(_player.GetPrivacySettings(new CPlayer_GetPrivacySettings_Request()));
+
+    /// <summary>
+    /// SteamKit2 sends the new name with the persona state already set, so the
+    /// online status and the game shown to friends stay as they are.
+    /// </summary>
+    public void SetPersonaName(string name) => _friends.SetPersonaName(name);
+
+    /// <summary>The account's Steam level, which Steam returns with the badge levels of any app.</summary>
+    public async Task<uint?> GetSteamLevelAsync() =>
+        (await BodyAsync(_player.GetGameBadgeLevels(new CPlayer_GetGameBadgeLevels_Request { appid = CommunityAppId }))
+            .ConfigureAwait(false))?.player_level;
 
     public Task<CParental_GetParentalSettings_Response?> GetParentalSettingsAsync() =>
         BodyAsync(_parental.GetParentalSettings(new CParental_GetParentalSettings_Request { steamid = SteamId }));
