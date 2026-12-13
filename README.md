@@ -127,11 +127,11 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/free-games.png" alt="Free games"></td>
-    <td width="50%"><img src="docs/screenshots/account.png" alt="Account page, Steam tab"></td>
+    <td width="50%"><img src="docs/screenshots/account.png" alt="Account page, Security group"></td>
   </tr>
   <tr>
     <td align="center">Free games</td>
-    <td align="center">Account page, Steam tab</td>
+    <td align="center">Account page, Security group</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/fleet.png" alt="Fleet page with the accounts to fix and 7-day uptime"></td>

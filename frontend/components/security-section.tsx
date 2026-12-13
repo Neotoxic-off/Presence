@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   CircleCheck,
   CircleHelp,
@@ -9,42 +8,32 @@ import {
   ListChecks,
   QrCode,
   TriangleAlert,
-  UserPen,
 } from "lucide-react";
 
-import { isOnlineStatus, updateAccount, type Account, type OnlineStatus } from "@/lib/api";
+import type { Account } from "@/lib/api";
 import {
   checklistSummary,
   credentialChangeLabel,
   getChecklist,
   getLinkHistory,
-  getProfile,
   isoOf,
   linkEventLabel,
-  personaNameError,
-  PRIVACY_PARTS,
-  privacyText,
   relinkReason,
-  renamePersona,
-  STEAM_AVATAR_URL,
-  STEAM_PRIVACY_URL,
   tokenExpiryText,
   type ChecklistItem,
-  type Profile,
 } from "@/lib/account-tools";
+import { isLive } from "@/lib/account-summary";
 import { formatRelativeTime } from "@/lib/format";
-import { insightFailureOf } from "@/lib/steam-insights";
-import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { ONLINE_STATUS_OPTIONS } from "@/components/account-settings";
+import { AuditPanel } from "@/components/audit-panel";
 import { useCan } from "@/components/session-gate";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
+import { PrivacyCard } from "@/components/steam-progress-cards";
+import { SecurityCard } from "@/components/steam-security-card";
+import { TitledSection } from "@/components/titled-section";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 
-function ExternalSteamLink({
+export function ExternalSteamLink({
   href,
   children,
 }: {
@@ -140,160 +129,6 @@ function ChecklistCard({ username }: { username: string }): React.JSX.Element {
   );
 }
 
-function NameForm({
-  username,
-  profile,
-}: {
-  username: string;
-  profile: Profile;
-}): React.JSX.Element {
-  const [name, setName] = useState(profile.personaName ?? "");
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const error = personaNameError(name, profile.personaName);
-
-  async function save(): Promise<void> {
-    setSaving(true);
-    setMessage(null);
-    try {
-      await renamePersona(username, name.trim());
-      toast("New profile name sent to Steam.");
-      setMessage("Sent — the name changes once Steam confirms it.");
-    } catch (failure) {
-      const result = insightFailureOf(failure);
-      setMessage(result.kind === "not-running" ? "Start the account first." : result.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form
-      className="flex flex-col gap-1.5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (error === null) void save();
-      }}
-    >
-      <Label htmlFor="persona-name" className="text-[13px]">
-        Profile name
-      </Label>
-      <div className="flex items-center gap-2">
-        <Input
-          id="persona-name"
-          value={name}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={error !== null && name !== (profile.personaName ?? "")}
-          aria-describedby="persona-name-status"
-          className="h-8"
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-        <Button size="sm" type="submit" disabled={error !== null} pending={saving}>
-          Rename
-        </Button>
-      </div>
-      <p
-        id="persona-name-status"
-        role="status"
-        className="text-[13px] text-muted-foreground empty:hidden"
-      >
-        {message ?? (name.trim() === (profile.personaName ?? "") ? null : error)}
-      </p>
-    </form>
-  );
-}
-
-function OnlineStatusField({ account }: { account: Account }): React.JSX.Element {
-  const [saving, setSaving] = useState(false);
-
-  async function change(status: OnlineStatus): Promise<void> {
-    setSaving(true);
-    try {
-      await updateAccount(account.username, { onlineStatus: status });
-      toast("Online status saved.");
-    } catch (failure) {
-      toast(failure instanceof Error ? failure.message : "Request failed");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor="online-status" className="text-[13px]">
-        Online status shown to friends
-      </Label>
-      <Select
-        id="online-status"
-        value={account.onlineStatus}
-        disabled={saving}
-        aria-busy={saving}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (isOnlineStatus(next)) void change(next);
-        }}
-        className="h-8 w-full"
-      >
-        {ONLINE_STATUS_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </Select>
-      <p className="text-[13px] text-muted-foreground">
-        The game stays announced whatever the status.
-      </p>
-    </div>
-  );
-}
-
-function ProfileCard({ account }: { account: Account }): React.JSX.Element {
-  const load = useInsight(account.username, getProfile);
-  const canRename = useCan("editProfile");
-
-  return (
-    <InsightCard id="account-profile-heading" title="Steam profile" icon={<UserPen />} load={load}>
-      {(profile) => (
-        <>
-          {canRename ? (
-            <NameForm username={account.username} profile={profile} />
-          ) : (
-            <p className="text-sm">
-              <span className="text-muted-foreground">Profile name </span>
-              {profile.personaName ?? "Unknown"}
-            </p>
-          )}
-          <OnlineStatusField account={account} />
-          <div className="flex flex-col gap-1.5 border-t border-divider pt-3">
-            <h3 className="text-[13px] font-semibold">Privacy</h3>
-            {profile.privacy ? (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-[13px]">
-                {PRIVACY_PARTS.map((part) => (
-                  <div key={part.key} className="contents">
-                    <dt className="text-muted-foreground">{part.label}</dt>
-                    <dd>{privacyText(profile.privacy?.[part.key] ?? "unknown")}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="text-[13px] text-muted-foreground">Steam did not answer for privacy.</p>
-            )}
-            <p className="flex flex-wrap gap-x-4 gap-y-1">
-              <ExternalSteamLink href={STEAM_PRIVACY_URL}>
-                Change privacy on Steam
-              </ExternalSteamLink>
-              <ExternalSteamLink href={STEAM_AVATAR_URL}>Change avatar on Steam</ExternalSteamLink>
-            </p>
-          </div>
-        </>
-      )}
-    </InsightCard>
-  );
-}
-
 function LinksCard({
   account,
   onRelink,
@@ -353,23 +188,38 @@ function LinksCard({
 }
 
 /**
- * Checking and managing the account: what to fix on Steam, its profile, and its
- * QR links. Mounted only while the tab is open; each card loads and fails on its own.
+ * What to fix on Steam, how the account is protected, and the QR link Presence
+ * runs on. The cards that read the live session remount when it goes live or drops.
  */
-export function AccountTab({
+export function SecuritySection({
   account,
   onRelink,
 }: {
   account: Account;
   onRelink: () => void;
 }): React.JSX.Element {
+  const canAudit = useCan("readAudit");
+  const session = isLive(account.status) ? "live" : "off";
+
   return (
-    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-      <ChecklistCard username={account.username} />
-      <div className="flex flex-col gap-4">
-        <ProfileCard account={account} />
+    <>
+      <TitledSection title="Checklist">
+        <ChecklistCard username={account.username} />
+      </TitledSection>
+      <TitledSection title="Steam Guard and devices">
+        <SecurityCard key={session} username={account.username} />
+      </TitledSection>
+      <TitledSection title="Privacy">
+        <PrivacyCard key={session} username={account.username} />
+      </TitledSection>
+      <TitledSection title="Linking">
         <LinksCard account={account} onRelink={onRelink} />
-      </div>
-    </div>
+      </TitledSection>
+      {canAudit && (
+        <TitledSection title="Audit log">
+          <AuditPanel account={account.username} />
+        </TitledSection>
+      )}
+    </>
   );
 }
