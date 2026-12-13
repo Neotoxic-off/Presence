@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Trash2 } from "lucide-react";
+import { Check } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
@@ -31,6 +31,8 @@ import {
   type PushSupport,
 } from "@/lib/push";
 import { Button } from "@/components/ui/button";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { RemoveButton } from "@/components/ui/remove-button";
 import { Select } from "@/components/ui/select";
 import { ErrorBanner } from "@/components/error-banner";
 
@@ -119,7 +121,9 @@ function DeviceRow({
           {label}
           {isCurrent && <span className="font-normal text-muted-foreground"> · this device</span>}
         </p>
-        <p className="text-xs text-muted-foreground">Added {device.createdAt.slice(0, 10)}</p>
+        <p className="text-xs text-muted-foreground">
+          Added <RelativeTime iso={device.createdAt} now={new Date()} />
+        </p>
       </div>
       <Select
         aria-label={`What ${label} gets`}
@@ -136,15 +140,14 @@ function DeviceRow({
           </option>
         ))}
       </Select>
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label={`Remove ${label}`}
+      <RemoveButton
+        label={`Remove ${label}`}
+        question={`Remove ${label}?`}
+        consequence="It stops getting phone notifications."
+        action="Remove"
         disabled={busy}
-        onClick={onRemove}
-      >
-        <Trash2 aria-hidden />
-      </Button>
+        onConfirm={onRemove}
+      />
     </li>
   );
 }

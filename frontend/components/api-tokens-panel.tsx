@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KeySquare, Trash2 } from "lucide-react";
+import { KeySquare } from "lucide-react";
 
 import {
   type ApiToken,
@@ -18,8 +18,12 @@ import { isRole, type Role } from "@/lib/users";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { RemoveButton } from "@/components/ui/remove-button";
 import { Select } from "@/components/ui/select";
 import { SecretField } from "@/components/secret-field";
 import { useMe } from "@/components/session-gate";
@@ -28,8 +32,8 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed";
 }
 
-function dateOf(iso: string | null): string {
-  return iso === null ? "never" : new Date(iso).toLocaleDateString();
+function When({ iso, now }: { iso: string | null; now: Date }): React.JSX.Element {
+  return iso === null ? <>never</> : <RelativeTime iso={iso} now={now} />;
 }
 
 function NewTokenForm({
@@ -66,7 +70,7 @@ function NewTokenForm({
       className="space-y-3 border-t border-divider px-3.5 py-4"
     >
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex min-w-48 flex-1 flex-col gap-2">
+        <div className="flex max-w-[360px] min-w-48 flex-1 flex-col gap-2">
           <Label htmlFor="new-token-name">Name</Label>
           <Input
             id="new-token-name"
@@ -112,7 +116,7 @@ function NewTokenForm({
             ))}
           </Select>
         </div>
-        <Button type="submit" variant="primary" pending={busy}>
+        <Button type="submit" variant="outline" pending={busy}>
           {!busy && <KeySquare aria-hidden />} Create token
         </Button>
       </div>
@@ -135,9 +139,9 @@ function TokenRow({
   onRevoked: (id: string) => void;
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
+  const now = new Date();
 
   async function revoke(): Promise<void> {
-    if (!window.confirm(`Revoke "${token.name}"? Scripts using it stop at once.`)) return;
     setBusy(true);
     try {
       await revokeApiToken(token.id);
@@ -162,21 +166,21 @@ function TokenRow({
           </span>
         </p>
         <p className="text-xs text-muted-foreground">
-          Created {dateOf(token.createdAt)} · last used {dateOf(token.lastUsedAt)} · expires{" "}
-          {dateOf(token.expiresAt)}
+          Created <When iso={token.createdAt} now={now} /> · last used{" "}
+          <When iso={token.lastUsedAt} now={now} /> · expires{" "}
+          <When iso={token.expiresAt} now={now} />
         </p>
       </div>
-      <Button
-        size="sm"
-        variant="destructive"
-        aria-label={`Revoke ${token.name}`}
+      <RemoveButton
+        label={`Revoke ${token.name}`}
+        question={`Revoke "${token.name}"?`}
+        consequence="Scripts using it stop at once."
+        action="Revoke"
         pending={busy}
-        onClick={() => {
+        onConfirm={() => {
           void revoke();
         }}
-      >
-        {!busy && <Trash2 aria-hidden />} Revoke
-      </Button>
+      />
     </li>
   );
 }
@@ -206,17 +210,18 @@ export function ApiTokensPanel(): React.JSX.Element {
   return (
     <Card>
       <CardHeader className="border-b border-divider px-3.5 py-3">
-        <CardTitle className="text-sm font-semibold">API tokens</CardTitle>
-        <CardDescription>
-          For scripts: send <code>Authorization: Bearer prs_…</code>. A token never does more than
-          you can, and stops when your password or role changes.
+        <CardTitle>API tokens</CardTitle>
+        <CardDescription className="flex items-center gap-2">
+          For scripts and home automation.
+          <InfoTip label="About API tokens">
+            Send <code>Authorization: Bearer prs_…</code>. A token never does more than you can, and
+            stops when your password or role changes.
+          </InfoTip>
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">
         {loadError && <p className="px-3.5 py-3 text-[13px] text-destructive">{loadError}</p>}
-        {tokens?.length === 0 && (
-          <p className="px-3.5 py-3 text-[13px] text-muted-foreground">No token yet.</p>
-        )}
+        {tokens?.length === 0 && <EmptyState className="px-3.5 py-3">No token yet.</EmptyState>}
         {tokens && tokens.length > 0 && (
           <ul className="divide-y divide-divider">
             {tokens.map((token) => (

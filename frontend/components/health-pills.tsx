@@ -7,7 +7,7 @@ import { Pill } from "@/components/ui/pill";
 
 /**
  * What the Steam session reports about the account's standing. Only the wallet
- * shows when all is well; a VAC ban, a limited account or Family View is a warning.
+ * shows when all is well; a VAC ban is a failure, a limited account or Family View needs action.
  */
 export function HealthPills({
   health,
@@ -28,7 +28,7 @@ export function HealthPills({
         </Pill>
       )}
       {bans.length > 0 && (
-        <Pill tone="warning" icon={<ShieldX />} title={`VAC banned on app ${bans.join(", ")}`}>
+        <Pill tone="destructive" icon={<ShieldX />} title={`VAC banned on app ${bans.join(", ")}`}>
           {bans.length === 1 ? "VAC ban" : `VAC bans ×${bans.length}`}
         </Pill>
       )}

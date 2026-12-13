@@ -1,7 +1,6 @@
 import type { Account, AccountStatus, TokenState } from "@/lib/api";
 import { dropsLeft } from "@/lib/account-summary";
-
-const DAY_MS = 86_400_000;
+import { formatRelativeTime } from "@/lib/format";
 
 const STATUS_TEXT: Record<AccountStatus, string> = {
   InGame: "In-game",
@@ -43,7 +42,7 @@ export function showsUsername(account: Pick<Account, "personaName" | "username">
   return shown === "" || (!login.includes(shown) && !shown.includes(login));
 }
 
-/** What the stored refresh token's state means for the owner, e.g. "Token: 5 d left". */
+/** What the stored refresh token's state means for the owner, e.g. "Token expires in 5 d". */
 export function tokenLabel(state: TokenState, expiresAt: number | null, nowMs: number): string {
   if (state === "expired") {
     return "Token expired";
@@ -54,12 +53,15 @@ export function tokenLabel(state: TokenState, expiresAt: number | null, nowMs: n
   if (expiresAt === null) {
     return "Token expiring";
   }
-  return `Token: ${Math.max(0, Math.round((expiresAt * 1000 - nowMs) / DAY_MS))} d left`;
+  if (expiresAt * 1000 <= nowMs) {
+    return "Token expired";
+  }
+  return `Token expires ${formatRelativeTime(new Date(expiresAt * 1000).toISOString(), new Date(nowMs))}`;
 }
 
-/** The token's time left alone ("140 d left"), for a row already titled "Token". */
+/** The token's time left alone ("expires in 140 d"), for a row already titled "Token". */
 export function tokenCountdown(state: TokenState, expiresAt: number | null, nowMs: number): string {
-  return tokenLabel(state, expiresAt, nowMs).replace(/^Token: /, "");
+  return tokenLabel(state, expiresAt, nowMs).replace(/^Token (?=expires )/, "");
 }
 
 /**

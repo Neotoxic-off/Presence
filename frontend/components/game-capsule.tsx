@@ -2,8 +2,10 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { Gamepad2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { ImageFallback } from "@/components/ui/image-fallback";
 
 type Variant = "landscape" | "portrait" | "hero";
 
@@ -19,15 +21,15 @@ interface GameCapsuleProps {
   className?: string;
   /** portrait = 600x900 library cover; hero = the wide library banner. */
   variant?: Variant;
-  /** Shown on the placeholder when no artwork exists (defaults to the app id). */
+  /** Shown under the placeholder's icon when no artwork exists, e.g. the game's name. */
   fallbackLabel?: string;
 }
 
 /**
  * Game artwork served by the backend, which downloads it from the Steam CDN
  * once and caches it in the data volume. Portrait covers and hero banners that
- * don't exist fall back to the landscape capsule (cropped), then to a quiet placeholder
- * block so grids stay aligned when no artwork exists at all.
+ * don't exist fall back to the landscape capsule (cropped), then to the shared image
+ * fallback so grids stay aligned when no artwork exists at all.
  */
 export function GameCapsule({
   appId,
@@ -48,15 +50,10 @@ export function GameCapsule({
   const source = sources[attempt];
   if (appId <= 0 || source === undefined) {
     return (
-      <div
-        aria-hidden
-        className={cn(
-          "flex shrink-0 items-center justify-center rounded-[6px] bg-secondary p-2 text-center text-[10px] text-muted-foreground",
-          className,
-        )}
-      >
-        {appId > 0 ? (fallbackLabel ?? appId) : "—"}
-      </div>
+      <ImageFallback className={cn("flex-col gap-1 rounded-[6px] p-2 text-center", className)}>
+        <Gamepad2 />
+        {fallbackLabel && <span className="line-clamp-2 text-[11px]">{fallbackLabel}</span>}
+      </ImageFallback>
     );
   }
 

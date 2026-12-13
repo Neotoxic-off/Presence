@@ -2,11 +2,12 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-/** Severity reads from weight, icon and words; no tone gets a hue of its own. */
+/** Severity reads from weight, icon and words; the status hue only backs them up. */
 const TONES = {
   neutral: "text-foreground",
-  success: "text-foreground",
-  warning: "font-semibold text-foreground",
+  success: "text-success",
+  warning: "font-semibold text-warning",
+  destructive: "font-semibold text-destructive",
   muted: "text-muted-foreground",
 } as const;
 

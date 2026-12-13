@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Check, Copy, Plus, Send, Trash2, X } from "lucide-react";
+import { Check, Copy, Plus, Send, X } from "lucide-react";
 
 import {
   addWebhook,
@@ -29,6 +29,9 @@ import { IntegrationIcon } from "@/components/integration-icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoTip } from "@/components/ui/info-tip";
+import { RemoveButton } from "@/components/ui/remove-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -94,11 +97,6 @@ function IntegrationRow({
   }
 
   async function remove(): Promise<void> {
-    if (
-      !window.confirm(`Delete '${integration.name}'? It stops getting notifications right away.`)
-    ) {
-      return;
-    }
     setBusy("delete");
     try {
       await deleteWebhook(integration.id);
@@ -133,7 +131,9 @@ function IntegrationRow({
           className={cn("mt-0.5 flex items-center gap-1.5 text-xs", TONE_CLASS[status.tone])}
           aria-live="polite"
         >
-          {status.tone === "ok" && <span aria-hidden className="size-1.5 rounded-full bg-mint" />}
+          {status.tone === "ok" && (
+            <span aria-hidden className="size-1.5 rounded-full bg-success" />
+          )}
           {status.tone === "failed" && (
             <span aria-hidden className="size-1.5 rounded-full bg-destructive" />
           )}
@@ -161,15 +161,14 @@ function IntegrationRow({
       >
         {busy !== "test" && <Send aria-hidden />} Test
       </Button>
-      <Button
-        size="sm"
-        variant="destructive"
+      <RemoveButton
+        label={`Delete ${integration.name}`}
+        question={`Delete '${integration.name}'?`}
+        consequence="It stops getting notifications right away."
+        action="Delete"
         pending={busy === "delete"}
-        aria-label={`Delete ${integration.name}`}
-        onClick={() => void remove()}
-      >
-        {busy !== "delete" && <Trash2 aria-hidden />} Delete
-      </Button>
+        onConfirm={() => void remove()}
+      />
     </li>
   );
 }
@@ -256,20 +255,21 @@ function IntegrationForm({ kind, onAdded, onCancel }: IntegrationFormProps): Rea
       ))}
 
       {service.canSign && (
-        <label className="flex items-start gap-2 text-[13px] text-muted-foreground">
-          <Checkbox
-            checked={signed}
-            onChange={(event) => {
-              setSigned(event.target.checked);
-            }}
-            className="mt-0.5"
-          />
-          <span>
-            Sign each request with{" "}
-            <code className="font-mono text-xs">X-Presence-Signature: sha256=…</code>, an
-            HMAC-SHA256 of the body. The secret is shown once, right after adding.
-          </span>
-        </label>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            <Checkbox
+              checked={signed}
+              onChange={(event) => {
+                setSigned(event.target.checked);
+              }}
+            />
+            Sign each request
+          </label>
+          <InfoTip label="About signed requests">
+            Adds <code className="font-mono">X-Presence-Signature: sha256=…</code>, an HMAC-SHA256
+            of the body. The secret is shown once, right after adding.
+          </InfoTip>
+        </div>
       )}
 
       {error && (
@@ -491,17 +491,19 @@ export function IntegrationsPanel({
     <Card>
       <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 border-b border-divider px-3.5 py-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <CardTitle className="text-sm font-semibold">Integrations</CardTitle>
-          <CardDescription>
-            Every notification of every account goes to each enabled integration here (up to{" "}
-            {MAX_INTEGRATIONS}), and to the bell in the header. A URL or token is never shown again
-            once saved.
+          <CardTitle>Integrations</CardTitle>
+          <CardDescription className="flex items-center gap-2">
+            Where notifications go, besides the bell.
+            <InfoTip label="About integrations">
+              Every notification of every account goes to each enabled integration here (up to{" "}
+              {MAX_INTEGRATIONS}). A URL or token is never shown again once saved.
+            </InfoTip>
           </CardDescription>
         </div>
         {!picking && (
           <Button
             size="sm"
-            variant="primary"
+            variant="outline"
             disabled={full}
             onClick={() => {
               setAdded(null);
@@ -546,9 +548,9 @@ export function IntegrationsPanel({
       )}
 
       {integrations?.length === 0 && !picking && (
-        <p className="px-3.5 py-6 text-center text-[13px] text-muted-foreground">
+        <EmptyState className="px-3.5 py-6">
           No integration yet: notifications only show under the bell.
-        </p>
+        </EmptyState>
       )}
 
       {integrations && integrations.length > 0 && (

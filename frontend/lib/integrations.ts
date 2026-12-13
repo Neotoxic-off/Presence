@@ -222,7 +222,7 @@ export interface DeliveryLabel {
   readonly text: string;
 }
 
-/** "Delivered 5 minutes ago", "Failed 2 minutes ago · HTTP 404" or "No delivery yet". */
+/** "Delivered 5 min ago", "Failed 2 min ago · HTTP 404" or "No delivery yet". */
 export function deliveryLabel(status: DeliveryStatus | null, now: Date): DeliveryLabel {
   if (!status) {
     return { tone: "none", text: "No delivery yet" };

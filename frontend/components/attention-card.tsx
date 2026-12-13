@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { QrCode, TriangleAlert } from "lucide-react";
+import { QrCode } from "lucide-react";
 
 import type { Account } from "@/lib/api";
+import { tokenLabel } from "@/lib/account-row";
 import { relinkReason } from "@/lib/account-tools";
 import { needsAttention } from "@/lib/dashboard-summary";
 import { tokenHint } from "@/components/token-pill";
@@ -20,7 +21,7 @@ function reason(account: Account): string {
   }
   if (account.tokenState === "expiring") {
     return account.tokenExpiresAt
-      ? `Token expires ${new Date(account.tokenExpiresAt * 1000).toLocaleDateString()}`
+      ? tokenLabel(account.tokenState, account.tokenExpiresAt, Date.now())
       : "Token expires soon";
   }
   if (account.status === "Error") {
@@ -93,13 +94,12 @@ export function AttentionCard({
     <section
       id="attention"
       aria-labelledby="attention-heading"
-      className="scroll-mt-24 rounded-lg border border-border bg-card shadow-surface"
+      className="max-w-[760px] scroll-mt-24 rounded-lg border border-border bg-card shadow-surface"
     >
       <h2
         id="attention-heading"
-        className="flex items-center gap-2 border-b border-divider px-3.5 py-2.5 text-sm font-semibold"
+        className="flex items-center gap-2 border-b border-divider px-3.5 py-2.5 text-[17px] font-semibold"
       >
-        <TriangleAlert className="size-3.5" aria-hidden />
         Needs attention
         <span className="font-normal text-muted-foreground tabular-nums">{flagged.length}</span>
       </h2>

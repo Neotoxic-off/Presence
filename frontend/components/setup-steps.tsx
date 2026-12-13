@@ -26,7 +26,7 @@ const DISCLAIMER =
   "Presence is not affiliated with Valve. Idling and running several accounts may break the Steam Subscriber Agreement; use it on your own accounts and at your own risk.";
 
 const BURST_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
-/** Pastels for small marks only: pink stays the primary action's. */
+/** Pastels for small marks only: pink stays the live signal's. */
 const BURST_COLORS = ["bg-lavender", "bg-mint", "bg-peach", "bg-foreground"];
 
 export const SETUP_HEADING_ID = "setup-heading";
