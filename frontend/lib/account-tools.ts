@@ -1,7 +1,8 @@
-// Checking and managing one account: its checklist, QR link history and Steam profile.
+// Checking and managing one account: its checklist, QR link history, Steam profile and
+// the in-game hours each behavior profile gives.
 // Mirrors backend/Api/AccountToolsEndpoints.cs and backend/Steam/Insights/AccountChecklist.cs.
 
-import { ensureOk, readJson, type Account } from "@/lib/api";
+import { ensureOk, readJson, type Account, type BehaviorProfile } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/format";
 import {
   arrayOf,
@@ -70,6 +71,12 @@ export interface Profile {
   privacy: ProfilePrivacy | null;
 }
 
+/** In-game hours of one UTC day ("2026-12-13") under each behavior profile. */
+export interface ScheduleDay {
+  date: string;
+  hours: Record<BehaviorProfile, number>;
+}
+
 /** Steam's own page for what Presence cannot change: avatar uploads. */
 export const STEAM_AVATAR_URL = "https://steamcommunity.com/my/edit/avatar";
 
@@ -118,6 +125,18 @@ const isProfile: Guard<Profile> = objectOf<Profile>({
   ),
 });
 
+const isSchedulePreview: Guard<ScheduleDay[]> = arrayOf(
+  objectOf<ScheduleDay>({
+    date: isString,
+    hours: objectOf<Record<BehaviorProfile, number>>({
+      Custom: isNumber,
+      Human: isNumber,
+      Nerd: isNumber,
+      Shared: isNumber,
+    }),
+  }),
+);
+
 function accountUrl(username: string, path: string): string {
   return `/api/accounts/${encodeURIComponent(username)}/${path}`;
 }
@@ -137,6 +156,30 @@ export function getLinkHistory(username: string): Promise<LinkEvent[]> {
 
 export function getProfile(username: string): Promise<Profile> {
   return getJson(username, "profile", isProfile);
+}
+
+/** The next 7 UTC days, today first. */
+export function getSchedulePreview(username: string): Promise<ScheduleDay[]> {
+  return getJson(username, "schedule-preview", isSchedulePreview);
+}
+
+/** "Human · ~5 h/day" from the week's mean; the bare label while the week is unknown. */
+export function profileOptionLabel(
+  label: string,
+  days: readonly ScheduleDay[],
+  profile: BehaviorProfile,
+): string {
+  if (days.length === 0) return label;
+  const mean = days.reduce((sum, day) => sum + day.hours[profile], 0) / days.length;
+  return `${label} · ~${String(Math.round(mean))} h/day`;
+}
+
+/** "Mon" for "2026-12-14": the day is UTC, so it is read in UTC. */
+export function weekdayOf(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    timeZone: "UTC",
+  });
 }
 
 /** Asks Steam to rename the profile; the new name shows once Steam confirms it. */

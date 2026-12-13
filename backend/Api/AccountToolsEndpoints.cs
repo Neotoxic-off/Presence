@@ -10,9 +10,13 @@ namespace Presence.Api;
 
 internal sealed record PersonaNameRequest(string? Name);
 
+/// <summary>One UTC day of the schedule preview: in-game hours keyed by profile name.</summary>
+internal sealed record ScheduleDay(DateOnly Date, IReadOnlyDictionary<string, double> Hours);
+
 /// <summary>
 /// Checking and managing one account: its checklist, its QR link history and
-/// its Steam profile. The checklist and the history need no live session; the
+/// its Steam profile, plus the in-game hours each behavior profile would give.
+/// The checklist, the history and the preview need no live session; the
 /// profile does (a stopped account answers 409).
 /// </summary>
 internal static class AccountToolsEndpoints
@@ -42,6 +46,13 @@ internal static class AccountToolsEndpoints
                 : Results.NotFound())
             .RequireRole(Role.Operator);
 
+        // Role: Operator, like the profile setting it previews (a visitor never sees it).
+        group.MapGet("/schedule-preview", (string username, IAccountRepository repository, TimeProvider clock) =>
+            repository.Find(username) is { } account
+                ? Results.Ok(SchedulePreview(account, clock.GetUtcNow()))
+                : Results.NotFound())
+            .RequireRole(Role.Operator);
+
         // Role: Operator. Visitor-scoped only with personaName; privacy is sensitive.
         group.MapGet("/profile", ([AsParameters] LiveAccountRoute route, ClaimsPrincipal user) =>
             InsightsEndpoints.WithLiveAccountAsync(route, async account =>
@@ -63,6 +74,17 @@ internal static class AccountToolsEndpoints
                 : InsightsEndpoints.WithLiveAccountAsync(route, account => Task.FromResult(Rename(account, name, edits))))
             .RequireRole(Role.Admin);
     }
+
+    /// <summary>In-game hours under every profile for the 7 UTC days starting today.</summary>
+    private static List<ScheduleDay> SchedulePreview(AccountRecord account, DateTimeOffset now) =>
+        Enumerable.Range(0, 7)
+            .Select(offset => now.UtcDateTime.Date.AddDays(offset))
+            .Select(day => new ScheduleDay(
+                DateOnly.FromDateTime(day),
+                Enum.GetValues<BehaviorProfile>().ToDictionary(
+                    profile => profile.ToString(),
+                    profile => Math.Round(BehaviorSchedule.InGameHours(account, profile, day), 1))))
+            .ToList();
 
     /// <summary>Checks that map the account's weak spots, left out of a visitor's checklist.</summary>
     private static readonly HashSet<string> VisitorHiddenChecks = ["email", "steam-guard", "phone"];

@@ -113,6 +113,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["POST /api/accounts/{username}/discovery-queue/clear"] = nameof(Role.Admin),
         ["GET /api/accounts/{username}/checklist"] = nameof(Role.Visitor),
         ["GET /api/accounts/{username}/links"] = nameof(Role.Operator),
+        ["GET /api/accounts/{username}/schedule-preview"] = nameof(Role.Operator),
         ["GET /api/accounts/{username}/profile"] = nameof(Role.Visitor),
         ["PUT /api/accounts/{username}/profile/name"] = nameof(Role.Admin),
         ["GET /api/accounts/{username}/store"] = nameof(Role.Operator),

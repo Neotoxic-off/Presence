@@ -54,6 +54,31 @@ const CHECKLIST: tools.Checklist = {
   credentialChanges: [{ kind: "password", at: 1_800_000_000 }],
 };
 
+const WEEK: tools.ScheduleDay[] = [
+  { date: "2026-12-14", hours: { Custom: 24, Human: 4.5, Nerd: 15.2, Shared: 21 } },
+  { date: "2026-12-15", hours: { Custom: 24, Human: 5.6, Nerd: 16, Shared: 22.4 } },
+];
+
+describe("schedule preview labels", () => {
+  it("keeps the bare label while the week is unknown", () => {
+    assert.equal(tools.profileOptionLabel("Human", [], "Human"), "Human");
+  });
+
+  for (const [profile, expected] of [
+    ["Human", "Human · ~5 h/day"],
+    ["Shared", "Shared · ~22 h/day"],
+    ["Custom", "Custom · ~24 h/day"],
+  ] as const) {
+    it(`adds the week's rounded mean of ${profile}`, () => {
+      assert.equal(tools.profileOptionLabel(profile, WEEK, profile), expected);
+    });
+  }
+
+  it("names the UTC weekday of a date", () => {
+    assert.deepEqual(["2026-12-14", "2026-12-20"].map(tools.weekdayOf), ["Mon", "Sun"]);
+  });
+});
+
 describe("account tools API", () => {
   it("reads the checklist of an account, escaping its name", async () => {
     backendReplies(json(CHECKLIST));
@@ -101,6 +126,19 @@ describe("account tools API", () => {
     backendReplies(json({ personaName: "Alice", privacy: { profile: "everyone" } }));
 
     await assert.rejects(tools.getProfile("alice"), /Unexpected response shape/);
+  });
+
+  it("reads the schedule preview", async () => {
+    backendReplies(json(WEEK));
+
+    assert.deepEqual(await tools.getSchedulePreview("alice"), WEEK);
+    assert.deepEqual(sent, [["GET", "/api/accounts/alice/schedule-preview", null]]);
+  });
+
+  it("rejects a schedule preview missing a profile", async () => {
+    backendReplies(json([{ date: "2026-12-14", hours: { Custom: 24, Human: 5 } }]));
+
+    await assert.rejects(tools.getSchedulePreview("alice"), /Unexpected response shape/);
   });
 
   it("renames the profile with a PUT of the name", async () => {
