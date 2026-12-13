@@ -8,7 +8,8 @@ import { usePlayerCounts } from "@/lib/use-player-counts";
 import { accountTransitionName } from "@/lib/view-transition";
 import { sortAccounts } from "@/components/accounts-table";
 import { GameCapsule } from "@/components/game-capsule";
-import { GameTile, Shelf } from "@/components/game-tile";
+import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
+import { useUpdatedGames } from "@/components/news-dialog";
 
 function accountHref(account: Account): string {
   return `/accounts/${encodeURIComponent(account.username)}`;
@@ -59,6 +60,7 @@ function tileCaption(facts: string[], players: number | undefined): string | und
 export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JSX.Element {
   const live = sortAccounts(accounts).filter((account) => account.status === "InGame");
   const now = new Date();
+  const updated = useUpdatedGames(now.getTime());
   const players = usePlayerCounts(live.map((account) => account.appId));
 
   return (
@@ -84,6 +86,13 @@ export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JS
                 index === 0 ? leadFacts(account) : [],
                 players.get(account.appId),
               )}
+              badge={
+                updated.has(account.appId) && (
+                  <TileBadge tone="lavender" title="Patched in the last 7 days">
+                    Updated
+                  </TileBadge>
+                )
+              }
             />
           ))}
         </div>

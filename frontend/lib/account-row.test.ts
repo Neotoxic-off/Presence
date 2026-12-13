@@ -9,6 +9,7 @@ import {
   showsUsername,
   statusLine,
   statusText,
+  tokenCountdown,
   tokenLabel,
 } from "./account-row.ts";
 
@@ -87,6 +88,19 @@ describe("tokenLabel", () => {
   for (const [name, state, expiresAt, expected] of cases) {
     it(`reads ${name} as "${expected}"`, () => {
       assert.equal(tokenLabel(state, expiresAt, NOW_MS), expected);
+    });
+  }
+});
+
+describe("tokenCountdown", () => {
+  const cases: [TokenState, number | null, string][] = [
+    ["ok", NOW_MS / 1000 + 140 * DAY_S, "140 d left"],
+    ["expired", null, "Token expired"],
+    ["missing", null, "No token"],
+  ];
+  for (const [state, expiresAt, expected] of cases) {
+    it(`reads a ${state} token as "${expected}"`, () => {
+      assert.equal(tokenCountdown(state, expiresAt, NOW_MS), expected);
     });
   }
 });

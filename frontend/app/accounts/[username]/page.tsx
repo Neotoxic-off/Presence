@@ -39,8 +39,10 @@ import { Tabs, tabPanelProps } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
 import { StatStrip } from "@/components/stat-strip";
 import { SteamTab } from "@/components/steam-tab";
+import { HealthPanel } from "@/components/health-panel";
+import { LibraryCard } from "@/components/library-card";
 
-type Tab = "overview" | "achievements" | "games" | "session" | "steam" | "account";
+type Tab = "overview" | "achievements" | "games" | "session" | "health" | "steam" | "account";
 
 const TABS_ID = "account-sections";
 
@@ -524,6 +526,7 @@ export default function AccountDashboard(): React.JSX.Element {
                     hint: String(1 + account.extraAppIds.length),
                   },
                   { value: "session", label: "Session" },
+                  { value: "health", label: "Health" },
                   { value: "steam", label: "Steam" },
                   {
                     value: "account",
@@ -613,6 +616,8 @@ export default function AccountDashboard(): React.JSX.Element {
 
                 <EmulatedPerGame account={account} />
 
+                <LibraryCard username={account.username} />
+
                 <Button
                   variant="outline"
                   className="self-start"
@@ -650,6 +655,16 @@ export default function AccountDashboard(): React.JSX.Element {
                     },
                   ]}
                 />
+              </div>
+            )}
+
+            {tab === "health" && (
+              <div
+                {...tabPanelProps(TABS_ID, "health")}
+                className="animate-rise"
+                style={{ "--i": 2 }}
+              >
+                <HealthPanel account={account} />
               </div>
             )}
 

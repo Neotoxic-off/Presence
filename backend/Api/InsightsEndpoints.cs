@@ -79,6 +79,6 @@ internal static class InsightsEndpoints
             : Results.Conflict(new { error = $"{account.Username} is not running" });
     }
 
-    private static IResult SteamDidNotAnswer(string what) =>
+    internal static IResult SteamDidNotAnswer(string what) =>
         Results.Json(new { error = $"Steam did not answer for {what} — try again later" }, statusCode: StatusCodes.Status502BadGateway);
 }

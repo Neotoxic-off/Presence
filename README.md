@@ -56,6 +56,16 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   conversation every 10 minutes. The message text is left out unless the
   account opts in ("Quote private messages in pings"); messages are never
   marked read.
+- **Wishlist sales.** Each account's wishlist is checked every few hours in its
+  own store region; a new discount rings the bell and Discord, with a louder
+  alert when a wishlisted game goes 100 % off.
+- **Patch notes and playtime.** Games played in the last two weeks list their
+  last-played date, two-week and total hours; a game patched this week shows
+  "Updated", with its patch notes one click away. A game an account idles
+  notifies on each new patch.
+- **Health tab.** Uptime and reconnects over 7 days, a connected / backing off
+  / disconnected timeline, last error, session conflicts, token countdown and
+  the last claim.
 - **QR sign-in only.** Accounts join by scanning a QR code with the Steam
   mobile app. Presence never asks for, nor stores, a password.
 - **Notifications.** Unlocks, free games, new sign-ins, expiring tokens and a

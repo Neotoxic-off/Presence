@@ -107,6 +107,7 @@ internal static class Program
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
                 _ = insights.RunAsync(app.Lifetime.ApplicationStopping);
+                app.Services.StartInsightsPlus(manager, accounts, app.Lifetime.ApplicationStopping);
                 _ = app.Services.GetRequiredService<SteamBellWatcher>().RunAsync(app.Lifetime.ApplicationStopping);
                 app.Services.GetRequiredService<ProgressWatcher>().RunAsync(app.Lifetime.ApplicationStopping)
                     .LogFailure(Log.ForContext<ProgressWatcher>(), "Steam progress checks stopped on an error");

@@ -57,6 +57,11 @@ export function tokenLabel(state: TokenState, expiresAt: number | null, nowMs: n
   return `Token: ${Math.max(0, Math.round((expiresAt * 1000 - nowMs) / DAY_MS))} d left`;
 }
 
+/** The token's time left alone ("140 d left"), for a row already titled "Token". */
+export function tokenCountdown(state: TokenState, expiresAt: number | null, nowMs: number): string {
+  return tokenLabel(state, expiresAt, nowMs).replace(/^Token: /, "");
+}
+
 /**
  * The one problem a row flags, worst first as on the attention card; null when
  * there is none. A worker error is not one: the status line already reads it.
