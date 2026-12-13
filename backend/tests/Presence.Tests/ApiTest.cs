@@ -11,7 +11,9 @@ public abstract class ApiTest : IAsyncLifetime
 
     private protected ApiHost Host => _host ?? throw new InvalidOperationException("host not started");
 
-    public virtual async Task InitializeAsync() => _host = await ApiHost.StartAsync();
+    public virtual async Task InitializeAsync() => _host = await StartHostAsync();
+
+    private protected virtual Task<ApiHost> StartHostAsync() => ApiHost.StartAsync();
 
     public Task DisposeAsync() => _host?.DisposeAsync().AsTask() ?? Task.CompletedTask;
 

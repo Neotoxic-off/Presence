@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 
 import { guardHeadersOf, isRequestAllowed } from "@/lib/request-guard";
 import { SESSION_COOKIE } from "@/lib/session";
+import { isTokenRoute } from "@/lib/token-routes";
 
 // Resolved at request time so the container's BACKEND_URL is honored
 // (rewrites in next.config are baked at build time in standalone output).
@@ -16,7 +17,12 @@ async function proxy(
   }
 
   const { path } = await params;
-  const target = `${BACKEND_URL}/api/${path.join("/")}${request.nextUrl.search}`;
+  // These answer a session token: only /auth/login and /auth/bootstrap may call them, to keep it in the HttpOnly cookie.
+  if (request.method === "POST" && isTokenRoute(path)) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  // Re-encoded: a decoded ?, # or / would otherwise end or split the path the block judged.
+  const target = `${BACKEND_URL}/api/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
 
   const contentType = request.headers.get("content-type");
   const hasBody = request.method !== "GET" && request.method !== "HEAD";

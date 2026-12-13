@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Presence.Notifications;
+using Presence.Steam.Activity;
 
 namespace Presence.Steam;
 
@@ -52,7 +53,8 @@ internal static partial class PresenceEmbeds
 
     public static string StoreUrlOf(uint appId) => $"https://store.steampowered.com/app/{appId}";
 
-    public static string StoreLink(uint appId, string name) => $"[{name}]({StoreUrlOf(appId)})";
+    /// <summary>The name is escaped: a game name an operator typed links nowhere but its store page.</summary>
+    public static string StoreLink(uint appId, string name) => $"[{DiscordText.Escape(name)}]({StoreUrlOf(appId)})";
 
     public static string HeaderUrlOf(uint appId) =>
         $"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg";

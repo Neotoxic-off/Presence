@@ -349,7 +349,8 @@ function AccountCards({
 interface AccountsTableProps {
   accounts: Account[] | null;
   /** Opens the QR sign-in that adds an account. */
-  onAdd: () => void;
+  /** Left out for a role that cannot link accounts: the button goes. */
+  onAdd?: (() => void) | undefined;
 }
 
 /** Dashboard view: monitoring only, the actions live on the Accounts page. */
@@ -371,10 +372,12 @@ export function AccountsTable({ accounts, onAdd }: AccountsTableProps): React.JS
             )}
           </h2>
           {/* The screen's one primary action while there is no account yet. */}
-          <Button size="sm" variant={empty ? "primary" : "outline"} onClick={onAdd}>
-            <QrCode aria-hidden />
-            Add account
-          </Button>
+          {onAdd && (
+            <Button size="sm" variant={empty ? "primary" : "outline"} onClick={onAdd}>
+              <QrCode aria-hidden />
+              Add account
+            </Button>
+          )}
         </div>
         {empty ? (
           <p className="rounded-lg border border-border bg-card px-4 py-8 text-center text-muted-foreground">

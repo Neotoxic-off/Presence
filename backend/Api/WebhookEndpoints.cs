@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using Presence.Notifications;
+using Presence.Security;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -65,7 +67,7 @@ internal static class WebhookEndpoints
 {
     public static void MapWebhookEndpoints(this WebApplication app)
     {
-        RouteGroupBuilder group = app.MapGroup("/api/settings/webhooks");
+        RouteGroupBuilder group = app.MapGroup("/api/settings/webhooks").RequireRole(Role.Admin);
 
         // Role: Admin. Lists the integrations, hints only.
         group.MapGet("/", (WebhookStore webhooks) => Results.Ok(webhooks.GetAll().Select(WebhookDto.From)));

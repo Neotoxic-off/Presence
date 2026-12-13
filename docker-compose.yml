@@ -11,10 +11,12 @@ services:
     # Named one by one instead of env_file, so only the app's own variables get in.
     # A name left unset stays unset.
     environment:
-      - ADMIN_KEY
+      - RESET_ADMIN_PASSWORD
+      - RESET_ADMIN_USER
       - DISCORD_WEBHOOK_URL
       - PRESENCE_SECRETS_KEY
       - AUTO_CLAIM_FREE_GAMES
+      - TRUSTED_PROXIES
       - TOKEN_DIR
       - ACCOUNTS_PATH
       - IMAGES_DIR

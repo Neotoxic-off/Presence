@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Presence.Security;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -38,7 +40,7 @@ internal static class AppSearchEndpoints
             {
                 return Results.Json(new { error = "Steam store search unreachable" }, statusCode: 502);
             }
-        });
+        }).RequireRole(Role.Operator);
     }
 
     private sealed record StoreSearchItem(

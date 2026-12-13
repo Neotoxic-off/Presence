@@ -12,6 +12,7 @@ import { ErrorBanner } from "@/components/error-banner";
 import { GameCatalog } from "@/components/game-catalog";
 import { LinkDialog } from "@/components/link-dialog";
 import { Button } from "@/components/ui/button";
+import { useCan } from "@/components/session-gate";
 
 interface CatalogTarget {
   username: string;
@@ -61,6 +62,7 @@ function CatalogOverlay({
 export default function ManagePage(): React.JSX.Element {
   const { accounts, error, setError } = useAccountsStream();
   const [linkTarget, setLinkTarget] = useState<LinkTarget | null>(null);
+  const canLink = useCan("linkAccounts");
   // Frozen copy, so live pushes don't reset the fields being edited.
   const [settingsTarget, setSettingsTarget] = useState<Account | null>(null);
   const [catalogTarget, setCatalogTarget] = useState<CatalogTarget | null>(null);
@@ -83,14 +85,16 @@ export default function ManagePage(): React.JSX.Element {
           <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] sm:text-[56px]">
             Accounts
           </h1>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setLinkTarget({ username: null });
-            }}
-          >
-            <Plus /> Add account
-          </Button>
+          {canLink && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setLinkTarget({ username: null });
+              }}
+            >
+              <Plus /> Add account
+            </Button>
+          )}
         </div>
 
         <ErrorBanner message={error} />

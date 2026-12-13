@@ -1,7 +1,9 @@
 using Presence.Accounts;
 using Presence.Notifications;
-using Presence.Steam;
+using Presence.Security;
 using Presence.Steam.Insights;
+using Presence.Steam;
+using Presence.Users;
 using SteamKit2;
 
 namespace Presence.Api;
@@ -29,9 +31,12 @@ internal static class StoreEndpoints
     {
         RouteGroupBuilder group = app.MapGroup("/api/accounts/{username}");
 
-        group.MapGet("/store", OverviewAsync);
-        group.MapPost("/free-dlc", ClaimFreeDlcAsync);
-        group.MapPost("/claimed-licenses/remove", RemoveAsync);
+        // Role: Operator — the store region and the licenses Presence added.
+        group.MapGet("/store", OverviewAsync).RequireRole(Role.Operator);
+
+        // Role: Admin — both change the account's library on Steam.
+        group.MapPost("/free-dlc", ClaimFreeDlcAsync).RequireRole(Role.Admin);
+        group.MapPost("/claimed-licenses/remove", RemoveAsync).RequireRole(Role.Admin);
     }
 
     private static async Task<IResult> OverviewAsync(

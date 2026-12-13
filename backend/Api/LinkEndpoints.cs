@@ -1,4 +1,6 @@
 using Presence.Authentication;
+using Presence.Security;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -14,7 +16,7 @@ internal static class LinkEndpoints
     public static void MapLinkEndpoints(this WebApplication app)
     {
         // Not under /api/accounts: an account named "link" would lose its own routes.
-        RouteGroupBuilder group = app.MapGroup("/api/links");
+        RouteGroupBuilder group = app.MapGroup("/api/links").RequireRole(Role.Admin);
 
         // Role: Admin: adds an account, or with a username re-links it (same SteamID only).
         group.MapPost("/", async (LinkRequest? request, QrLinkSessions links) =>

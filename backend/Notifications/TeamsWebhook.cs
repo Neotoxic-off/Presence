@@ -68,13 +68,14 @@ internal sealed class TeamsWebhook : IWebhookService
 
         if (!string.IsNullOrWhiteSpace(embed.Title))
         {
-            string title = MessageText.Truncate(embed.Title.Trim(), 200);
+            // Teams documents no markdown escape: a plain title loses its brackets instead.
+            string title = MessageText.BracketFree(MessageText.Truncate(embed.Title.Trim(), 200));
             yield return Text(MessageText.IsWebUrl(embed.Url) ? $"[{title}]({embed.Url})" : title, ("size", "Medium"), ("weight", "Bolder"));
         }
 
         if (!string.IsNullOrWhiteSpace(embed.Description))
         {
-            yield return Text(MessageText.Markdown(MessageText.Truncate(embed.Description.Trim(), 2000)));
+            yield return Text(MessageText.WithoutEscapes(MessageText.Truncate(embed.Description.Trim(), 2000)));
         }
 
         if (embed.Fields is { Count: > 0 } fields)
@@ -82,8 +83,8 @@ internal sealed class TeamsWebhook : IWebhookService
             yield return MessageText.Object(
                 ("type", "FactSet"),
                 ("facts", new JsonArray([.. fields.Take(25).Select(field => MessageText.Object(
-                    ("title", MessageText.Truncate(field.Name, 100)),
-                    ("value", MessageText.Markdown(MessageText.Truncate(field.Value, 300)))))])));
+                    ("title", MessageText.BracketFree(MessageText.Truncate(field.Name, 100))),
+                    ("value", MessageText.WithoutEscapes(MessageText.Truncate(field.Value, 300)))))])));
         }
 
         if (MessageText.IsWebUrl(embed.ImageUrl))
@@ -96,7 +97,8 @@ internal sealed class TeamsWebhook : IWebhookService
 
     private static JsonObject Author(DiscordNotifier.Embed embed)
     {
-        string name = MessageText.IsWebUrl(embed.AuthorUrl) ? $"[{embed.AuthorName}]({embed.AuthorUrl})" : embed.AuthorName ?? string.Empty;
+        string author = MessageText.BracketFree(embed.AuthorName ?? string.Empty);
+        string name = MessageText.IsWebUrl(embed.AuthorUrl) ? $"[{author}]({embed.AuthorUrl})" : author;
         JsonObject text = Text(name, ("weight", "Bolder"));
 
         if (!MessageText.IsWebUrl(embed.AuthorAvatarUrl))

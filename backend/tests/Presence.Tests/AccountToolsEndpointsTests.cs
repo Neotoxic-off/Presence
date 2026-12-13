@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Steam.Insights;
+using Presence.Users;
 using SteamKit2.Internal;
 using Xunit;
 
@@ -94,6 +95,52 @@ public sealed class AccountToolsEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Empty(history.Get("bob"));
+    }
+
+    [Fact]
+    public async Task Checklist_ForAVisitor_LeavesOutTheEmailSteamGuardPhoneAndCredentialChanges()
+    {
+        await Host.Services.GetRequiredService<PerAccountStore<CredentialTimes>>()
+            .UpdateAsync("alice", _ => new CredentialTimes(1_700_000_000, 1_700_000_000, 0));
+
+        JsonElement checklist = await Host.ClientFor(Role.Visitor, "alice")
+            .GetFromJsonAsync<JsonElement>(new Uri("/api/accounts/alice/checklist", UriKind.Relative));
+
+        string?[] ids = [.. checklist.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString())];
+        Assert.DoesNotContain("email", ids);
+        Assert.DoesNotContain("steam-guard", ids);
+        Assert.DoesNotContain("phone", ids);
+        Assert.Contains("vac", ids);
+        Assert.Equal(0, checklist.GetProperty("credentialChanges").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Profile_ForAVisitor_HoldsTheNameWithoutPrivacy()
+    {
+        _alice.Privacy = new CPlayer_GetPrivacySettings_Response
+        {
+            privacy_settings = new CPrivacySettings { privacy_state = 3, privacy_state_inventory = 1 },
+        };
+
+        JsonElement profile = await Host.ClientFor(Role.Visitor, "alice")
+            .GetFromJsonAsync<JsonElement>(new Uri("/api/accounts/alice/profile", UriKind.Relative));
+
+        Assert.Equal(
+            ("Alice", JsonValueKind.Null),
+            (profile.GetProperty("personaName").GetString(), profile.GetProperty("privacy").ValueKind));
+    }
+
+    [Theory]
+    [InlineData("alice/links")]
+    [InlineData("alice/privacy")]
+    [InlineData("alice/health")]
+    [InlineData("alice/store")]
+    public async Task SensitiveRead_ForAVisitor_Returns403(string path)
+    {
+        using HttpResponseMessage response = await Host.ClientFor(Role.Visitor, "alice")
+            .GetAsync(new Uri($"/api/accounts/{path}", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

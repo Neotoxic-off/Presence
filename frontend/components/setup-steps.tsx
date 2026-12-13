@@ -42,7 +42,7 @@ interface StepHeaderProps {
 }
 
 /** The step's title; focus moves to it when the step shows, so a screen reader starts there. */
-function StepHeader({
+export function StepHeader({
   eyebrow,
   title,
   lead,

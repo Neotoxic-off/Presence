@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Presence.Steam.Activity;
 
 namespace Presence.Notifications;
 
@@ -22,6 +23,30 @@ internal static partial class MessageText
 
     /// <summary>Markdown kept, Discord timestamps written out: for services that render markdown.</summary>
     public static string Markdown(string markdown) => Timestamp().Replace(markdown, match => DateOf(match.Groups[1].Value));
+
+    /// <summary>
+    /// Markdown for services that read no Discord escapes (Teams, the generic
+    /// webhook): web links kept, escapes dropped, and every other bracket made a
+    /// parenthesis, so text that was escaped cannot open a link of its own.
+    /// </summary>
+    public static string WithoutEscapes(string markdown)
+    {
+        string text = Markdown(markdown);
+        StringBuilder result = new(text.Length);
+        int start = 0;
+
+        foreach (Match link in Link().Matches(text))
+        {
+            result.Append(BracketFree(Unescape(text[start..link.Index])))
+                .Append('[').Append(BracketFree(Unescape(link.Groups[1].Value))).Append("](").Append(link.Groups[2].Value).Append(')');
+            start = link.Index + link.Length;
+        }
+
+        return result.Append(BracketFree(Unescape(text[start..]))).ToString();
+    }
+
+    /// <summary>Plain text that cannot open a markdown link: its brackets become parentheses.</summary>
+    public static string BracketFree(string text) => text.Replace('[', '(').Replace(']', ')');
 
     /// <summary>No markup at all: link texts kept, bold dropped, timestamps written out.</summary>
     public static string Plain(string markdown) =>
@@ -84,7 +109,8 @@ internal static partial class MessageText
 
         if (withTitle && !string.IsNullOrWhiteSpace(embed.Title))
         {
-            string title = Truncate(embed.Title.Trim(), 200);
+            // Discord shows a title as plain text: escaped, it cannot turn into a link of its own here.
+            string title = DiscordText.Escape(Truncate(embed.Title.Trim(), 200));
             lines.Add(IsWebUrl(embed.Url) ? $"**[{title}]({embed.Url})**" : $"**{title}**");
         }
 
@@ -93,7 +119,7 @@ internal static partial class MessageText
             lines.Add(Truncate(embed.Description.Trim(), 1000));
         }
 
-        lines.AddRange((embed.Fields ?? []).Take(25).Select(field => $"**{Truncate(field.Name, 100)}**: {Truncate(field.Value, 300)}"));
+        lines.AddRange((embed.Fields ?? []).Take(25).Select(field => $"**{DiscordText.Escape(Truncate(field.Name, 100))}**: {Truncate(field.Value, 300)}"));
 
         return string.Join('\n', lines);
     }
@@ -178,8 +204,8 @@ internal static partial class MessageText
     [GeneratedRegex(@"&lt;t:(\d{1,11})(?::[A-Za-z])?&gt;")]
     private static partial Regex EscapedTimestamp();
 
-    /// <summary>[text](url) with a web URL only: never a javascript: link.</summary>
-    [GeneratedRegex(@"\[([^\]\n]*)\]\((https?://[^)\s]+)\)")]
+    /// <summary>[text](url) with a web URL only: never a javascript: link. An escaped "\]" stays inside the text.</summary>
+    [GeneratedRegex(@"\[((?:\\.|[^\\\]\n])*)\]\((https?://[^)\s]+)\)")]
     private static partial Regex Link();
 
     [GeneratedRegex(@"\*\*(.+?)\*\*")]

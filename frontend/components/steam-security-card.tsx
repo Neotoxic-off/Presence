@@ -17,6 +17,7 @@ import { TileBadge } from "@/components/game-tile";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
+import { useCan } from "@/components/session-gate";
 
 const HEADING_ID = "steam-security-heading";
 
@@ -43,7 +44,7 @@ function SessionRow({
   onRevoke,
 }: {
   session: SignInSession;
-  onRevoke: (session: SignInSession) => void;
+  onRevoke: ((session: SignInSession) => void) | null;
 }): React.JSX.Element {
   return (
     <li className="flex items-center gap-3 border-b border-divider py-2 last:border-b-0">
@@ -57,16 +58,18 @@ function SessionRow({
           This app
         </TileBadge>
       ) : (
-        <Button
-          size="sm"
-          variant="destructive"
-          aria-label={`Revoke ${session.deviceName}`}
-          onClick={() => {
-            onRevoke(session);
-          }}
-        >
-          Revoke
-        </Button>
+        onRevoke && (
+          <Button
+            size="sm"
+            variant="destructive"
+            aria-label={`Revoke ${session.deviceName}`}
+            onClick={() => {
+              onRevoke(session);
+            }}
+          >
+            Revoke
+          </Button>
+        )
       )}
     </li>
   );
@@ -128,6 +131,7 @@ export function SecurityCard({ username }: { username: string }): React.JSX.Elem
   const [revoked, setRevoked] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const focusHeading = useRef(false);
+  const canRevoke = useCan("revokeDevices");
 
   // The revoked row took the dialog's opener with it: park the focus on the card instead.
   useEffect(() => {
@@ -185,7 +189,11 @@ export function SecurityCard({ username }: { username: string }): React.JSX.Elem
             ) : (
               <ul aria-label="Signed-in devices">
                 {sessions.map((session) => (
-                  <SessionRow key={session.id} session={session} onRevoke={setConfirming} />
+                  <SessionRow
+                    key={session.id}
+                    session={session}
+                    onRevoke={canRevoke ? setConfirming : null}
+                  />
                 ))}
               </ul>
             )}

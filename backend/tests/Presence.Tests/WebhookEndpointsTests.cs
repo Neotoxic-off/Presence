@@ -158,7 +158,8 @@ public sealed class WebhookEndpointsTests : ApiTest
         Feed.Add([new NotificationDraft("alice", "Seen", "Detail", NotificationFeed.Info)]);
         Feed.Add([new NotificationDraft("alice", "Not seen yet", "Detail", NotificationFeed.Info)]);
 
-        using HttpResponseMessage response = await Host.Client.PostAsJsonAsync(Path("/api/notifications/read"), new { upTo = 1 });
+        using HttpResponseMessage response = await Host.Client.PostAsJsonAsync(
+            Path("/api/notifications/read"), new { upTo = Feed.Page().Items.Single(item => item.Title == "Seen").Id });
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(1, (await Host.Client.GetFromJsonAsync<JsonElement>(Path("/api/notifications"))).GetProperty("unread").GetInt32());

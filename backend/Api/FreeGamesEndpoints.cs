@@ -1,5 +1,8 @@
+using System.Security.Claims;
 using Presence.Accounts;
+using Presence.Security;
 using Presence.Steam;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -30,8 +33,18 @@ internal static class FreeGamesEndpoints
 {
     public static void MapFreeGamesEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/free-games", async (FreeGamesWatcher watcher, IFreeLicenseClaimer manager) =>
-            Results.Ok(await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false)));
+        app.MapGet("/api/free-games", async (FreeGamesWatcher watcher, IFreeLicenseClaimer manager, ClaimsPrincipal user) =>
+        {
+            FreeGamesResponse response = await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false);
+            var scope = AccountScope.Of(user);
+
+            return Results.Ok(response with
+            {
+                Owned = response.Owned
+                    .Where(pair => scope.Includes(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value),
+            });
+        }).RequireRole(Role.Visitor);
 
         // Manual sweep, for when you don't want to wait for the next cycle.
         app.MapPost("/api/free-games/refresh", async (
@@ -41,7 +54,8 @@ internal static class FreeGamesEndpoints
             Results.Ok(await ResponseAsync(
                 watcher,
                 manager,
-                await watcher.RefreshAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)));
+                await watcher.RefreshAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)))
+            .RequireRole(Role.Operator);
 
         app.MapPost("/api/free-games/auto-claim", async (
             AutoClaimRequest request,
@@ -50,7 +64,7 @@ internal static class FreeGamesEndpoints
         {
             watcher.SetAutoClaim(request.Enabled);
             return Results.Ok(await ResponseAsync(watcher, manager, watcher.Current).ConfigureAwait(false));
-        });
+        }).RequireRole(Role.Operator);
 
         app.MapPost("/api/free-games/claim", async (
             ClaimFreeGamesRequest request,
@@ -76,7 +90,7 @@ internal static class FreeGamesEndpoints
             return result.Ok
                 ? Results.Ok(result)
                 : Results.BadRequest(new { error = result.Message });
-        });
+        }).RequireRole(Role.Operator);
     }
 
     /// <summary>
@@ -270,7 +284,61 @@ internal static class FreeGamesEndpoints
                 : nothing;
         }
 
-        IReadOnlyList<uint> library = owned.GetValueOrDefault(username) ?? [];
+        // A request Steam never saw (account stopped, not logged on) carries no
+        // per-game outcome, only its own reason: explaining each game would hide it.
+        return await RequestWithinBudgetAsync(
+            manager,
+            username,
+            requested,
+            owned.GetValueOrDefault(username) ?? [],
+            FreePackages(games),
+            (sent, result) => ReachedSteam(result)
+                ? Summarize(username, games, sent, result with { NeedsBaseGame = needsBaseGame })
+                : result).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asks Steam for the licenses of <paramref name="appIds"/> on a running
+    /// account (the account page's claim): never one the owner removed, owned
+    /// apps cost nothing, and what the hourly budget cannot take waits.
+    /// </summary>
+    public static async Task<FreeLicenseResult> ClaimAppsAsync(
+        IFreeLicenseClaimer manager,
+        string username,
+        IReadOnlyList<uint> appIds,
+        IReadOnlyDictionary<uint, uint> freePackages)
+    {
+        uint[] requested = [.. appIds.Except(manager.RemovedByOwner(username))];
+
+        if (requested.Length == 0)
+        {
+            return new FreeLicenseResult(false, [], "Nothing to claim: no app id, or the owner removed these licenses");
+        }
+
+        if (!manager.RunningUsernames.Contains(username, StringComparer.OrdinalIgnoreCase))
+        {
+            return new FreeLicenseResult(false, [], "Account is not running — start it first");
+        }
+
+        IReadOnlyDictionary<string, IReadOnlyList<uint>> owned =
+            await manager.OwnedAppsAsync(requested, freePackages).ConfigureAwait(false);
+
+        return await RequestWithinBudgetAsync(
+            manager, username, requested, owned.GetValueOrDefault(username) ?? [], freePackages, (_, result) => result).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Requests what fits the account's hourly budget; the rest comes back as
+    /// <c>Waiting</c>, or nothing is asked when the budget is used up.
+    /// </summary>
+    private static async Task<FreeLicenseResult> RequestWithinBudgetAsync(
+        IFreeLicenseClaimer manager,
+        string username,
+        uint[] requested,
+        IReadOnlyList<uint> library,
+        IReadOnlyDictionary<uint, uint> freePackages,
+        Func<uint[], FreeLicenseResult, FreeLicenseResult> summarize)
+    {
         uint[] sent = WithinBudget(manager, username, requested, library);
         uint[] waiting = [.. requested.Except(sent)];
 
@@ -282,14 +350,8 @@ internal static class FreeGamesEndpoints
                 $"This hour's {LicenseBudget.PerHour} license requests are used — the free games go out next hour");
         }
 
-        FreeLicenseResult result =
-            await manager.RequestFreeLicensesAsync(username, sent, FreePackages(games)).ConfigureAwait(false);
-
-        // A request Steam never saw (account stopped, not logged on) carries no
-        // per-game outcome, only its own reason: explaining each game would hide it.
-        FreeLicenseResult summary = ReachedSteam(result)
-            ? Summarize(username, games, sent, result with { NeedsBaseGame = needsBaseGame })
-            : result;
+        FreeLicenseResult summary = summarize(
+            sent, await manager.RequestFreeLicensesAsync(username, sent, freePackages).ConfigureAwait(false));
 
         return waiting.Length == 0
             ? summary

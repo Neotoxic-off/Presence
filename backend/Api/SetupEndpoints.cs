@@ -1,5 +1,7 @@
 using Presence.Accounts;
+using Presence.Security;
 using Presence.Setup;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -8,9 +10,10 @@ internal static class SetupEndpoints
 {
     public static void MapSetupEndpoints(this WebApplication app)
     {
-        RouteGroupBuilder group = app.MapGroup("/api/setup");
+        // Every role reads it: the login route sends anyone to the wizard until it is done.
+        app.MapGet("/api/setup/", (SetupStore setup) => Results.Ok(setup.Get())).RequireRole(Role.Visitor);
 
-        group.MapGet("/", (SetupStore setup) => Results.Ok(setup.Get()));
+        RouteGroupBuilder group = app.MapGroup("/api/setup").RequireRole(Role.Admin);
 
         // An instance that already runs accounts was set up before the wizard existed: the disclaimer closes it.
         group.MapPost("/disclaimer", (SetupStore setup, IAccountRepository accounts) =>

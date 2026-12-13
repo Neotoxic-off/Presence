@@ -15,8 +15,10 @@ import {
   type ClaimedLicense,
 } from "@/lib/store-licenses";
 import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
+import { useCan } from "@/components/session-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
@@ -28,19 +30,22 @@ function LicenseRow({
 }: {
   license: ClaimedLicense;
   checked: boolean;
-  onToggle: () => void;
+  /** Null for a role that cannot remove licences: the row is listed without its box. */
+  onToggle: (() => void) | null;
 }): React.JSX.Element {
   const name = licenseName(license);
   return (
     <li className="border-b border-divider last:border-b-0">
-      <label className="flex cursor-pointer items-center gap-3 py-2">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={onToggle}
-          aria-label={`Select ${name}`}
-          className="size-4 shrink-0 accent-[var(--foreground)]"
-        />
+      <label className={cn("flex items-center gap-3 py-2", onToggle && "cursor-pointer")}>
+        {onToggle && (
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={onToggle}
+            aria-label={`Select ${name}`}
+            className="size-4 shrink-0 accent-[var(--foreground)]"
+          />
+        )}
         <GameCapsule
           appId={license.appId}
           className="h-7 w-[74px] shrink-0 rounded-sm"
@@ -100,6 +105,7 @@ function RemoveDialog({
  */
 export function StoreLicensesCard({ username }: { username: string }): React.JSX.Element {
   const load = useInsight(username, getStoreOverview);
+  const canChange = useCan("changeLibrary");
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState<"dlc" | "remove" | null>(null);
@@ -156,15 +162,17 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
               <p className="text-[13px] text-muted-foreground">
                 {freeDlcLine(overview.freeDlc, new Date())}
               </p>
-              <Button
-                size="sm"
-                variant="secondary"
-                pending={busy === "dlc"}
-                disabled={busy !== null}
-                onClick={() => void claimDlc()}
-              >
-                {busy !== "dlc" && <PackagePlus />} Claim free DLC
-              </Button>
+              {canChange && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  pending={busy === "dlc"}
+                  disabled={busy !== null}
+                  onClick={() => void claimDlc()}
+                >
+                  {busy !== "dlc" && <PackagePlus />} Claim free DLC
+                </Button>
+              )}
             </div>
 
             <h3 className="shelf-title">Added by Presence</h3>
@@ -180,13 +188,17 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
                       key={license.appId}
                       license={license}
                       checked={selected.includes(license.appId)}
-                      onToggle={() => {
-                        setSelected((current) => toggled(current, license.appId));
-                      }}
+                      onToggle={
+                        canChange
+                          ? (): void => {
+                              setSelected((current) => toggled(current, license.appId));
+                            }
+                          : null
+                      }
                     />
                   ))}
                 </ul>
-                <div className="flex flex-wrap items-center gap-3">
+                <div className={cn("flex flex-wrap items-center gap-3", !canChange && "hidden")}>
                   <Button
                     size="sm"
                     variant="destructive"

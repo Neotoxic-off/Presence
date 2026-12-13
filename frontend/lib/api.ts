@@ -12,6 +12,16 @@ import {
   recordOf,
 } from "@/lib/json-guards";
 import type { SetupState } from "@/lib/setup";
+import {
+  isMe,
+  isTemporaryPassword,
+  isUser,
+  isUserList,
+  type Me,
+  type Role,
+  type TemporaryPassword,
+  type User,
+} from "@/lib/users";
 
 /** Mirrors CustomGameTitle.MaxLength in backend/Api/CustomGameTitle.cs. */
 export const CUSTOM_GAME_TITLE_MAX_LENGTH = 64;
@@ -449,6 +459,55 @@ const isAccount = objectOf<Account>({
   checklistToFix: arrayOf(isString),
 });
 
+/**
+ * An account as a visitor gets it (backend/Api/VisitorViews.cs): an
+ * allowlist without token, wallet, health, error text or settings.
+ */
+export type VisitorAccount = Pick<
+  Account,
+  | "username"
+  | "personaName"
+  | "personaState"
+  | "status"
+  | "appId"
+  | "extraAppIds"
+  | "gameName"
+  | "emulatedMinutes"
+  | "steamPlaytimeMinutes"
+  | "emulatedByGame"
+  | "daily"
+  | "achievements"
+  | "cardDrops"
+>;
+
+const isVisitorAccountList = arrayOf(
+  objectOf<VisitorAccount>({
+    username: isString,
+    personaName: nullable(isString),
+    personaState: nullable(isString),
+    status: oneOf(ACCOUNT_STATUSES),
+    appId: isNumber,
+    extraAppIds: arrayOf(isNumber),
+    gameName: nullable(isString),
+    emulatedMinutes: isNumber,
+    steamPlaytimeMinutes: nullable(isNumber),
+    emulatedByGame: arrayOf(
+      objectOf<GamePlaytime>({ appId: isNumber, minutes: isNumber, name: nullable(isString) }),
+    ),
+    daily: arrayOf(objectOf<DailyPlaytime>({ date: isString, minutes: isNumber })),
+    achievements: nullable(
+      objectOf<AchievementProgress>({
+        unlocked: isNumber,
+        total: isNumber,
+        pinned: nullable(isAchievement),
+      }),
+    ),
+    cardDrops: nullable(
+      arrayOf(objectOf<CardDropGame>({ appId: isNumber, dropsRemaining: isNumber })),
+    ),
+  }),
+);
+
 /** Validates a pushed or fetched account list. */
 export const isAccountList: Guard<Account[]> = arrayOf(isAccount);
 
@@ -567,7 +626,7 @@ export async function ensureOk(response: Response): Promise<Response> {
     await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
     // Full page load on purpose: every piece of client state goes once the session is gone.
     window.location.replace(new URL("/login", window.location.origin));
-    throw new Error("Signed out: invalid admin key");
+    throw new Error("Signed out: the session ended");
   }
   if (!response.ok) {
     // A non-JSON error page keeps the status line as the message.
@@ -853,4 +912,84 @@ export async function markNotificationsRead(upTo: number): Promise<void> {
       body: JSON.stringify({ upTo }),
     }),
   );
+}
+
+/** The visitor's linked accounts: the same route as listAccounts, answered with the visitor view. */
+export async function listVisitorAccounts(): Promise<VisitorAccount[]> {
+  const response = await ensureOk(await fetch(BASE, { cache: "no-store" }));
+  return readJson(response, isVisitorAccountList);
+}
+
+const USERS_BASE = "/api/users";
+
+const isBootstrapState = objectOf<{ needed: boolean }>({ needed: isBoolean });
+
+/** True while no user exists: the wizard then opens on the create-the-admin step. Needs no session. */
+export async function isBootstrapNeeded(): Promise<boolean> {
+  const response = await ensureOk(await fetch(`${USERS_BASE}/bootstrap`, { cache: "no-store" }));
+  return (await readJson(response, isBootstrapState)).needed;
+}
+
+export async function getMe(): Promise<Me> {
+  const response = await ensureOk(await fetch("/api/auth/me", { cache: "no-store" }));
+  return readJson(response, isMe);
+}
+
+/** Keeps this session and signs out every other one of the user. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await ensureOk(
+    await fetch("/api/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  );
+}
+
+export async function listUsers(): Promise<User[]> {
+  const response = await ensureOk(await fetch(USERS_BASE, { cache: "no-store" }));
+  return readJson(response, isUserList);
+}
+
+/** The backend picks the temporary password and returns it this once. */
+export async function createUser(
+  username: string,
+  role: Role,
+  accounts: readonly string[],
+): Promise<TemporaryPassword> {
+  const response = await ensureOk(
+    await fetch(USERS_BASE, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, role, accounts }),
+    }),
+  );
+  return readJson(response, isTemporaryPassword);
+}
+
+/** A role change signs the user out everywhere. */
+export async function updateUser(
+  id: string,
+  role: Role,
+  accounts: readonly string[],
+): Promise<User> {
+  const response = await ensureOk(
+    await fetch(`${USERS_BASE}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, accounts }),
+    }),
+  );
+  return readJson(response, isUser);
+}
+
+export async function resetUserPassword(id: string): Promise<TemporaryPassword> {
+  const response = await ensureOk(
+    await fetch(`${USERS_BASE}/${encodeURIComponent(id)}/reset-password`, { method: "POST" }),
+  );
+  return readJson(response, isTemporaryPassword);
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  await ensureOk(await fetch(`${USERS_BASE}/${encodeURIComponent(id)}`, { method: "DELETE" }));
 }

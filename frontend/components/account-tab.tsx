@@ -37,6 +37,7 @@ import { insightFailureOf } from "@/lib/steam-insights";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { ONLINE_STATUS_OPTIONS } from "@/components/account-settings";
+import { useCan } from "@/components/session-gate";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -253,12 +254,20 @@ function OnlineStatusField({ account }: { account: Account }): React.JSX.Element
 
 function ProfileCard({ account }: { account: Account }): React.JSX.Element {
   const load = useInsight(account.username, getProfile);
+  const canRename = useCan("editProfile");
 
   return (
     <InsightCard id="account-profile-heading" title="Steam profile" icon={<UserPen />} load={load}>
       {(profile) => (
         <>
-          <NameForm username={account.username} profile={profile} />
+          {canRename ? (
+            <NameForm username={account.username} profile={profile} />
+          ) : (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Profile name </span>
+              {profile.personaName ?? "Unknown"}
+            </p>
+          )}
           <OnlineStatusField account={account} />
           <div className="flex flex-col gap-1.5 border-t border-divider pt-3">
             <h3 className="text-[13px] font-semibold">Privacy</h3>
@@ -296,6 +305,7 @@ function LinksCard({
 }): React.JSX.Element {
   const load = useInsight(account.username, getLinkHistory);
   const reason = relinkReason(account);
+  const canLink = useCan("linkAccounts");
   const now = new Date();
 
   return (
@@ -306,9 +316,11 @@ function LinksCard({
             <p className={cn("text-[13px]", reason ? "font-semibold" : "text-muted-foreground")}>
               {reason ?? "Its sign-in is fine."}
             </p>
-            <Button size="sm" variant="outline" onClick={onRelink}>
-              <QrCode /> Re-link
-            </Button>
+            {canLink && (
+              <Button size="sm" variant="outline" onClick={onRelink}>
+                <QrCode /> Re-link
+              </Button>
+            )}
           </div>
           {events.length === 0 ? (
             <p className="text-[13px] text-muted-foreground">

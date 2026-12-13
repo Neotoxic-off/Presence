@@ -8,6 +8,7 @@ using Presence.Notifications;
 using Presence.Security;
 using Presence.Setup;
 using Presence.Steam;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -15,7 +16,8 @@ namespace Presence.Api;
 /// Zip export/import of the state that can't be rebuilt: accounts, per-account
 /// goals, stats, activity log, resolved game names, the Discord webhooks (still
 /// encrypted), the in-app notifications, the first-run setup state, the link
-/// history and the refresh tokens.
+/// history, the users (password hashes only) and the refresh tokens. Sessions
+/// stay out: a restore signs everyone out but the person restoring.
 /// Artwork and the Steam app catalog are left out — they re-download on their
 /// own and would dwarf the archive. So are the sign-in detail change times: older
 /// ones would raise false "Not you?" alerts, and the next logon rebuilds them silently.
@@ -45,6 +47,7 @@ internal static class BackupEndpoints
             ["webhooks.json"] = options.WebhooksPath,
             ["notifications.json"] = options.NotificationsPath,
             ["setup.json"] = options.SetupPath,
+            ["users.json"] = options.UsersPath,
             ["link-history.json"] = options.LinkHistoryPath,
         };
     }
@@ -82,7 +85,7 @@ internal static class BackupEndpoints
             string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm");
 
             return Results.File(buffer, "application/zip", $"presence-backup-{stamp}.zip");
-        });
+        }).RequireRole(Role.Admin);
 
         app.MapPost("/api/restore", async (
             HttpRequest httpRequest,
@@ -92,6 +95,8 @@ internal static class BackupEndpoints
             WebhookStore webhooks,
             NotificationFeed notifications,
             SetupStore setup,
+            UserStore users,
+            SessionStore sessions,
             LinkHistory links,
             SecretCipher cipher) =>
         {
@@ -147,6 +152,8 @@ internal static class BackupEndpoints
             webhooks.Reload();
             notifications.Reload();
             setup.Reload();
+            users.Reload();
+            sessions.RevokeAllExcept(httpRequest.Headers[SessionAuthenticationHandler.SessionHeader].ToString());
             // A backup from before this file restores without it: the current one stays.
             links.Reload();
             await manager.StartAllAutoStartAsync(CancellationToken.None).ConfigureAwait(false);
@@ -154,7 +161,8 @@ internal static class BackupEndpoints
             return Results.Ok(new { restored = plan.Files.Count });
         })
         // Kestrel's default 30 MB cap would otherwise refuse a body the message allows.
-        .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes));
+        .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes))
+        .RequireRole(Role.Admin);
     }
 
     private static bool IsZip(string? contentType) =>
@@ -203,8 +211,14 @@ internal static class BackupEndpoints
             return Refuse($"not a readable zip: {exception.Message}");
         }
 
-        return AccountsProblem(planned, options.AccountsPath) is { } problem
-            ? Refuse($"accounts.json is not a valid account list: {problem}")
+        if (AccountsProblem(planned, options.AccountsPath) is { } problem)
+        {
+            return Refuse($"accounts.json is not a valid account list: {problem}");
+        }
+
+        // A backup from before users existed has no users.json: the current users stay.
+        return UsersProblem(planned, options.UsersPath) is { } usersProblem
+            ? Refuse($"users.json is not a valid user list: {usersProblem}")
             : new RestorePlan(planned, null);
     }
 
@@ -225,6 +239,23 @@ internal static class BackupEndpoints
             using StreamReader reader = new(bytes);
 
             if (AccountStoreFile.Parse(reader.ReadToEnd()).Error is { } error)
+            {
+                return error;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? UsersProblem(List<(string Path, byte[] Content)> planned, string usersPath)
+    {
+        foreach ((string path, byte[] content) in planned.Where(file => file.Path == usersPath))
+        {
+            using MemoryStream bytes = new(content);
+            using StreamReader reader = new(bytes);
+
+            // Never an empty list: that would reopen the first-admin bootstrap.
+            if (UserStore.Problem(reader.ReadToEnd(), allowEmpty: false) is { } error)
             {
                 return error;
             }

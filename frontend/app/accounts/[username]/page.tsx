@@ -42,6 +42,7 @@ import { StatStrip } from "@/components/stat-strip";
 import { SteamTab } from "@/components/steam-tab";
 import { HealthPanel } from "@/components/health-panel";
 import { LibraryCard } from "@/components/library-card";
+import { useCan } from "@/components/session-gate";
 
 type Tab = "overview" | "achievements" | "games" | "session" | "health" | "steam" | "account";
 
@@ -165,7 +166,8 @@ function TokenWarning({
   onRelink,
 }: {
   account: Account;
-  onRelink: () => void;
+  /** Null for a role that cannot re-link: the warning stays, the button goes. */
+  onRelink: (() => void) | null;
 }): React.JSX.Element | null {
   if (account.tokenState === "ok") {
     return null;
@@ -188,9 +190,11 @@ function TokenWarning({
         </span>
         <span className="text-muted-foreground">{tokenHint(account)}</span>
       </p>
-      <Button size="sm" variant="outline" onClick={onRelink}>
-        <QrCode /> Re-link
-      </Button>
+      {onRelink && (
+        <Button size="sm" variant="outline" onClick={onRelink}>
+          <QrCode /> Re-link
+        </Button>
+      )}
     </div>
   );
 }
@@ -409,6 +413,8 @@ export default function AccountDashboard(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>("overview");
   const pending = usePending().get(username.toLowerCase());
   const [relinking, setRelinking] = useState(false);
+  const canLink = useCan("linkAccounts");
+  const canRedeem = useCan("redeemKeys");
 
   useEffect(
     () =>
@@ -490,9 +496,13 @@ export default function AccountDashboard(): React.JSX.Element {
             <ErrorBanner message={account.lastError} />
             <TokenWarning
               account={account}
-              onRelink={() => {
-                setRelinking(true);
-              }}
+              onRelink={
+                canLink
+                  ? (): void => {
+                      setRelinking(true);
+                    }
+                  : null
+              }
             />
 
             {relinking && (
@@ -613,7 +623,9 @@ export default function AccountDashboard(): React.JSX.Element {
 
                 <StoreLicensesCard username={account.username} />
 
-                <KeyRedeemer username={account.username} live={isLive(account.status)} />
+                {canRedeem && (
+                  <KeyRedeemer username={account.username} live={isLive(account.status)} />
+                )}
 
                 <CardFarming key={String(account.farmCards)} account={account} onError={setError} />
 

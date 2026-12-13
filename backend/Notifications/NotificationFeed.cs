@@ -34,8 +34,11 @@ internal sealed class NotificationFeed
     private readonly Lock _gate = new();
     private List<AppNotification> _items = [];
 
-    /// <summary>Items with a higher id are unread.</summary>
+    /// <summary>Items with a higher id are unread, for a reader without a marker of their own.</summary>
     private long _lastReadId;
+
+    /// <summary>Each signed-in user's own marker, by user id.</summary>
+    private Dictionary<string, long> _lastReadByUser = [];
 
     public NotificationFeed(string path, TimeProvider clock, ILogger logger)
     {
@@ -56,7 +59,9 @@ internal sealed class NotificationFeed
 
         lock (_gate)
         {
-            long firstId = Math.Max(NewestId, _lastReadId) + drafts.Count;
+            // Ids follow the clock (milliseconds x 1000), not a dense count, so a visitor's gaps say nothing about hidden items.
+            // shortcut: adds in the same millisecond, and drafts of one batch, still get consecutive ids; use a per-reader cursor if that matters.
+            long firstId = Math.Max(Math.Max(NewestId, _lastReadId), now.ToUnixTimeMilliseconds() * 1000) + drafts.Count;
 
             // The first draft gets the highest id, so a batch reads in its own order, newest first.
             IEnumerable<AppNotification> added = drafts.Select((draft, index) => new AppNotification(
@@ -67,30 +72,50 @@ internal sealed class NotificationFeed
         }
     }
 
-    public NotificationPage Page()
+    public NotificationPage Page() => Page(null, _ => true);
+
+    /// <summary>The items <paramref name="visible"/> keeps, unread against <paramref name="reader"/>'s own marker.</summary>
+    public NotificationPage Page(string? reader, Func<AppNotification, bool> visible)
     {
         lock (_gate)
         {
-            return new NotificationPage([.. _items], _items.Count(item => item.Id > _lastReadId));
+            long lastRead = LastReadOf(reader);
+            List<AppNotification> items = [.. _items.Where(visible)];
+            return new NotificationPage(items, items.Count(item => item.Id > lastRead));
         }
     }
 
+    public void MarkReadUpTo(long upTo) => MarkReadUpTo(upTo, null);
+
     /// <summary>Marks read every item up to <paramref name="upTo"/>, never one added after it.</summary>
-    public void MarkReadUpTo(long upTo)
+    public void MarkReadUpTo(long upTo, string? reader)
     {
         lock (_gate)
         {
-            long lastRead = Math.Max(_lastReadId, Math.Min(upTo, NewestId));
+            long previous = LastReadOf(reader);
+            long lastRead = Math.Max(previous, Math.Min(upTo, NewestId));
 
-            if (lastRead == _lastReadId)
+            if (lastRead == previous)
             {
                 return;
             }
 
-            _lastReadId = lastRead;
+            if (reader is null)
+            {
+                _lastReadId = lastRead;
+            }
+            else
+            {
+                _lastReadByUser[reader] = lastRead;
+            }
+
             Save();
         }
     }
+
+    /// <summary>A user who never marked anything starts from the shared marker of the single-admin days.</summary>
+    private long LastReadOf(string? reader) =>
+        reader is not null && _lastReadByUser.TryGetValue(reader, out long own) ? own : _lastReadId;
 
     /// <summary>Re-reads the file after a restore replaced it.</summary>
     public void Reload()
@@ -117,17 +142,20 @@ internal sealed class NotificationFeed
                 .Take(Capacity)
                 .ToList();
             _lastReadId = stored?.LastReadId ?? 0;
+            _lastReadByUser = stored?.LastReadByUser ?? [];
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
             _items = [];
             _lastReadId = 0;
+            _lastReadByUser = [];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
             _logger.Warning(exception, "Could not read the notifications {Path}; starting empty", _path);
             _items = [];
             _lastReadId = 0;
+            _lastReadByUser = [];
         }
     }
 
@@ -136,7 +164,7 @@ internal sealed class NotificationFeed
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path)) ?? ".");
-            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(new FeedFile(_lastReadId, _items), JsonOptions));
+            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(new FeedFile(_lastReadId, _items, _lastReadByUser), JsonOptions));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -144,5 +172,6 @@ internal sealed class NotificationFeed
         }
     }
 
-    private sealed record FeedFile(long LastReadId, IReadOnlyList<AppNotification?>? Items);
+    private sealed record FeedFile(
+        long LastReadId, IReadOnlyList<AppNotification?>? Items, Dictionary<string, long>? LastReadByUser = null);
 }

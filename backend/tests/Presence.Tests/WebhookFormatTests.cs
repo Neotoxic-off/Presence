@@ -1,4 +1,7 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Presence.Notifications;
+using Presence.Steam;
 using Xunit;
 
 namespace Presence.Tests;
@@ -201,6 +204,52 @@ public sealed class WebhookFormatTests
             "link_preview_options":{"is_disabled":true}
             """, body, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(nameof(WebhookKind.Telegram), "href=\"(https?://[^\"]+)\"")]
+    [InlineData(nameof(WebhookKind.Slack), @"<(https?://[^|>]+)\|")]
+    [InlineData(nameof(WebhookKind.Teams), @"\]\((https?://[^)\s]+)\)")]
+    public void Format_OfATitleAndAuthorHoldingALink_LinksOnlyTheProducerUrls(string kindName, string linkPattern)
+    {
+        const string StoreUrl = "https://store.test/app/400";
+        const string ProfileUrl = "https://steamcommunity.test/id/alice";
+        DiscordNotifier.Embed embed = Simple with
+        {
+            Title = "Goal reached · x](https://e.vil",
+            AuthorName = "a](https://e.vil",
+            AuthorUrl = ProfileUrl,
+            Url = StoreUrl,
+            Fields = [("[y](https://e.vil)", "v")],
+        };
+
+        string texts = string.Join('\n', TextsOf(JsonNode.Parse(Assert.Single(Format(Enum.Parse<WebhookKind>(kindName), embed)).Body)));
+        string[] targets = [.. Regex.Matches(texts, linkPattern).Select(match => match.Groups[1].Value).Distinct()];
+
+        Assert.Contains(StoreUrl, targets);
+        Assert.Empty(targets.Except([StoreUrl, ProfileUrl]));
+    }
+
+    [Theory]
+    [InlineData(nameof(WebhookKind.Teams), "Counter-Strike 2", "[Counter-Strike 2](https://store.steampowered.com/app/730) is free.")]
+    [InlineData(nameof(WebhookKind.Generic), "Counter-Strike 2", "[Counter-Strike 2](https://store.steampowered.com/app/730) is free.")]
+    [InlineData(nameof(WebhookKind.Teams), "x](https://e.vil", "[x)(https://e.vil](https://store.steampowered.com/app/730) is free.")]
+    [InlineData(nameof(WebhookKind.Generic), "x](https://e.vil", "[x)(https://e.vil](https://store.steampowered.com/app/730) is free.")]
+    public void Format_OfAnEscapedGameName_ShowsThePlainNameLinkedOnlyToItsStorePage(string kindName, string name, string expected)
+    {
+        DiscordNotifier.Embed embed = Simple with { Description = $"{PresenceEmbeds.StoreLink(730, name)} is free." };
+
+        IEnumerable<string> texts = TextsOf(JsonNode.Parse(Assert.Single(Format(Enum.Parse<WebhookKind>(kindName), embed)).Body));
+
+        Assert.Contains(expected, texts);
+    }
+
+    private static IEnumerable<string> TextsOf(JsonNode? node) => node switch
+    {
+        JsonObject properties => properties.SelectMany(property => TextsOf(property.Value)),
+        JsonArray items => items.SelectMany(TextsOf),
+        JsonValue value when value.TryGetValue(out string? text) => [text],
+        _ => [],
+    };
 
     private static IReadOnlyList<OutboundRequest> Format(WebhookKind kind, params DiscordNotifier.Embed[] embeds) =>
         WebhookServices.Of(kind).Format(

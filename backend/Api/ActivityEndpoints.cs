@@ -1,6 +1,8 @@
 using System.Globalization;
 using Presence.Accounts;
+using Presence.Security;
 using Presence.Steam.Activity;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -21,8 +23,11 @@ internal static class ActivityEndpoints
 
     public static void MapActivityEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/activity/pending", ListPendingAsync);
-        app.MapPost("/api/accounts/{username}/keys", RedeemKeysAsync);
+        // Role: Operator — every live account's counts, not scoped to a visitor's links.
+        app.MapGet("/api/activity/pending", ListPendingAsync).RequireRole(Role.Operator);
+
+        // Role: Admin — redeems keys on the account; the results are sensitive.
+        app.MapPost("/api/accounts/{username}/keys", RedeemKeysAsync).RequireRole(Role.Admin);
     }
 
     private static async Task<IResult> ListPendingAsync(IAccountActivities accounts)

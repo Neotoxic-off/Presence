@@ -374,6 +374,67 @@ public sealed class FreeGamesClaimSummaryTests
     }
 
     [Fact]
+    public async Task ClaimAppsAsync_SpendsTheBudgetOnlyOnAppsNotOwnedAndDefersTheRest()
+    {
+        LicenseBudget budget = new(new ManualClock());
+        budget.Take("alice", LicenseBudget.PerHour - 1);
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added", Ungranted: []))
+        {
+            Budget = budget,
+            Owned = Owns([3]),
+            RunningUsernames = ["alice"],
+        };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAppsAsync(claimer, "alice", [1, 2, 3], NoPackages);
+
+        Assert.Equal([1u, 3u], claimer.LastAppIds);
+        Assert.Equal(0, budget.Remaining("alice"));
+        Assert.Equal("Added; 1 more go out with next hour's license budget", result.Message);
+        Assert.Equal([2u], result.Waiting);
+    }
+
+    [Fact]
+    public async Task ClaimAppsAsync_OfOwnedAppsOnly_SpendsNoBudget()
+    {
+        LicenseBudget budget = new(new ManualClock());
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [], "Nothing new", Ungranted: []))
+        {
+            Budget = budget,
+            Owned = Owns([1, 2]),
+            RunningUsernames = ["alice"],
+        };
+
+        await FreeGamesEndpoints.ClaimAppsAsync(claimer, "alice", [1, 2], NoPackages);
+
+        Assert.Equal(LicenseBudget.PerHour, budget.Remaining("alice"));
+    }
+
+    [Fact]
+    public async Task ClaimAppsAsync_WithTheHourlyBudgetUsedUp_AsksNothingAndSaysWhy()
+    {
+        LicenseBudget budget = new(new ManualClock());
+        budget.Take("alice", LicenseBudget.PerHour);
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added")) { Budget = budget, RunningUsernames = ["alice"] };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAppsAsync(claimer, "alice", [1], NoPackages);
+
+        Assert.Equal(0, claimer.Calls);
+        Assert.Equal((false, "This hour's 40 license requests are used — the free games go out next hour"), (result.Ok, result.Message));
+    }
+
+    [Fact]
+    public async Task ClaimAppsAsync_OnAStoppedAccount_AsksNothingAndSpendsNoBudget()
+    {
+        LicenseBudget budget = new(new ManualClock());
+        RecordingClaimer claimer = new(new FreeLicenseResult(true, [1u], "Added")) { Budget = budget };
+
+        FreeLicenseResult result = await FreeGamesEndpoints.ClaimAppsAsync(claimer, "alice", [1], NoPackages);
+
+        Assert.Equal((0, LicenseBudget.PerHour), (claimer.Calls, budget.Remaining("alice")));
+        Assert.Equal("Account is not running — start it first", result.Message);
+    }
+
+    [Fact]
     public void Summarize_NamesAtMostFiveStoreOnlyGames()
     {
         FreeGame[] games = [.. Enumerable.Range(1, 6).Select(id => Promo((uint)id, null))];
@@ -419,6 +480,8 @@ public sealed class FreeGamesClaimSummaryTests
 
     private static FreeGame Dlc(uint appId, uint baseAppId) =>
         Promo(appId, appId + 500) with { BaseAppId = baseAppId, BaseName = $"Base {baseAppId}" };
+
+    private static readonly Dictionary<uint, uint> NoPackages = [];
 
     private static Dictionary<string, IReadOnlyList<uint>> Owns(uint[] appIds) => new() { ["alice"] = appIds };
 

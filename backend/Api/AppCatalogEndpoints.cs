@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Presence.Security;
 using Presence.Steam;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -29,6 +31,6 @@ internal static class AppCatalogEndpoints
             {
                 return Results.Json(new { error = "Steam app list unreachable" }, statusCode: 502);
             }
-        });
+        }).RequireRole(Role.Operator);
     }
 }

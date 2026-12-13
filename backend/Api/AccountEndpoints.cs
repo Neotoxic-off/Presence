@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using System.Text.Json;
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Security;
 using Presence.Steam;
 using Presence.Steam.Insights;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -20,12 +23,16 @@ internal static class AccountEndpoints
         RouteGroupBuilder group = app.MapGroup("/api/accounts");
 
         // Server-sent events: pushes the account list on change (1s scan) and
-        // resends it every 15s as a keepalive, so the UI needs no polling.
+        // resends it every 15s as a keepalive, so the UI needs no polling. The
+        // session is checked again on every scan: a sign-out, a role change or an
+        // unlinked account takes effect within a second, not at the next reconnect.
         group.MapGet("/stream", async (
             HttpContext context,
             IAccountRepository repository,
-            PresenceManager manager) =>
+            PresenceManager manager,
+            SessionStore sessions) =>
         {
+            string token = context.Request.Headers[SessionAuthenticationHandler.SessionHeader].ToString();
             context.Response.Headers.Append("Content-Type", "text/event-stream");
             context.Response.Headers.Append("Cache-Control", "no-cache");
 
@@ -34,13 +41,10 @@ internal static class AccountEndpoints
 
             try
             {
-                while (!context.RequestAborted.IsCancellationRequested)
+                while (!context.RequestAborted.IsCancellationRequested && sessions.Resolve(token) is { } user)
                 {
-                    var accounts = repository.GetAll()
-                        .Select(account => AccountDto.From(account, manager.GetSnapshot(account)))
-                        .ToList();
-
-                    string json = JsonSerializer.Serialize(accounts, StreamJsonOptions);
+                    var scope = AccountScope.Of(SessionAuthenticationHandler.PrincipalOf(user));
+                    string json = JsonSerializer.Serialize(ViewOf(repository, manager, scope), StreamJsonOptions);
 
                     if (json != previous || ticksSinceWrite >= 15)
                     {
@@ -61,15 +65,11 @@ internal static class AccountEndpoints
             {
                 // client disconnected
             }
-        });
+        }).RequireRole(Role.Visitor);
 
-        group.MapGet("/", (IAccountRepository repository, PresenceManager manager) =>
-        {
-            IEnumerable<AccountDto> accounts = repository.GetAll()
-                .Select(account => AccountDto.From(account, manager.GetSnapshot(account)));
-
-            return Results.Ok(accounts);
-        });
+        group.MapGet("/", (IAccountRepository repository, PresenceManager manager, ClaimsPrincipal user) =>
+            Results.Ok(ViewOf(repository, manager, AccountScope.Of(user))))
+            .RequireRole(Role.Visitor);
 
         group.MapPut("/{username}", async (
             string username,
@@ -158,12 +158,13 @@ internal static class AccountEndpoints
             await manager.ApplyUpdateAsync(updated).ConfigureAwait(false);
 
             return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(updated)));
-        });
+        }).RequireRole(Role.Operator);
 
         group.MapDelete("/{username}", async (
             string username,
             IAccountRepository repository,
             PresenceManager manager,
+            UserStore users,
             LinkHistory links,
             PerAccountStore<CredentialTimes> credentials) =>
         {
@@ -178,10 +179,11 @@ internal static class AccountEndpoints
             }
 
             repository.Delete(username);
+            users.UnlinkAccount(username);
             await links.ForgetAsync(username).ConfigureAwait(false);
             await credentials.RemoveAsync(username).ConfigureAwait(false);
             return Results.NoContent();
-        });
+        }).RequireRole(Role.Admin);
 
         group.MapPost("/{username}/start", (
             string username,
@@ -206,16 +208,19 @@ internal static class AccountEndpoints
             }
 
             return manager.IsClaiming(username) ? Results.Conflict(new { error = ClaimingNow }) : Results.NotFound();
-        });
+        }).RequireRole(Role.Operator);
 
         group.MapPost("/{username}/stop", async (string username, PresenceManager manager) =>
-            await manager.StopAsync(username).ConfigureAwait(false) ? Results.Ok() : Results.NotFound());
+            await manager.StopAsync(username).ConfigureAwait(false) ? Results.Ok() : Results.NotFound())
+            .RequireRole(Role.Operator);
 
         group.MapPost("/{username}/pause", (string username, PresenceManager manager) =>
-            manager.SetManualPause(username, true) ? Results.Ok() : Results.NotFound());
+            manager.SetManualPause(username, true) ? Results.Ok() : Results.NotFound())
+            .RequireRole(Role.Operator);
 
         group.MapPost("/{username}/resume", (string username, PresenceManager manager) =>
-            manager.SetManualPause(username, false) ? Results.Ok() : Results.NotFound());
+            manager.SetManualPause(username, false) ? Results.Ok() : Results.NotFound())
+            .RequireRole(Role.Operator);
 
         // Full achievement list, easiest first. Lives outside the SSE frame,
         // which only carries the counts and the pinned one.
@@ -238,7 +243,7 @@ internal static class AccountEndpoints
                 manager.IsRunning(username),
                 account.PinnedAchievement,
                 achievements));
-        });
+        }).RequireRole(Role.Visitor);
 
         group.MapPost("/{username}/pin", (
             string username,
@@ -257,7 +262,7 @@ internal static class AccountEndpoints
             repository.Upsert(updated);
 
             return Results.Ok(AccountDto.From(updated, manager.GetSnapshot(updated)));
-        });
+        }).RequireRole(Role.Operator);
 
         // Claims the free-to-play licenses of the announced games (or of the
         // ids passed in the body) on the live session.
@@ -265,7 +270,7 @@ internal static class AccountEndpoints
             string username,
             FreeLicenseRequest? request,
             IAccountRepository repository,
-            PresenceManager manager,
+            IFreeLicenseClaimer manager,
             FreeGamesWatcher freeGames) =>
         {
             AccountRecord? account = repository.Find(username);
@@ -282,18 +287,38 @@ internal static class AccountEndpoints
                 .Distinct()
                 .ToArray();
 
+            // Like every claim path: never a license the owner removed, and within the shared hourly budget.
             // A giveaway spotted by the sweep carries its free package, which
             // lets the worker claim it on the store when the session refuses it.
-            FreeLicenseResult result = await manager.RequestFreeLicensesAsync(
-                username, appIds, FreeGamesEndpoints.FreePackages(freeGames.Current)).ConfigureAwait(false);
+            FreeLicenseResult result = await FreeGamesEndpoints.ClaimAppsAsync(
+                manager, username, appIds, FreeGamesEndpoints.FreePackages(freeGames.Current)).ConfigureAwait(false);
 
             return result.Ok
                 ? Results.Ok(result)
                 : Results.BadRequest(new { error = result.Message });
-        });
+        }).RequireRole(Role.Operator);
 
-        app.MapGet("/api/events", (int? limit, PresenceManager manager) =>
-            Results.Ok(manager.GetRecentEvents(limit ?? 50)));
+        app.MapGet("/api/events", (int? limit, PresenceManager manager, ClaimsPrincipal user) =>
+        {
+            var scope = AccountScope.Of(user);
+            int count = Math.Max(1, limit ?? 50);
+
+            // Filtered before the limit, so a visitor still gets up to `limit` lines of their own.
+            return Results.Ok(manager.GetRecentEvents(scope.IsLimited ? int.MaxValue : count)
+                .Where(activity => scope.Includes(activity.Username)
+                    && !(scope.IsLimited && VisitorRedaction.IsSensitive(activity.Message)))
+                .Take(count));
+        }).RequireRole(Role.Visitor);
+    }
+
+    /// <summary>The accounts <paramref name="scope"/> may see: full for operators and admins, the visitor allowlist otherwise.</summary>
+    private static object ViewOf(IAccountRepository repository, PresenceManager manager, AccountScope scope)
+    {
+        IEnumerable<AccountRecord> visible = repository.GetAll().Where(account => scope.Includes(account.Username));
+
+        return scope.IsLimited
+            ? (object)visible.Select(account => VisitorAccountDto.From(account, manager.GetSnapshot(account))).ToList()
+            : visible.Select(account => AccountDto.From(account, manager.GetSnapshot(account))).ToList();
     }
 
     private static string? NullIfEmpty(string? value) =>
