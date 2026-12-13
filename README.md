@@ -21,9 +21,14 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
   cards, boosters and gems and estimates their market value.
 - **Free stuff on autopilot.** Steam games and DLC at 100 % off are added to
   every account in Presence, running or stopped: "Claim all" logs a stopped
-  account on just long enough to claim, without showing it in-game. Free
-  Points Shop items are claimed daily on every running account, whatever the
-  auto-add setting.
+  account on just long enough to claim, without showing it in-game. Giveaways
+  are found through a logged-on account's own Steam connection (store queries,
+  and Steam's change feed within minutes of a promo going live), with the
+  public store pages as fallback. Free DLC of the games an account owns is
+  claimed too, at most 40 licences per account per hour. The account page shows
+  the store region and lists the licences Presence added, which you can remove
+  again. Free Points Shop items are claimed daily on every running account,
+  whatever the auto-add setting.
 - **Account security.** See every device signed in to each account, revoke the
   ones you don't know, and get a Discord alert on any new sign-in. Steam Guard,
   Family View, VAC bans, limited status and wallet at a glance.

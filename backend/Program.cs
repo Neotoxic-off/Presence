@@ -89,6 +89,10 @@ internal static class Program
                 }
             };
 
+            // The sweep runs over the first logged-on account's Steam connection, else over the web.
+            freeGames.StoreSource = () => manager.RunningUsernames.Select(manager.FindStore).FirstOrDefault(store => store is not null);
+            FreeDlcClaimer freeDlc = app.Services.GetRequiredService<FreeDlcClaimer>();
+
             InsightsWatcher insights = app.Services.GetRequiredService<InsightsWatcher>();
 
             manager.FirstLogonHandler = async username =>
@@ -106,6 +110,8 @@ internal static class Program
                 _ = manager.StartAndAnnounceAsync(app.Lifetime.ApplicationStopping);
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
+                _ = freeDlc.RunAsync(() => freeGames.AutoClaim, app.Lifetime.ApplicationStopping);
+                _ = app.Services.GetRequiredService<PicsPromoWatcher>().RunAsync(app.Lifetime.ApplicationStopping);
                 _ = insights.RunAsync(app.Lifetime.ApplicationStopping);
                 app.Services.StartInsightsPlus(manager, accounts, app.Lifetime.ApplicationStopping);
                 _ = app.Services.GetRequiredService<SteamBellWatcher>().RunAsync(app.Lifetime.ApplicationStopping);

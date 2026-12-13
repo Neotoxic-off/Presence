@@ -36,7 +36,9 @@ internal sealed record FreeLicenseResult(
     IReadOnlyList<uint>? AlreadyOwned = null,
     // DLC whose base game the account does not own: Steam refuses those, so
     // they are never asked for and do not count as a failure.
-    IReadOnlyList<uint>? NeedsBaseGame = null);
+    IReadOnlyList<uint>? NeedsBaseGame = null,
+    // Past the account's hourly license budget: not asked for yet, retried at the next claim.
+    IReadOnlyList<uint>? Waiting = null);
 
 internal sealed record DailyPlaytime(string Date, long Minutes);
 
@@ -81,7 +83,7 @@ internal sealed record AccountSnapshot(
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
 /// </summary>
-internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource, ILiveAccounts, IProgressAccounts, IAccountActivities
+internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvatarHashSource, ILiveAccounts, IStoreSessions, IProgressAccounts, IAccountActivities
 {
     /// <summary>A running worker and the cancellation source that stops it, which it owns.</summary>
     private sealed class ManagedWorker : IDisposable
@@ -541,9 +543,34 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
                 : _claimSessions.GetValueOrDefault(username);
         }
 
-        return session is null
-            ? new FreeLicenseResult(false, [], "Account is not running — start it first")
-            : await session.RequestFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
+        if (session is null)
+        {
+            return new FreeLicenseResult(false, [], "Account is not running — start it first");
+        }
+
+        FreeLicenseResult result = await session.RequestFreeLicensesAsync(appIds, freePackages).ConfigureAwait(false);
+        Ledger?.RecordClaimed(username, result.Granted, _gameNames.GetName);
+        return result;
+    }
+
+    /// <summary>Licenses Presence added, so only those can be removed; null in tests that do not need it.</summary>
+    public StoreLedger? Ledger { get; init; }
+
+    /// <summary>The hourly license requests of each account, shared with the free-DLC claimer; null = unlimited.</summary>
+    public LicenseBudget? Budget { get; init; }
+
+    public IReadOnlyCollection<uint> RemovedByOwner(string username) => Ledger?.Get(username).Removed ?? [];
+
+    public int TakeLicenseRequests(string username, int wanted) => Budget?.Take(username, wanted) ?? wanted;
+
+    public IStoreSession? FindStore(string username)
+    {
+        lock (_gate)
+        {
+            return _workers.TryGetValue(username, out ManagedWorker? managed) && !managed.RunTask.IsCompleted
+                ? managed.Worker.Store
+                : (_claimSessions.GetValueOrDefault(username) as ClaimOnlySession)?.Store;
+        }
     }
 
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<uint>>> OwnedAppsAsync(

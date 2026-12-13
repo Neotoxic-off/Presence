@@ -28,6 +28,15 @@ internal interface IFreeLicenseClaimer
     /// </summary>
     IReadOnlyList<uint>? KnownOwnedAmong(string username, IReadOnlyList<uint> appIds);
 
+    /// <summary>Apps the owner removed from the account after Presence added them: never claimed again.</summary>
+    IReadOnlyCollection<uint> RemovedByOwner(string username);
+
+    /// <summary>
+    /// Spends up to <paramref name="wanted"/> of the account's hourly license
+    /// requests, shared by every claim path; answers how many may go out now.
+    /// </summary>
+    int TakeLicenseRequests(string username, int wanted);
+
     /// <summary>
     /// Runs <paramref name="claim"/> while the account has a session: its live
     /// worker, or a short claim-only session when it is stopped. A stopped

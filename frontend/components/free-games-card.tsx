@@ -258,7 +258,7 @@ export function FreeGamesCard({ accounts }: { accounts: Account[] }): React.JSX.
           className="mt-0.5 size-4 shrink-0 accent-[var(--foreground)]"
         />
         Auto-add free games and DLC to every account (a stopped one logs on briefly when a new game
-        shows up)
+        shows up), and every hour the free DLC of the games each running account owns
       </label>
     </Shelf>
   );

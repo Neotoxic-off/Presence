@@ -22,6 +22,7 @@ import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
 import { FreeLicenses } from "@/components/free-licenses";
+import { StoreLicensesCard } from "@/components/store-licenses-card";
 import { CardFarming } from "@/components/card-farming";
 import { KeyRedeemer } from "@/components/key-redeemer";
 import { PendingPills } from "@/components/pending-items";
@@ -609,6 +610,8 @@ export default function AccountDashboard(): React.JSX.Element {
                 />
 
                 <FreeLicenses account={account} onError={setError} />
+
+                <StoreLicensesCard username={account.username} />
 
                 <KeyRedeemer username={account.username} live={isLive(account.status)} />
 

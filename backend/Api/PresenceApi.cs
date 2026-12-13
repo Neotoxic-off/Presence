@@ -88,7 +88,30 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             serviceProvider.GetRequiredService<DiscordNotifier>(),
-            Log.ForContext<PresenceManager>()));
+            Log.ForContext<PresenceManager>())
+        {
+            Ledger = serviceProvider.GetRequiredService<StoreLedger>(),
+            Budget = serviceProvider.GetRequiredService<LicenseBudget>(),
+        });
+        services.AddSingleton(serviceProvider => new LicenseBudget(serviceProvider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(serviceProvider => new StoreLedger(
+            Path.Combine(Path.GetDirectoryName(options.StatsPath) ?? "/data", "store-ledger.json"),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<StoreLedger>()));
+        services.AddSingleton(serviceProvider => new PicsPromoWatcher(
+            serviceProvider.GetRequiredService<FreeGamesWatcher>(),
+            Path.Combine(Path.GetDirectoryName(options.StatsPath) ?? "/data", "pics-change-number.txt"),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<PicsPromoWatcher>()));
+        services.AddSingleton<IStoreSessions>(
+            serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
+        services.AddSingleton(serviceProvider => new FreeDlcClaimer(
+            serviceProvider.GetRequiredService<IFreeLicenseClaimer>(),
+            serviceProvider.GetRequiredService<IStoreSessions>(),
+            serviceProvider.GetRequiredService<StoreLedger>(),
+            serviceProvider.GetRequiredService<LicenseBudget>(),
+            serviceProvider.GetRequiredService<TimeProvider>(),
+            Log.ForContext<FreeDlcClaimer>()));
         services.AddSingleton<IFreeLicenseClaimer>(
             serviceProvider => serviceProvider.GetRequiredService<PresenceManager>());
         services.AddSingleton<IAvatarHashSource>(
@@ -160,6 +183,7 @@ internal static class PresenceApi
         app.MapLinkEndpoints();
         app.MapBackupEndpoints();
         app.MapFreeGamesEndpoints();
+        app.MapStoreEndpoints();
         app.MapWebhookEndpoints();
         app.MapNotificationEndpoints();
         app.MapSetupEndpoints();
