@@ -71,6 +71,19 @@ All of it runs from one self-hosted, Big Picture-style dashboard.
 - **Health tab.** Uptime and reconnects over 7 days, a connected / backing off
   / disconnected timeline, last error, session conflicts, token countdown and
   the last claim.
+- **Fleet page.** Admins get a **Fleet** tab: accounts online, the ones that
+  need action (expired or expiring token, offline, backing off) linked to
+  their Health tab, 7-day uptime and reconnects, last claim, integration
+  status, sessions, process uptime and memory. Built in, no Prometheus or
+  Grafana.
+- **Audit log.** Every change and sign-in, refused ones included: who, with
+  which role, from a browser or an API token, what, on which account, and the
+  result. Kept 90 days, read-only, admins only.
+- **API tokens.** Automate Presence with `curl` or a script: per-user tokens
+  capped at the creator's role, with an expiry. See [API tokens](#api-tokens).
+- **Phone notifications.** Install Presence as an app and get push
+  notifications on the phone, Discord or not. Needs HTTPS, see
+  [Phone](#phone).
 - **QR sign-in only.** Accounts join by scanning a QR code with the Steam
   mobile app. Presence never asks for, nor stores, a password.
 - **Notifications.** Unlocks, free games, new sign-ins, expiring tokens and a
@@ -139,7 +152,8 @@ Users, integrations and backup / restore live on the **Settings** page.
 - **Admin**: everything, including users, linking and deleting accounts,
   integrations and backups.
 - **Operator**: starts and stops accounts, picks games, goals, card farming
-  and claims; reads everything. Nothing destructive or sensitive.
+  and claims; reads everything; holds API tokens. Nothing destructive or
+  sensitive.
 - **Visitor**: read-only view of the Steam accounts linked to them (status,
   games, hours, achievements), without devices, wallet, tokens or security.
 
@@ -154,6 +168,25 @@ once: restarting with the same one does not reset again.
 Upgrading from a version with `ADMIN_KEY`: the variable is now ignored. On
 the first start no user exists, so the wizard asks for the setup code from
 the logs; accounts and data stay as they are.
+
+Admins read the audit log on **Settings → Audit**, filtered by user or
+account; each account page also lists its own entries.
+
+### API tokens
+
+Admins and operators create tokens on **Settings → API tokens**: a name, a
+role (at most their own) and an expiry (30, 90, 180 or 365 days). The token,
+starting with `prs_`, is shown once. Send it as a bearer header:
+
+```sh
+curl -H "Authorization: Bearer prs_..." http://<host>:1010/api/accounts
+```
+
+A token acts with the lower of its role and its owner's current role. It
+stops working when it expires, is revoked, or its owner changes or resets
+their password, changes role or is deleted. A token cannot manage tokens,
+users or backups, nor change a password: those need a browser session.
+Visitors get no tokens.
 
 ## Notifications
 
@@ -258,6 +291,13 @@ All data lives in the `presence-data` volume.
   minute, never a lockout; each is logged with the name and address. Writes
   are CSRF-checked. Every API route is admin-only unless it declares a
   lower role.
+- API tokens are stored only as a SHA-256 hash, accepted only in the
+  `Authorization` header (never in a URL), and failed tries are slowed like
+  sign-ins. Tokens, the audit log and push subscriptions stay out of backups;
+  a restore revokes every token.
+- Push subscriptions and the push signing key are encrypted at rest. Pushes
+  go only to the browser push services (Google, Mozilla, Microsoft, Apple)
+  and carry the title and account name only.
 - Accounts are added only by QR code, approved in the owner's Steam mobile
   app: a leaked password cannot put an account into Presence.
 - Refresh tokens and integration secrets (webhook URLs, bot and app tokens,
