@@ -16,7 +16,10 @@ import type { User } from "@/lib/users";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Label } from "@/components/ui/label";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { Select } from "@/components/ui/select";
 
 function messageOf(err: unknown): string {
@@ -64,6 +67,7 @@ function FilterSelect({
  * With `account`, only that Steam account's entries and no account filter.
  */
 export function AuditPanel({ account }: { account?: string }): React.JSX.Element {
+  const now = new Date();
   const [users, setUsers] = useState<User[]>([]);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [user, setUser] = useState("");
@@ -109,10 +113,13 @@ export function AuditPanel({ account }: { account?: string }): React.JSX.Element
   return (
     <Card>
       <CardHeader className="border-b border-divider px-3.5 py-3">
-        <CardTitle className="text-sm font-semibold">Audit</CardTitle>
-        <CardDescription>
-          Every change and sign-in of the last 90 days: when, who (role, how they signed in), what,
-          on which account, and the result.
+        <CardTitle>Audit</CardTitle>
+        <CardDescription className="flex items-center gap-2">
+          Changes and sign-ins of the last 90 days.
+          <InfoTip label="About the audit log">
+            Each entry says when, who (role, how they signed in), what, on which account, and the
+            result.
+          </InfoTip>
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">
@@ -142,7 +149,7 @@ export function AuditPanel({ account }: { account?: string }): React.JSX.Element
         </div>
         {error && <p className="px-3.5 py-3 text-[13px] text-destructive">{error}</p>}
         {result?.entries.length === 0 && (
-          <p className="px-3.5 py-3 text-[13px] text-muted-foreground">Nothing recorded.</p>
+          <EmptyState className="px-3.5 py-3">Nothing recorded.</EmptyState>
         )}
         {result && result.entries.length > 0 && (
           <ul className="divide-y divide-divider border-t border-divider font-mono text-xs">
@@ -152,9 +159,9 @@ export function AuditPanel({ account }: { account?: string }): React.JSX.Element
                 key={`${entry.time}-${entry.route}-${entry.userId}-${String(index)}`}
                 className="flex flex-wrap gap-x-2 px-3.5 py-2"
               >
-                <time dateTime={entry.time} className="text-muted-foreground">
-                  {new Date(entry.time).toLocaleString()}
-                </time>
+                <span className="text-muted-foreground">
+                  <RelativeTime iso={entry.time} now={now} />
+                </span>
                 <span>· {actorLabel(entry)}</span>
                 <span>· {actionLabel(entry)}</span>
                 {entry.account !== null && <span>· {entry.account}</span>}

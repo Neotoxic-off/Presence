@@ -3,11 +3,14 @@
 
 /*
  * "Big Picture" theme: one dark theme, no light variant. Near-black neutral
- * base. Pink is a rare signal: the live dot, one primary action per screen
- * and the in-game number. Lavender, mint and peach mark secondary states.
+ * base. Pink is the live signal only: the live dot, the in-game avatar ring
+ * and the in-game number. The primary action is a white fill.
+ * Status colours, one meaning each: mint = healthy, OK or a discount; peach =
+ * needs action; red = failed or destructive; lavender = meters only.
  * Contrast on --card: foreground 15.9:1, muted 7.7:1, shelf 5.3:1, live 8.9:1,
- * destructive 6.8:1, dark text on primary 8.4:1, input border 3.4:1,
- * white focus outline 19.2:1. On --popover: muted 7.3:1, shelf 5:1.
+ * success 14.5:1, warning 12.9:1, destructive 6.8:1, meter 10.3:1,
+ * dark text on primary 16.6:1, input border 3.4:1, white focus outline 19.2:1.
+ * On --popover: muted 7.3:1, shelf 5:1, success 13.7:1, warning 12.2:1, destructive 6.4:1.
  */
 :root {
   color-scheme: dark;
@@ -17,10 +20,11 @@
   --card-foreground: #ece8f2;
   --popover: #17151c;
   --popover-foreground: #ece8f2;
-  --primary: #ff8cc0;
-  --primary-foreground: #2a0b1c;
+  /* The same white as a checked `.switch`. */
+  --primary: #ece8f2;
+  --primary-foreground: #08070b;
   /* Lighter on hover: the dark label only gains contrast. */
-  --primary-hover: #ffa8d0;
+  --primary-hover: #ffffff;
   --secondary: #1b1821;
   --secondary-foreground: #ece8f2;
   --muted: #1b1821;
@@ -43,9 +47,9 @@
   --mint: #9ff0d0;
   --peach: #ffc9a8;
   --shelf: #8a8399;
-  /* Severity is weight + icon + words, never a hue of its own. */
-  --success: #ece8f2;
-  --warning: #ece8f2;
+  /* Status hues back up the words and icon, never replace them. */
+  --success: var(--mint);
+  --warning: var(--peach);
   --radius: 1rem;
 }
 
@@ -127,11 +131,11 @@
       );
   }
 
-  /* The one focus style, on every control: white outline, soft pink halo. */
+  /* The one focus style, on every control: white outline, soft white halo. */
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
-    box-shadow: 0 0 0 6px rgb(255 140 192 / 0.25);
+    box-shadow: 0 0 0 6px rgb(255 255 255 / 0.12);
   }
 
   /* Browser autofill paints inputs light; keep them on the dark surface. */
@@ -204,6 +208,15 @@
   color: var(--shelf);
 }
 
+/* A subhead inside a card: smaller and quieter than a page's shelf title. */
+.card-subhead {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
 /* A horizontal row of tiles that snaps; edge to edge on a phone. */
 .shelf-row {
   display: flex;
@@ -239,7 +252,7 @@
   );
 }
 
-/* On/off switch: a native checkbox with role="switch". White when on: pink stays the primary action's. */
+/* On/off switch: a native checkbox with role="switch". White when on, like the primary button. */
 .switch {
   appearance: none;
   position: relative;
@@ -287,11 +300,6 @@
 /* Toasts rise above a sticky action bar (the setup wizard's) instead of covering its buttons. */
 :root:has(.sticky-actions) {
   --toast-lift: 4.75rem;
-}
-
-/* Deprecated alias of `text-live` (plain pink, no gradient): only the headline still uses it. */
-.gradient-text {
-  color: var(--live);
 }
 
 /* Edge-to-edge scrollers (tab strips, pill rows) without a visible bar. */

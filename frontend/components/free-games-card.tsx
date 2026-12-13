@@ -29,11 +29,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 /** Each kind's corner pill: its words, tone and how it is claimed. */
 const KIND_BADGES: Record<
   FreeGameKind,
-  { label: string; tone: "lavender" | "mint" | "peach"; hint: string }
+  { label: string; tone: "neutral" | "mint" | "peach"; hint: string }
 > = {
   "free-to-play": {
     label: "Free-to-play",
-    tone: "lavender",
+    tone: "neutral",
     hint: "Free-to-play: claimed from here over the Steam session",
   },
   giveaway: {
@@ -51,7 +51,7 @@ const KIND_BADGES: Record<
 /** Shown instead of the kind once every account owns the game: nothing left to claim. */
 const IN_LIBRARY_BADGE = {
   label: "In library",
-  tone: "live",
+  tone: "mint",
   hint: "Already in every account's library",
 } as const;
 

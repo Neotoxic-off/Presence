@@ -157,7 +157,7 @@ export function AccountIdentity({
             className="text-xs text-muted-foreground"
           />
           {problem !== null && (
-            <span className={cn(CHIP, "bg-peach/15 text-peach")}>
+            <span className={cn(CHIP, "bg-warning/15 text-warning")}>
               <TriangleAlert aria-hidden />
               {problem}
             </span>

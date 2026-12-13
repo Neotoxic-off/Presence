@@ -2,9 +2,9 @@
 
 import { ExternalLink } from "lucide-react";
 
-import { formatRelativeTime } from "@/lib/format";
 import { getNews, getNewsHeadlines, safeNewsUrl, updatedAppIds } from "@/lib/insights-plus";
 import { Dialog } from "@/components/ui/dialog";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { useInsight } from "@/components/steam-insight-card";
 
 interface NewsDialogProps {
@@ -47,7 +47,7 @@ export function NewsDialog({ appId, name, onClose }: NewsDialogProps): React.JSX
               <article key={item.gid} className="flex flex-col gap-1.5">
                 <h3 className="text-sm font-semibold">{item.title}</h3>
                 <p className="text-xs text-muted-foreground">
-                  {formatRelativeTime(item.date, new Date())}
+                  <RelativeTime iso={item.date} now={new Date()} />
                 </p>
                 <p className="text-[13px] whitespace-pre-line">{item.summary}</p>
                 {url !== null && (

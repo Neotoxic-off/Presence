@@ -142,11 +142,15 @@ export function GameTile({
   );
 }
 
+const NEUTRAL_BADGE = "bg-background/85 text-muted-foreground";
+
+/** Mint = OK or a discount, peach = needs action, neutral = a plain fact. */
 const BADGE_TONES = {
-  live: "bg-live text-primary-foreground",
-  mint: "bg-mint text-background",
-  peach: "bg-peach text-background",
-  lavender: "bg-lavender text-background",
+  mint: "bg-success text-background",
+  peach: "bg-warning text-background",
+  neutral: NEUTRAL_BADGE,
+  // shortcut: alias of neutral, lavender is for meters only; drop it once steam-tab stops passing it.
+  lavender: NEUTRAL_BADGE,
 } as const;
 
 interface TileBadgeProps {
@@ -155,7 +159,7 @@ interface TileBadgeProps {
   children: React.ReactNode;
 }
 
-/** Solid pastel pill with dark text (over 8:1), for tile corners. */
+/** Small pill for tile corners: a solid status colour with dark text, or a quiet neutral one (all over 8:1). */
 export function TileBadge({ tone, title, children }: TileBadgeProps): React.JSX.Element {
   return (
     <span

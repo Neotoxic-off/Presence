@@ -7,6 +7,7 @@ import { restoreBackup } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { InfoTip } from "@/components/ui/info-tip";
 
 /**
  * Zip export/import of everything that can't be rebuilt: accounts, goals,
@@ -45,10 +46,13 @@ export function BackupPanel({
   return (
     <Card>
       <CardHeader className="border-b border-divider px-3.5 py-3">
-        <CardTitle className="text-sm font-semibold">Backup</CardTitle>
-        <CardDescription>
-          Accounts, goals, stats, activity log, integrations, notifications and refresh tokens.
-          Artwork and the app catalog are not included — they re-download on their own.
+        <CardTitle>Backup</CardTitle>
+        <CardDescription className="flex items-center gap-2">
+          Everything but artwork, in one archive.
+          <InfoTip label="What a backup holds">
+            Accounts, goals, stats, activity log, integrations, notifications and refresh tokens.
+            Artwork and the app catalog are not included: they re-download on their own.
+          </InfoTip>
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 p-3.5">

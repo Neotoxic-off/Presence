@@ -3,20 +3,17 @@
 import { KeyRound, ShieldAlert, ShieldX } from "lucide-react";
 
 import type { Account } from "@/lib/api";
-import { tokenLabel } from "@/lib/account-row";
+import { tokenCountdown, tokenLabel } from "@/lib/account-row";
 import { Pill } from "@/components/ui/pill";
-
-/** Days left before the stored refresh token dies, null when unknown. */
-function daysLeft(expiresAt: number | null): number | null {
-  if (expiresAt === null) {
-    return null;
-  }
-  return (expiresAt * 1000 - Date.now()) / 86_400_000;
-}
 
 /** The token's state in words, as of now. */
 function label(account: Account): string {
   return tokenLabel(account.tokenState, account.tokenExpiresAt, Date.now());
+}
+
+/** When a healthy token expires, as of now: "expires in 5 mo". */
+function countdown(account: Account): string {
+  return tokenCountdown(account.tokenState, account.tokenExpiresAt, Date.now());
 }
 
 const RELINK_HINT = "Re-link with QR from the account's … menu on Accounts.";
@@ -68,7 +65,7 @@ export function TokenPill({
       className={className}
     >
       {tokenState === "ok"
-        ? `Token ok${tokenExpiresAt ? ` · ${Math.round(daysLeft(tokenExpiresAt) ?? 0)} d` : ""}`
+        ? `Token ok${tokenExpiresAt ? ` · ${countdown(account)}` : ""}`
         : label(account)}
     </Pill>
   );

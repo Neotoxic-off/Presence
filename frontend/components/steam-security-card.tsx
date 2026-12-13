@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MonitorSmartphone, ShieldCheck, ShieldX } from "lucide-react";
+import { MonitorSmartphone, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 
 import { formatRelativeTime } from "@/lib/format";
 import {
@@ -16,6 +16,7 @@ import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { TileBadge } from "@/components/game-tile";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Pill } from "@/components/ui/pill";
 import { useCan } from "@/components/session-gate";
 
@@ -54,20 +55,21 @@ function SessionRow({
         <p className="truncate text-[13px] text-muted-foreground">{sessionDetails(session)}</p>
       </div>
       {session.isPresence ? (
-        <TileBadge tone="lavender" title="The session Presence runs on">
+        <TileBadge tone="neutral" title="The session Presence runs on">
           This app
         </TileBadge>
       ) : (
         onRevoke && (
           <Button
-            size="sm"
-            variant="destructive"
+            size="icon"
+            variant="remove"
             aria-label={`Revoke ${session.deviceName}`}
+            title="Revoke"
             onClick={() => {
               onRevoke(session);
             }}
           >
-            Revoke
+            <Trash2 aria-hidden />
           </Button>
         )
       )}
@@ -168,7 +170,7 @@ export function SecurityCard({ username }: { username: string }): React.JSX.Elem
   }
 
   return (
-    <InsightCard id={HEADING_ID} title="Security" icon={<ShieldCheck />} load={load}>
+    <InsightCard id={HEADING_ID} title="Security" load={load}>
       {(security) => {
         const sessions = security.sessions.filter((session) => !revoked.includes(session.id));
         const guard = STEAM_GUARD[security.steamGuard];
@@ -183,9 +185,9 @@ export function SecurityCard({ username }: { username: string }): React.JSX.Elem
               </Pill>
               <p className="mt-1 text-[13px] text-muted-foreground">{guard.hint}</p>
             </div>
-            <h3 className="shelf-title">Signed-in devices</h3>
+            <h3 className="card-subhead">Signed-in devices</h3>
             {sessions.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">Steam lists no signed-in device.</p>
+              <EmptyState>Steam lists no signed-in device.</EmptyState>
             ) : (
               <ul aria-label="Signed-in devices">
                 {sessions.map((session) => (

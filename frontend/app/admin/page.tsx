@@ -77,19 +77,19 @@ function NeedsAction({ report, nowMs }: { report: FleetReport; nowMs: number }):
           Every account is online and its token has more than 7 days left.
         </p>
       ) : (
-        <ul className="rounded-lg border border-border bg-card shadow-surface">
+        <ul className="max-w-[760px] rounded-lg border border-border bg-card shadow-surface">
           {actions.map((action) => (
             <li key={action.username} className="border-b border-divider last:border-b-0">
               <Link
                 href={healthHref(action.username)}
                 className="flex items-center gap-4 px-3.5 py-2.5 text-sm transition-colors duration-base ease-out-expo hover:bg-row-hover"
               >
-                {/* Pink marks only a dead token: the one problem that needs a QR re-link. */}
+                {/* Red marks only a dead token: the one problem that needs a QR re-link. */}
                 <span
                   aria-hidden
                   className={cn(
                     "size-2 shrink-0 rounded-full",
-                    action.rank === 0 ? "bg-primary" : "bg-peach",
+                    action.rank === 0 ? "bg-destructive" : "bg-warning",
                   )}
                 />
                 <span className="w-[150px] shrink-0 truncate font-medium sm:w-[200px]">

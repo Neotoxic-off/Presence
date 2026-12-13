@@ -15,7 +15,7 @@ const STATES: Record<string, { label: string; tone: Tone }> = {
 };
 
 const DOT: Record<Tone, string> = {
-  neutral: "bg-lavender",
+  neutral: "bg-success",
   muted: "bg-quiet",
 };
 
