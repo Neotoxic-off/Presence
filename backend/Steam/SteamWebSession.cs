@@ -145,6 +145,8 @@ internal static class StoreFreeLicense
     public static readonly IReadOnlyDictionary<string, string> Form =
         new Dictionary<string, string> { ["ajax"] = "true" };
 
+    public const string RefusedReason = "the store refused it — not claimable by this account";
+
     private const int MaxErrorLength = 120;
     private const int MaxExcerptLength = 200;
 
@@ -158,7 +160,7 @@ internal static class StoreFreeLicense
     /// </summary>
     public static string DescribeUnconfirmed(SteamWebResponse response) => response.Status switch
     {
-        HttpStatusCode.Forbidden => "the store refused it — not claimable by this account",
+        HttpStatusCode.Forbidden => RefusedReason,
         HttpStatusCode.TooManyRequests => "rate limited by the store, retry in a minute",
         HttpStatusCode.OK => DescribeBody(response.Body)
             ?? "the store accepted it but the license has not shown up yet — check the library in a minute",

@@ -1,11 +1,18 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
+using Presence.Authentication;
 using Presence.Notifications;
+using Presence.Security;
+using Presence.Setup;
 using Presence.Steam;
+using Presence.Steam.Insights;
+using Presence.Users;
 using Xunit;
 
 namespace Presence.Tests;
@@ -30,6 +37,8 @@ public sealed class BackupEndpointsTests : ApiTest
         await WriteDataAsync("secrets.key", "key");
         await WriteDataAsync("tokens/alice.token", "refresh");
         await WriteDataAsync("tokens/notes.txt", "not a token");
+        await WriteDataAsync("api-tokens.json", "[]");
+        await WriteDataAsync("audit.json", "[]");
 
         using HttpResponseMessage response = await Host.Client.GetAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
 
@@ -37,17 +46,17 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
         Assert.Matches(@"^presence-backup-\d{8}-\d{4}\.zip$", response.Content.Headers.ContentDisposition?.FileName);
         Assert.Equal(
-            ["accounts.json", "events.json", "gamenames.json", "stats.json", "tokens/alice.token", "webhooks.json"],
+            ["accounts.json", "events.json", "gamenames.json", "stats.json", "tokens/alice.token", "users.json", "webhooks.json"],
             archive.Entries.Select(entry => entry.FullName).Order());
     }
 
     [Fact]
-    public async Task Backup_OfAFreshDataFolder_HoldsOnlyTheEmptyWebhookList()
+    public async Task Backup_OfAFreshDataFolder_HoldsOnlyTheUsersAndTheEmptyWebhookList()
     {
         byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
 
         using ZipArchive archive = new(new MemoryStream(zip));
-        Assert.Equal("webhooks.json", Assert.Single(archive.Entries).FullName);
+        Assert.Equal(["users.json", "webhooks.json"], archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -63,9 +72,46 @@ public sealed class BackupEndpointsTests : ApiTest
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         // accounts.json, webhooks.json and the token
-        Assert.Equal(3, (await JsonOf(response)).GetProperty("restored").GetInt32());
+        Assert.Equal(4, (await JsonOf(response)).GetProperty("restored").GetInt32());
         Assert.Equal("CS2", Host.Accounts.Find("alice")?.GameName);
         Assert.Equal("refresh", await File.ReadAllTextAsync(Path.Combine(TokenDirectory, "alice.token")));
+    }
+
+    [Fact]
+    public async Task Restore_OfOlderUsers_EndsEverySessionButTheCallers()
+    {
+        HttpClient operatorClient = Host.ClientFor(Role.Operator);
+        UserRecord operatorUser = Host.Users.FindByUsername("Operator-2") ?? throw new InvalidOperationException("no operator");
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        // Revoked by the role change; the backup still holds the old security stamp.
+        Host.Users.Update(operatorUser.Id, Role.Visitor, []);
+
+        using HttpResponseMessage restored = await RestoreAsync(zip);
+        using HttpResponseMessage revived = await operatorClient.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+        using HttpResponseMessage caller = await Host.Client.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+
+        Assert.Equal(
+            (HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.OK),
+            (restored.StatusCode, revived.StatusCode, caller.StatusCode));
+    }
+
+    [Fact]
+    public async Task Restore_RevokesEveryApiToken_KeepsTheAuditTrail_AndRecordsItself()
+    {
+        using HttpResponseMessage created = await Host.Client.PostAsJsonAsync(new Uri("/api/tokens", UriKind.Relative), new { name = "ci", role = "Admin" });
+        string secret = (await JsonOf(created)).GetProperty("token").GetString() ?? string.Empty;
+        HttpClient token = Host.Anonymous();
+        token.DefaultRequestHeaders.Add(SessionAuthenticationHandler.ApiTokenHeader, secret);
+
+        using HttpResponseMessage restored = await RestoreAsync(ZipWithContent(("api-tokens.json", "[]"), ("audit.json", "[]")));
+        using HttpResponseMessage revoked = await token.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+        JsonElement audit = await Host.Client.GetFromJsonAsync<JsonElement>(new Uri("/api/audit", UriKind.Relative));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized), (restored.StatusCode, revoked.StatusCode));
+        Assert.Equal(0, (await JsonOf(restored)).GetProperty("restored").GetInt32());
+        Assert.Equal(
+            ["/api/restore", "/api/tokens/"],
+            audit.GetProperty("entries").EnumerateArray().Select(entry => entry.GetProperty("route").GetString()));
     }
 
     [Fact]
@@ -243,10 +289,47 @@ public sealed class BackupEndpointsTests : ApiTest
     }
 
     [Fact]
+    public async Task Restore_OfABackupFromBeforeUsers_KeepsTheCurrentUsersSignedIn()
+    {
+        byte[] zip = ZipWithContent(("gamenames.json", """{"440":"Team Fortress 2"}"""));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+        using HttpResponseMessage after = await Host.Client.GetAsync(new Uri("/api/users", UriKind.Relative));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (response.StatusCode, after.StatusCode));
+    }
+
+    [Theory]
+    [InlineData("""{"users":[]}""")]
+    [InlineData("""{"users":[{"id":"1","username":"viewer","passwordHash":"plain","role":"Visitor","accounts":["alice"],"securityStamp":"s"}]}""")]
+    public async Task Restore_WithAnEmptyOrBrokenUserList_IsRefusedBeforeAnyWrite(string users)
+    {
+        using HttpResponseMessage response = await RestoreAsync(ZipWithContent(("users.json", users)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith("users.json is not a valid user list", await ErrorOf(response), StringComparison.Ordinal);
+        Assert.NotNull(Host.Users.FindById(Host.Admin.Id));
+    }
+
+    [Fact]
+    public async Task Restore_OfAnotherInstancesUsers_SignsOutTheRestoringSession()
+    {
+        string otherUsers = await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "users.json"));
+        Host.Users.SetPassword(Host.Admin.Id, ApiHost.PasswordHash, mustChangePassword: false);
+        HttpClient fresh = Host.SignedIn(Host.Sessions.Create(Host.Users.FindById(Host.Admin.Id) ?? Host.Admin));
+
+        using ByteArrayContent backup = new(ZipWithContent(("users.json", otherUsers))) { Headers = { ContentType = new("application/zip") } };
+        using HttpResponseMessage response = await fresh.PostAsync(new Uri("/api/restore", UriKind.Relative), backup);
+        using HttpResponseMessage after = await fresh.GetAsync(new Uri("/api/users", UriKind.Relative));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized), (response.StatusCode, after.StatusCode));
+    }
+
+    [Fact]
     public async Task Restore_OfABackupWithoutWebhookList_ImportsItsAccountWebhooks()
     {
         WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
-        _ = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept");
+        _ = webhooks.AddDiscord("Kept", "https://discord.com/api/webhooks/1/kept");
         byte[] zip = ZipWithContent((
             "accounts.json",
             """
@@ -265,7 +348,7 @@ public sealed class BackupEndpointsTests : ApiTest
     public async Task Restore_ReplacesTheWebhooksAndNotificationsHeldInMemory()
     {
         WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
-        Webhook kept = webhooks.Add("Kept", "https://discord.com/api/webhooks/1/kept").Webhook ?? throw new InvalidOperationException("list full");
+        Webhook kept = webhooks.AddDiscord("Kept", "https://discord.com/api/webhooks/1/kept").Webhook ?? throw new InvalidOperationException("list full");
         Host.Services.GetRequiredService<NotificationFeed>().Add([new NotificationDraft("alice", "Backed up", "", NotificationFeed.Info)]);
         byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
         webhooks.Remove(kept.Id);
@@ -278,6 +361,93 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal(
             ["Backed up"],
             Host.Services.GetRequiredService<NotificationFeed>().Page().Items.Select(item => item.Title));
+    }
+
+    [Fact]
+    public async Task Restore_BringsBackTheSetupStateHeldInMemory()
+    {
+        SetupStore setup = Host.Services.GetRequiredService<SetupStore>();
+        setup.AcceptDisclaimer(complete: true);
+        SetupState backedUp = setup.Get();
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        File.Delete(Path.Combine(Host.DataDirectory, "setup.json"));
+        setup.Reload();
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(backedUp, setup.Get());
+    }
+
+    [Fact]
+    public async Task Restore_OfAWebhookListFromBeforeIntegrations_KeepsItsWebhooksAsDiscordIntegrations()
+    {
+        WebhookStore webhooks = Host.Services.GetRequiredService<WebhookStore>();
+        byte[] zip = ZipWithContent((
+            "webhooks.json",
+            """[{"id":"a","name":"Old","hint":"discord.com/…/1","url":"https://discord.com/api/webhooks/1/old","createdAt":"2026-11-01T12:00:00Z"}]"""));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Webhook restored = Assert.Single(webhooks.GetAll());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((WebhookKind.Discord, true), (restored.Kind, restored.Enabled));
+        Assert.Equal("https://discord.com/api/webhooks/1/old", webhooks.Decrypt(restored)?.Settings.Url);
+    }
+
+    [Fact]
+    public async Task Restore_BringsBackTheLinkHistoryHeldInMemory()
+    {
+        LinkHistory links = Host.Services.GetRequiredService<LinkHistory>();
+        LinkEvent linked = new(LinkKind.Linked, 1_700_000_000, 1_800_000_000);
+        await links.RecordAsync("alice", linked);
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+        await links.ForgetAsync("alice");
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([linked], links.Get("alice"));
+    }
+
+    [Fact]
+    public async Task Backup_LeavesTheCredentialTimesOut()
+    {
+        PerAccountStore<CredentialTimes> credentials = Host.Services.GetRequiredService<PerAccountStore<CredentialTimes>>();
+        await credentials.UpdateAsync("alice", _ => new CredentialTimes(1_600_000_000, 0, 0));
+
+        byte[] zip = await Host.Client.GetByteArrayAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
+
+        using ZipArchive archive = new(new MemoryStream(zip), ZipArchiveMode.Read);
+        Assert.Null(archive.GetEntry("credential-changes.json"));
+    }
+
+    [Fact]
+    public async Task Restore_OfOlderCredentialTimes_KeepsTheCurrentOnes()
+    {
+        PerAccountStore<CredentialTimes> credentials = Host.Services.GetRequiredService<PerAccountStore<CredentialTimes>>();
+        CredentialTimes current = new(1_800_000_000, 0, 0);
+        await credentials.UpdateAsync("alice", _ => current);
+        string older = """{"alice":{"passwordChangedAt":1600000000,"emailChangedAt":0,"passwordResetAt":0}}""";
+
+        using HttpResponseMessage response = await RestoreAsync(ZipWithContent(("credential-changes.json", older)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(current, credentials.Get("alice"));
+        Assert.DoesNotContain("1600000000", await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "credential-changes.json")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_OfABackupWithoutLinkHistory_KeepsTheCurrentOne()
+    {
+        LinkHistory links = Host.Services.GetRequiredService<LinkHistory>();
+        LinkEvent linked = new(LinkKind.Relinked, 1_700_000_000, null);
+        await links.RecordAsync("alice", linked);
+
+        using HttpResponseMessage response = await RestoreAsync(ZipWithContent(("events.json", "[]")));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([linked], links.Get("alice"));
     }
 
     private async Task WriteDataAsync(string relativePath, string content)

@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
 using Presence.Api;
+using Presence.Steam;
+using Presence.Steam.Insights;
 using Xunit;
 
 namespace Presence.Tests;
@@ -253,6 +256,18 @@ public sealed class AccountEndpointsTests : ApiTest
     }
 
     [Fact]
+    public async Task Delete_ForgetsTheSignInDetailChangeTimes()
+    {
+        PerAccountStore<CredentialTimes> credentials = Host.Services.GetRequiredService<PerAccountStore<CredentialTimes>>();
+        await credentials.UpdateAsync("alice", _ => new CredentialTimes(1_600_000_000, 0, 0));
+
+        using HttpResponseMessage response = await Host.Client.DeleteAsync(new Uri("/api/accounts/alice", UriKind.RelativeOrAbsolute));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Null(credentials.Get("alice"));
+    }
+
+    [Fact]
     public async Task Start_UnknownAccount_Returns404()
     {
         using HttpResponseMessage response = await Host.Client.PostAsync(new Uri("/api/accounts/nobody/start", UriKind.RelativeOrAbsolute), null);
@@ -350,6 +365,33 @@ public sealed class AccountEndpointsTests : ApiTest
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("Account is not running — start it first", await ErrorOf(response));
+    }
+
+    [Fact]
+    public async Task Licenses_OfAnAppTheOwnerRemoved_RequestsNothingAndSpendsNoBudget()
+    {
+        Host.Services.GetRequiredService<StoreLedger>().MarkRemoved("alice", [10]);
+
+        using HttpResponseMessage response = await PostLicensesAsync("""{"appIds":[10]}""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Nothing to claim: no app id, or the owner removed these licenses", await ErrorOf(response));
+        Assert.Equal(LicenseBudget.PerHour, Host.Services.GetRequiredService<LicenseBudget>().Remaining("alice"));
+    }
+
+    [Fact]
+    public async Task Licenses_OnAStoppedAccount_KeepsTheHourlyBudget()
+    {
+        using HttpResponseMessage response = await PostLicensesAsync("""{"appIds":[10,20]}""");
+
+        Assert.Equal("Account is not running — start it first", await ErrorOf(response));
+        Assert.Equal(LicenseBudget.PerHour, Host.Services.GetRequiredService<LicenseBudget>().Remaining("alice"));
+    }
+
+    private async Task<HttpResponseMessage> PostLicensesAsync(string json)
+    {
+        using StringContent body = new(json, Encoding.UTF8, "application/json");
+        return await Host.Client.PostAsync(new Uri("/api/accounts/alice/licenses", UriKind.RelativeOrAbsolute), body);
     }
 
     [Theory]

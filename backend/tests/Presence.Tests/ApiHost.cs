@@ -1,4 +1,3 @@
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +6,7 @@ using Presence.Accounts;
 using Presence.Api;
 using Presence.Configuration;
 using Presence.Security;
+using Presence.Users;
 using Serilog.Core;
 
 namespace Presence.Tests;
@@ -18,52 +18,77 @@ namespace Presence.Tests;
 /// </summary>
 internal sealed class ApiHost : IAsyncDisposable
 {
+    public const string Password = "correct-horse-battery";
+
+    /// <summary>Hashed once per test run: 210k PBKDF2 rounds per user would slow every test down.</summary>
+    public static readonly string PasswordHash = PasswordHasher.Hash(Password);
+
     private readonly WebApplication _app;
     private readonly string _directory;
+    private readonly List<HttpClient> _clients = [];
 
-    public const string AdminKey = "test-admin-key-0123456789";
+    private readonly UserRecord? _admin;
 
-    /// <summary>Twice the per-client budget, so two locked-out clients reach it.</summary>
-    public const int MaxFailedLoginsOverall = 2 * AuthEndpoints.MaxFailedLoginsPerClient;
-
-    private ApiHost(
-        WebApplication app,
-        string directory,
-        StubHttp http,
-        SessionStore sessions,
-        PartitionedRateLimiter<string> failedLogins)
+    private ApiHost(WebApplication app, string directory, StubHttp http, bool withAdmin)
     {
         _app = app;
         _directory = directory;
         Http = http;
         Accounts = app.Services.GetRequiredService<IAccountRepository>();
-        Sessions = sessions;
-        FailedLogins = failedLogins;
-        Client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
-        Client.DefaultRequestHeaders.Add(AuthEndpoints.SessionHeader, sessions.Create());
+        Users = app.Services.GetRequiredService<UserStore>();
+        Sessions = app.Services.GetRequiredService<SessionStore>();
+        Bootstrap = app.Services.GetRequiredService<BootstrapCode>();
+        Client = withAdmin ? ClientFor(Role.Admin) : Anonymous();
+        _admin = Users.FindByUsername("Admin-1");
     }
 
-    /// <summary>Sends a live session token on every request.</summary>
+    /// <summary>Signed in as the admin <see cref="Admin"/> (anonymous on a host started without one).</summary>
     public HttpClient Client { get; }
+
+    public UserRecord Admin => _admin ?? throw new InvalidOperationException("this host was started without an admin");
 
     public IAccountRepository Accounts { get; }
 
+    public UserStore Users { get; }
+
     public SessionStore Sessions { get; }
+
+    public BootstrapCode Bootstrap { get; }
 
     /// <summary>What the app sends to Steam or Discord, and what they answer.</summary>
     public StubHttp Http { get; }
-
-    /// <summary>A one-hour window, so it never replenishes during a test.</summary>
-    public PartitionedRateLimiter<string> FailedLogins { get; }
 
     /// <summary>The data volume: the backup reads its files from here.</summary>
     public string DataDirectory => _directory;
 
     public IServiceProvider Services => _app.Services;
 
+    /// <summary>A client with no session at all.</summary>
+    public HttpClient Anonymous() => Track(new HttpClient { BaseAddress = new Uri(_app.Urls.First()) });
+
+    /// <summary>A new user of <paramref name="role"/> (password <see cref="Password"/>), signed in.</summary>
+    public HttpClient ClientFor(Role role, params string[] accounts)
+    {
+        (UserChange change, UserRecord? user) = Users.Add(
+            $"{role}-{Users.GetAll().Count + 1}", PasswordHash, role, accounts, mustChangePassword: false);
+
+        return change == UserChange.Done && user is not null
+            ? SignedIn(Sessions.Create(user))
+            : throw new InvalidOperationException($"could not add a {role}: {change}");
+    }
+
+    /// <summary>A client that sends <paramref name="token"/> as its session.</summary>
+    public HttpClient SignedIn(string token)
+    {
+        HttpClient client = Track(new HttpClient { BaseAddress = new Uri(_app.Urls.First()) });
+        client.DefaultRequestHeaders.Add(SessionAuthenticationHandler.SessionHeader, token);
+        return client;
+    }
+
     public static async Task<ApiHost> StartAsync(
         StubHttp? http = null,
-        Action<IServiceCollection>? replaceServices = null)
+        Action<IServiceCollection>? replaceServices = null,
+        bool withAdmin = true)
     {
         StubHttp outbound = http ?? new StubHttp();
         string directory = Directory.CreateTempSubdirectory("presence-api-").FullName;
@@ -88,21 +113,23 @@ internal sealed class ApiHost : IAsyncDisposable
         replaceServices?.Invoke(builder.Services);
 
         WebApplication app = builder.Build();
-        SessionStore sessions = new(options.SessionsPath, AdminKey, TimeProvider.System, Logger.None);
-        PartitionedRateLimiter<string> failedLogins = AuthEndpoints.CreateFailedLoginLimiter(
-            AuthEndpoints.MaxFailedLoginsPerClient, MaxFailedLoginsOverall, TimeSpan.FromHours(1));
-        app.MapPresenceApi(AdminKey, failedLogins, sessions);
+        app.MapPresenceApi();
         await app.StartAsync();
 
-        return new ApiHost(app, directory, outbound, sessions, failedLogins);
+        return new ApiHost(app, directory, outbound, withAdmin);
     }
 
     public async ValueTask DisposeAsync()
     {
-        Client.Dispose();
-        FailedLogins.Dispose();
+        _clients.ForEach(client => client.Dispose());
         await _app.StopAsync();
         await _app.DisposeAsync();
         Directory.Delete(_directory, recursive: true);
+    }
+
+    private HttpClient Track(HttpClient client)
+    {
+        _clients.Add(client);
+        return client;
     }
 }

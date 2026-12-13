@@ -1,7 +1,7 @@
 /** Holds the backend's session token, never the admin key itself. */
 export const SESSION_COOKIE = "presence_session";
 
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const MAX_ADDRESS_LENGTH = 64;
 
 /**

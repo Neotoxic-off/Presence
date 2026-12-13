@@ -3,6 +3,7 @@
 import { EllipsisVertical, Gamepad2, Play, QrCode, Settings, Square, Trash2 } from "lucide-react";
 
 import { deleteAccount, type Account } from "@/lib/api";
+import { useCan } from "@/components/session-gate";
 import { toast } from "@/lib/toast";
 import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
 import { useAccountControl } from "@/lib/use-account-control";
@@ -34,6 +35,8 @@ function RowActions({
   const running = account.status !== "Stopped" && account.status !== "Error";
   const { pending, control } = useAccountControl(account, onError);
   const name = account.personaName ?? account.username;
+  const canLink = useCan("linkAccounts");
+  const canDelete = useCan("deleteAccounts");
 
   // The SSE stream picks up the state change; nothing to refresh here.
   async function remove(): Promise<void> {
@@ -107,24 +110,32 @@ function RowActions({
         >
           <Settings /> Settings
         </MenuItem>
-        <MenuItem
-          onClick={() => {
-            onRelink(account);
-          }}
-        >
-          <QrCode /> Re-link with QR
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem
-          destructive
-          onClick={() => {
-            if (window.confirm(`Delete '${account.username}'? Its stored token is removed too.`)) {
-              void remove();
-            }
-          }}
-        >
-          <Trash2 /> Delete
-        </MenuItem>
+        {canLink && (
+          <MenuItem
+            onClick={() => {
+              onRelink(account);
+            }}
+          >
+            <QrCode /> Re-link with QR
+          </MenuItem>
+        )}
+        {canDelete && (
+          <>
+            <MenuSeparator />
+            <MenuItem
+              destructive
+              onClick={() => {
+                if (
+                  window.confirm(`Delete '${account.username}'? Its stored token is removed too.`)
+                ) {
+                  void remove();
+                }
+              }}
+            >
+              <Trash2 /> Delete
+            </MenuItem>
+          </>
+        )}
       </Menu>
     </div>
   );

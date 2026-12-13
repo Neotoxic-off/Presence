@@ -7,6 +7,8 @@
 @theme static {
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Gentler than expo: the success burst stays readable for most of its run. */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --transition-duration-press: 80ms;
   --transition-duration-fast: 120ms;
   --transition-duration-base: 200ms;
@@ -64,6 +66,47 @@
   }
 }
 
+@keyframes slide {
+  from {
+    translate: var(--slide-offset);
+  }
+}
+
+/* Pairs with stroke-dasharray: 1 and pathLength="1" on the path. */
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes burst-ring {
+  from {
+    opacity: 0.7;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
+@keyframes burst-dot {
+  from {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateY(-40px) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+  }
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateY(-104px) scale(0.3);
+  }
+}
+
 /* Staggered entrance: set `--i` (0, 1, 2...) per item; the delay stops growing after 8. */
 @utility animate-rise {
   animation: rise var(--transition-duration-slow) var(--ease-out-expo) both;
@@ -98,6 +141,21 @@
   animation: menu-in var(--transition-duration-fast) var(--ease-out-expo) both;
 }
 
+/* A check mark that draws itself once: an SVG path with pathLength="1". The one stroke animation. */
+@utility animate-draw {
+  stroke-dasharray: 1;
+  animation: draw var(--transition-duration-slow) var(--ease-out-expo) 120ms both;
+}
+
+/* Success burst, played once around a centred child: a ring, and dots thrown along `--angle`. */
+@utility animate-burst-ring {
+  animation: burst-ring 1100ms var(--ease-out-quint) both;
+}
+
+@utility animate-burst-dot {
+  animation: burst-dot 1200ms var(--ease-out-quint) both;
+}
+
 /* The live status: a pink dot whose ring breathes out. */
 @utility live-dot {
   position: relative;
@@ -122,6 +180,31 @@
 ::view-transition-new(root) {
   animation-duration: 180ms;
   animation-timing-function: var(--ease-in-out);
+}
+
+/* Setup wizard steps (the enter/exit types of its <ViewTransition>): forward slides left, back slides right. */
+::view-transition-old(.step-forward),
+::view-transition-old(.step-back) {
+  animation:
+    140ms var(--ease-in-out) both fade reverse,
+    320ms var(--ease-in-out) both slide reverse;
+}
+
+::view-transition-new(.step-forward),
+::view-transition-new(.step-back) {
+  animation:
+    240ms var(--ease-out-expo) 100ms both fade,
+    var(--transition-duration-slow) var(--ease-out-expo) both slide;
+}
+
+::view-transition-old(.step-forward),
+::view-transition-new(.step-back) {
+  --slide-offset: -56px;
+}
+
+::view-transition-new(.step-forward),
+::view-transition-old(.step-back) {
+  --slide-offset: 56px;
 }
 
 @media (prefers-reduced-motion: reduce) {

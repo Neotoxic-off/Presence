@@ -1,7 +1,8 @@
 import { type NextRequest } from "next/server";
 
-import { guardHeadersOf, isRequestAllowed } from "@/lib/request-guard";
-import { SESSION_COOKIE } from "@/lib/session";
+import { bearerTokenOf, guardHeadersOf, isRequestAllowed } from "@/lib/request-guard";
+import { clientAddressOf, SESSION_COOKIE } from "@/lib/session";
+import { isTokenRoute } from "@/lib/token-routes";
 
 // Resolved at request time so the container's BACKEND_URL is honored
 // (rewrites in next.config are baked at build time in standalone output).
@@ -16,20 +17,32 @@ async function proxy(
   }
 
   const { path } = await params;
-  const target = `${BACKEND_URL}/api/${path.join("/")}${request.nextUrl.search}`;
+  // These answer a session token: only /auth/login and /auth/bootstrap may call them, to keep it in the HttpOnly cookie.
+  if (request.method === "POST" && isTokenRoute(path)) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  // Re-encoded: a decoded ?, # or / would otherwise end or split the path the block judged.
+  const target = `${BACKEND_URL}/api/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
 
   const contentType = request.headers.get("content-type");
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
 
-  // Only Content-Type and the session token go through: the backend refuses writes
+  // Only Content-Type and one credential go through: the backend refuses writes
   // carrying the browser's Origin / Sec-Fetch-Site, and trusts X-Presence-Client-Ip,
-  // so no incoming header is ever forwarded as is.
-  const headers: Record<string, string> = {};
+  // so no incoming header is ever forwarded as is. The client address comes from
+  // the socket (see socket-address.ts), so the backend throttles each client apart.
+  const headers: Record<string, string> = {
+    "X-Presence-Client-Ip": clientAddressOf(request.headers),
+  };
   if (contentType) {
     headers["Content-Type"] = contentType;
   }
+  // A bearer token wins and the cookie stays behind: the backend refuses both at once.
+  const apiToken = bearerTokenOf(request.headers);
   const sessionToken = request.cookies.get(SESSION_COOKIE)?.value;
-  if (sessionToken) {
+  if (apiToken !== null) {
+    headers["X-Api-Token"] = apiToken;
+  } else if (sessionToken) {
     headers["X-Session-Token"] = sessionToken;
   }
 

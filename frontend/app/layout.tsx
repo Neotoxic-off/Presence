@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Outfit } from "next/font/google";
+import { SessionGate } from "@/components/session-gate";
 import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 
@@ -25,7 +26,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${outfit.variable} ${geistMono.variable}`}>
       <body className="antialiased">
-        {children}
+        <SessionGate>{children}</SessionGate>
         <Toaster />
       </body>
     </html>

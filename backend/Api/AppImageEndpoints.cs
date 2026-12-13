@@ -1,6 +1,8 @@
 using System.Text;
 using Presence.Configuration;
+using Presence.Security;
 using Presence.Steam;
+using Presence.Users;
 
 namespace Presence.Api;
 
@@ -61,7 +63,7 @@ internal static class AppImageEndpoints
 
             context.Response.Headers.CacheControl = "public, max-age=604800, immutable";
             return Results.File(path, "image/jpeg");
-        });
+        }).RequireRole(Role.Visitor);
 
         // Achievement artwork. The icon name comes straight from the game's
         // stats schema, so it is checked against the expected hash-like shape
@@ -102,7 +104,7 @@ internal static class AppImageEndpoints
 
             context.Response.Headers.CacheControl = "public, max-age=604800, immutable";
             return Results.File(path, "image/jpeg");
-        });
+        }).RequireRole(Role.Visitor);
 
         // Player avatar, cached in the volume and refreshed when the hash
         // changes (the worker re-checks the profile once a day).
@@ -157,7 +159,7 @@ internal static class AppImageEndpoints
 
             context.Response.Headers.CacheControl = "public, max-age=3600";
             return Results.File(avatarPath, "image/jpeg");
-        });
+        }).RequireRole(Role.Visitor);
     }
 
     /// <summary>Hash-like file name only — no path separators, no traversal.</summary>

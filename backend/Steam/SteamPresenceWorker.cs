@@ -4,7 +4,9 @@ using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Notifications;
 using Presence.Stats;
+using Presence.Steam.Activity;
 using Presence.Steam.Insights;
+using Presence.Steam.Progress;
 using Serilog;
 using SteamKit2;
 using SteamKit2.Internal;
@@ -15,7 +17,7 @@ namespace Presence.Steam;
 /// Owns one Steam client lifecycle for one account: connect, authenticate,
 /// announce presence, and reconnect until cancellation. One instance per run.
 /// </summary>
-internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
+internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, IActivityHost
 {
     private const string LiveSession =
         "SteamKit2 callback or timer of a live Steam CM session, which tests cannot open; "
@@ -32,7 +34,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
     private readonly TimeSpan _reconnectDelay;
     private readonly ITokenStore _tokenStore;
-    private readonly IGamePresenceAnnouncer _announcer;
+    /// <summary>The configured announcer, minus the apps held for the family.</summary>
+    private readonly FamilyHoldAnnouncer _announcer;
     private readonly ILogger _logger;
 
     private readonly SteamClient _client;
@@ -129,6 +132,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         GameNameResolver gameNames,
         EventLog events,
         AchievementRates achievementRates,
+        TimeProvider clock,
         ILogger logger,
         bool claimOnly = false)
     {
@@ -141,7 +145,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         _account = account;
         _reconnectDelay = reconnectDelay;
         _tokenStore = tokenStore;
-        _announcer = announcer;
+        _announcer = new FamilyHoldAnnouncer(announcer);
         _announcer.SetOnlineStatus(account.OnlineStatus);
         _logger = logger;
 
@@ -162,9 +166,11 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             wait => Task.Delay(wait),
             logger);
         _library = new AccountLibrary(ReadOwnedAppsAsync);
+        _store = new LiveStoreSession(_client, _library, logger);
         _licenseClaimer = new VerifiedLicenseClaimer(_library, ClaimOneAsync, wait => Task.Delay(wait));
         _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
         _live = new LiveSteamAccount(_client, this, logger);
+        _progress = new LiveProgressAccount(_client, _callbacks, this, _live, logger);
 
         if (claimOnly)
         {
@@ -188,6 +194,10 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
             _callbacks.Subscribe<SteamUser.WalletInfoCallback>(OnWalletInfo);
             _callbacks.Subscribe<SteamApps.VACStatusCallback>(OnVacStatus);
             _callbacks.Subscribe<LimitedAccountHandler.LimitedAccountCallback>(OnLimitedAccount);
+            _callbacks.Subscribe<SteamUser.EmailAddrInfoCallback>(OnEmailAddressInfo);
+            _callbacks.Subscribe<SteamFriends.PersonaChangeCallback>(OnPersonaChange);
+
+            _activity = new AccountActivity(_client, _callbacks, this, clock, logger);
         }
 
         // Apps that already met their goal are never announced again, so a
@@ -374,6 +384,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         FetchSteamPlaytimeAsync().LogFailure(_logger, "Steam playtime fetch failed");
         RefreshAchievementsAsync().LogFailure(_logger, "Achievement refresh failed");
         ReadFamilyViewAsync(callback.ParentalSettings).LogFailure(_logger, "Family View read failed");
+        ReadAccountChecksAsync().LogFailure(_logger, "Account checks read failed");
         RefreshProfile();
 
         // Honour a manual pause across reconnects: don't re-announce.
@@ -459,7 +470,14 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         lock (_appsGate)
         {
             bool titleChanged = updated.CustomGameTitle != _account.CustomGameTitle;
-            bool resend = titleChanged || updated.OnlineStatus != _account.OnlineStatus;
+            bool statusChanged = updated.OnlineStatus != _account.OnlineStatus;
+            bool resend = titleChanged || statusChanged;
+
+            if (statusChanged)
+            {
+                _events.Add(_account.Username, "info", $"Online status set to {PresenceEmbeds.Humanize(updated.OnlineStatus.ToString())}");
+            }
+
             _account = updated;
             _announcer.SetRichPresence(updated.RichPresence);
             _announcer.SetCustomTitle(updated.CustomGameTitle);
@@ -821,7 +839,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
         lock (_appsGate)
         {
-            apps = _activeApps.ToArray();
+            // Family-held apps are hidden from Steam, so they are not idled.
+            apps = _announcer.Unheld(_activeApps);
         }
 
         foreach (uint appId in apps)
@@ -871,7 +890,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
                 "success",
                 $"Goal of {goal:0.#} h reached on {NameOf(appId)}");
             NotifyEvent(
-                $"Goal reached · {NameOf(appId)}",
+                $"{PlaytimeGoals.ReachedTitle} · {NameOf(appId)}",
                 $"**{goal:0.#} h** emulated. The game is no longer announced.",
                 DiscordNotifier.Green,
                 PresenceEmbeds.HeaderUrlOf(appId),
@@ -1180,7 +1199,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
                 return (callback.GrantedPackages.ToList(), null);
             }
 
-            failure = FreeLicenseOutcome.Describe(callback.Result);
+            string? country = callback.Result == EResult.RegionLocked ? await _store.GetCountryAsync().ConfigureAwait(false) : null;
+            failure = FreeLicenseOutcome.Describe(callback.Result, country);
         }
         catch (Exception exception) when (exception is AsyncJobFailedException or TaskCanceledException)
         {
@@ -1465,6 +1485,44 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
         }
     }
 
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnEmailAddressInfo(SteamUser.EmailAddrInfoCallback callback) =>
+        UpdateHealth(Health with { EmailVerified = callback.IsValidated });
+
+    /// <summary>Steam's answer to a profile rename asked from the account page.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnPersonaChange(SteamFriends.PersonaChangeCallback callback)
+    {
+        if (callback.Result != EResult.OK)
+        {
+            _events.Add(_account.Username, "error", $"Steam refused the new profile name ({PresenceEmbeds.Humanize(callback.Result.ToString())})");
+            return;
+        }
+
+        PersonaName = callback.Name;
+    }
+
+    /// <summary>
+    /// The checklist's Steam Guard, phone and level, read once per logon: Steam
+    /// Guard details first, the authenticator status only when they are missing.
+    /// </summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private async Task ReadAccountChecksAsync()
+    {
+        CCredentials_GetSteamGuardDetails_Response? details = await _live.GetSteamGuardDetailsAsync().ConfigureAwait(false);
+        string steamGuard = details is not null
+            ? AccountSecurity.SteamGuardOf(details)
+            : AccountSecurity.SteamGuardOf(await _live.GetTwoFactorStatusAsync().ConfigureAwait(false));
+        uint? level = await _live.GetSteamLevelAsync().ConfigureAwait(false);
+
+        UpdateHealth(Health with
+        {
+            SteamGuard = steamGuard,
+            PhoneVerified = details?.is_phone_verified ?? Health.PhoneVerified,
+            SteamLevel = level ?? Health.SteamLevel,
+        });
+    }
+
     /// <summary>Family View from the logon's parental settings, else asked from Steam.</summary>
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task ReadFamilyViewAsync(ParentalSettings? fromLogon)
@@ -1499,6 +1557,60 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
 
     #endregion
 
+    #region Steam progress
+
+    private readonly LiveProgressAccount _progress;
+
+    /// <summary>Level, family watch, discovery queue, privacy and player counts; null until logged on.</summary>
+    public IProgressAccount? Progress => Live is null ? null : _progress;
+
+    /// <summary>The card farmer's last badges read while card farming is on; the reader checks its age.</summary>
+    public BadgeSnapshot? FarmerBadges => _account.FarmCards ? _farmer.Badges : null;
+
+    public IReadOnlySet<uint> HeldFamilyApps => _announcer.Held;
+
+    /// <summary>Stops announcing borrowed apps a family member is playing; an empty set resumes them.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    public void HoldFamilyApps(IReadOnlySet<uint> appIds)
+    {
+        // Time banked so far belongs to the apps announced until now.
+        bool inGame = InGameSince is not null;
+        CommitSession();
+
+        lock (_appsGate)
+        {
+            _announcer.Hold(appIds);
+        }
+
+        if (inGame)
+        {
+            InGameSince = DateTimeOffset.UtcNow;
+        }
+
+        if (_client.SteamID is not null && Status == WorkerStatus.InGame)
+        {
+            _announcer.Announce(_client, _friends);
+        }
+    }
+
+    #endregion
+
+    #region Account activity
+
+    /// <summary>Keys, pending items, card-drop and message pings; null in a claim-only session.</summary>
+    private readonly AccountActivity? _activity;
+
+    /// <summary>Null until logged on, like <see cref="Live"/>.</summary>
+    public IAccountActivity? Activity => Live is null ? null : _activity;
+
+    ILiveAccount IActivityHost.Account => _live;
+
+    bool IActivityHost.IncludeMessageText => _account.IncludeMessageText;
+
+    Task<IReadOnlyList<uint>> IActivityHost.RefreshCardDropsAsync() => _farmer.RefreshAfterNewItemsAsync(_runToken);
+
+    #endregion
+
     #region Web session and store claims
 
     /// <summary>Store/community session of this account; its cookies stay in memory.</summary>
@@ -1510,6 +1622,11 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession
     private readonly AccountLibrary _library;
 
     private readonly VerifiedLicenseClaimer _licenseClaimer;
+
+    private readonly LiveStoreSession _store;
+
+    /// <summary>Store calls over this session; null until logged on.</summary>
+    public IStoreSession? Store => _client.SteamID is not null ? _store : null;
 
     private bool _firstLicenseListSeen;
 

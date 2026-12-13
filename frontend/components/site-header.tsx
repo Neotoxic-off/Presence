@@ -2,18 +2,20 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { usePathname } from "next/navigation";
 
 import { listAccounts } from "@/lib/api";
+import { can, canOpen } from "@/lib/users";
 import { cn } from "@/lib/utils";
 import { NotificationBell } from "@/components/notification-bell";
-import { Button } from "@/components/ui/button";
+import { useMe } from "@/components/session-gate";
+import { UserMenu } from "@/components/user-menu";
 
 const NAV = [
   { href: "/", label: "Home" },
   { href: "/manage", label: "Accounts" },
   { href: "/settings", label: "Settings" },
+  { href: "/admin", label: "Fleet" },
 ];
 
 /** Page width shared by the header and every page body. */
@@ -34,10 +36,15 @@ function isActive(href: string, pathname: string): boolean {
 
 function NavLinks({ accountCount }: { accountCount: number | undefined }): React.JSX.Element {
   const pathname = usePathname();
+  const role = useMe()?.role;
 
   return (
     <nav aria-label="Main" className="scroll-x flex min-w-0 items-center gap-1.5 p-1">
-      {NAV.map((item) => {
+      {/* Until the role is known every tab shows, except Fleet, which only an Admin ever sees:
+          the backend refuses what the role cannot do. */}
+      {NAV.filter((item) =>
+        role === undefined ? item.href !== "/admin" : canOpen(role, item.href),
+      ).map((item) => {
         const active = isActive(item.href, pathname);
 
         return (
@@ -96,8 +103,10 @@ function useAccountCount(known: number | null | undefined): number | undefined {
 }
 
 export function SiteHeader({ crumb, accountCount }: SiteHeaderProps): React.JSX.Element {
-  const router = useRouter();
-  const count = useAccountCount(accountCount);
+  // A visitor has no Accounts tab, and the full account list is not theirs to read.
+  const me = useMe();
+  const fleet = me === null || can(me.role, "viewFleet");
+  const count = useAccountCount(fleet ? accountCount : null);
 
   return (
     <header className="sticky top-0 z-10">
@@ -122,20 +131,7 @@ export function SiteHeader({ crumb, accountCount }: SiteHeaderProps): React.JSX.
           </span>
         )}
         <NotificationBell className={cn(!crumb && "ml-auto", "max-md:ml-auto")} />
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label="Sign out"
-          className="shrink-0"
-          onClick={() => {
-            void fetch("/auth/logout", { method: "POST" }).then(() => {
-              router.replace("/login");
-              router.refresh();
-            });
-          }}
-        >
-          <LogOut aria-hidden /> <span className="hidden sm:inline">Sign out</span>
-        </Button>
+        <UserMenu />
       </div>
     </header>
   );

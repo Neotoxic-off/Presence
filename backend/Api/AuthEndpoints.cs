@@ -1,119 +1,175 @@
-using System.Diagnostics.CodeAnalysis;
-using System.Net;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading.RateLimiting;
+using System.Globalization;
+using System.Security.Claims;
 using Presence.Security;
+using Presence.Users;
 
 namespace Presence.Api;
 
+internal sealed record LoginRequest(string? Username, string? Password);
+
+internal sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
+
+/// <summary>Who is signed in, as the UI needs it.</summary>
+internal sealed record MeDto(string Id, string Username, string Role, IReadOnlyList<string> Accounts, bool MustChangePassword)
+{
+    public static MeDto From(UserRecord user) =>
+        new(user.Id, user.Username, user.Role.ToString(), user.Accounts, user.MustChangePassword);
+}
+
+/// <summary>Sign-in, sign-out, who am I and the own password change.</summary>
 internal static class AuthEndpoints
 {
-    public const string AdminKeyHeader = "X-Admin-Key";
-    public const string SessionHeader = "X-Session-Token";
-
     /// <summary>
     /// Set only by the frontend's login route: the backend listens on loopback, and
     /// the frontend builds its outgoing headers from scratch, so a browser cannot.
     /// </summary>
     public const string ClientAddressHeader = "X-Presence-Client-Ip";
 
-    public const int MinimumKeyLength = 16;
-    public const int MaxFailedLoginsPerClient = 5;
-    public const int MaxFailedLoginsOverall = 50;
+    public const string WrongCredentials = "wrong username or password";
+    public const string TooManyAttempts = "too many failed sign-in attempts, try again later";
 
-    // Must match the ADMIN_KEY value in .env.example: a key published on GitHub is no key.
-    public const string ExamplePlaceholderKey = "change-me-to-a-long-random-key";
+    /// <summary>The address the frontend saw, or null: the throttle groups those under one client.</summary>
+    public static string? ClientOf(HttpRequest request) => request.Headers[ClientAddressHeader].FirstOrDefault();
 
-    private const string LoginPath = "/api/auth/login";
-    private const string AllClients = "*";
-    private const string UnknownClient = "unknown";
-
-    public static bool IsUsableKey([NotNullWhen(true)] string? adminKey) =>
-        !string.IsNullOrWhiteSpace(adminKey)
-        && adminKey.Length >= MinimumKeyLength
-        && adminKey != ExamplePlaceholderKey;
-
-    /// <summary>Failed logins per client, under one overall ceiling, each per window.</summary>
-    public static PartitionedRateLimiter<string> CreateFailedLoginLimiter(int perClient, int overall, TimeSpan window) =>
-        PartitionedRateLimiter.CreateChained(
-            PartitionedRateLimiter.Create<string, string>(
-                client => RateLimitPartition.GetFixedWindowLimiter(client, _ => WindowOf(perClient, window))),
-            PartitionedRateLimiter.Create<string, string>(
-                _ => RateLimitPartition.GetFixedWindowLimiter(AllClients, _ => WindowOf(overall, window))));
-
-    /// <summary>Requires a live session token on every /api request but the login.</summary>
-    public static void UseSessionAuth(this WebApplication app, SessionStore sessions) =>
-        app.Use(async (context, next) =>
-        {
-            PathString path = context.Request.Path;
-            bool open = !path.StartsWithSegments("/api")
-                || path.Equals(new PathString(LoginPath), StringComparison.OrdinalIgnoreCase);
-
-            if (open || HasLiveSession(context.Request, sessions))
-            {
-                await next(context).ConfigureAwait(false);
-                return;
-            }
-
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await context.Response.WriteAsJsonAsync(new { error = "sign in first" }).ConfigureAwait(false);
-        });
-
-    public static void MapAuthEndpoints(
-        this WebApplication app, string adminKey, PartitionedRateLimiter<string> failedLogins, SessionStore sessions)
+    /// <summary>Checked before comparing: otherwise a slowed-down guesser could still tell a right guess from a wrong one.</summary>
+    public static IResult TooMany(HttpRequest request, TimeSpan wait)
     {
-        // Hashes have a fixed length, so the comparison leaks neither content nor key length.
-        byte[] expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(adminKey));
-
-        app.MapPost(LoginPath, (HttpRequest request) => Login(request, expectedHash, failedLogins, sessions));
-
-        // Reached only with a live session (UseSessionAuth), so the header is set.
-        app.MapPost("/api/auth/logout", (HttpRequest request) =>
-        {
-            sessions.Revoke(request.Headers[SessionHeader].ToString());
-            return Results.NoContent();
-        });
+        request.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        return Results.Json(new { error = TooManyAttempts }, statusCode: StatusCodes.Status429TooManyRequests);
     }
+
+    public static void MapAuthEndpoints(this WebApplication app)
+    {
+        app.MapPost("/api/auth/login", (LoginRequest? request, HttpRequest http, UserStore users, SessionStore sessions, LoginThrottle throttle) =>
+                Login(request, http, users, sessions, throttle))
+            .AllowAnonymous();
+
+        app.MapPost("/api/auth/logout", (HttpRequest http, SessionStore sessions) =>
+            {
+                sessions.Revoke(http.Headers[SessionAuthenticationHandler.SessionHeader].ToString());
+                return Results.NoContent();
+            })
+            .RequireSignedIn();
+
+        app.MapGet("/api/auth/me", (ClaimsPrincipal principal, UserStore users) =>
+                users.FindById(UserIdOf(principal)) is { } user ? Results.Ok(MeDto.From(user)) : Results.NotFound())
+            .RequireSignedIn();
+
+        app.MapPost("/api/auth/password", (
+                ChangePasswordRequest request,
+                ClaimsPrincipal principal,
+                HttpRequest http,
+                UserStore users,
+                SessionStore sessions,
+                LoginThrottle throttle) =>
+                ChangePassword(request, principal, http, users, sessions, throttle))
+            .RequireSignedIn();
+    }
+
+    public static string UserIdOf(ClaimsPrincipal principal) =>
+        principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
     private static IResult Login(
-        HttpRequest request, byte[] expectedHash, PartitionedRateLimiter<string> failedLogins, SessionStore sessions)
+        LoginRequest? request,
+        HttpRequest http,
+        UserStore users,
+        SessionStore sessions,
+        LoginThrottle throttle)
     {
-        string client = ClientOf(request);
+        string? username = request?.Username;
+        string? client = ClientOf(http);
+        UserRecord? user = UserRules.IsValidUsername(username) ? users.FindByUsername(username) : null;
+        AuditEndpoints.AttributeSignIn(http.HttpContext, user);
 
-        // Checked before comparing: otherwise a locked-out client could still tell a right guess from a wrong one.
-        using (RateLimitLease budgetLeft = failedLogins.AttemptAcquire(client, 0))
+        if (throttle.WaitFor(username, client) is { Ticks: > 0 } wait)
         {
-            if (!budgetLeft.IsAcquired)
-            {
-                return Results.Json(
-                    new { error = "too many failed sign-in attempts, retry in a minute" },
-                    statusCode: StatusCodes.Status429TooManyRequests);
-            }
+            return TooMany(http, wait);
         }
 
-        byte[] providedHash = SHA256.HashData(Encoding.UTF8.GetBytes(request.Headers[AdminKeyHeader].ToString()));
-        if (!CryptographicOperations.FixedTimeEquals(providedHash, expectedHash))
+        string password = request?.Password is { Length: <= UserRules.MaxPasswordLength } given ? given : string.Empty;
+
+        bool verified = user is null
+            ? PasswordHasher.VerifyDecoy(password)
+            : PasswordHasher.Verify(password, user.PasswordHash);
+
+        if (!verified || user is null)
         {
-            failedLogins.AttemptAcquire(client).Dispose();
-            return Results.Json(new { error = "invalid admin key" }, statusCode: StatusCodes.Status401Unauthorized);
+            throttle.RecordFailure(username, client);
+            return Results.Json(new { error = WrongCredentials }, statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        return Results.Ok(new { token = sessions.Create() });
+        throttle.RecordSuccess(username);
+        return Results.Ok(new { token = sessions.Create(user), user.MustChangePassword });
     }
 
-    private static bool HasLiveSession(HttpRequest request, SessionStore sessions) =>
-        request.Headers[SessionHeader].FirstOrDefault() is { Length: > 0 } token && sessions.IsValid(token);
-
-    private static string ClientOf(HttpRequest request) =>
-        IPAddress.TryParse(request.Headers[ClientAddressHeader].FirstOrDefault(), out IPAddress? address)
-            ? address.ToString()
-            : UnknownClient;
-
-    private static FixedWindowRateLimiterOptions WindowOf(int permits, TimeSpan window) => new()
+    /// <summary>Internal so a test can land a credential change between the session check and this handler.</summary>
+    internal static IResult ChangePassword(
+        ChangePasswordRequest request,
+        ClaimsPrincipal principal,
+        HttpRequest http,
+        UserStore users,
+        SessionStore sessions,
+        LoginThrottle throttle)
     {
-        PermitLimit = permits,
-        Window = window,
-        QueueLimit = 0,
-    };
+        if (SessionAuthenticationHandler.IsApiToken(principal))
+        {
+            return Results.Json(new { error = "an API token cannot change a password" }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        if (users.FindById(UserIdOf(principal)) is not { } user)
+        {
+            return Results.NotFound();
+        }
+
+        // The stamp this session was signed in with: a reset or role change since then revoked it.
+        string sessionStamp = principal.FindFirstValue(SessionAuthenticationHandler.StampClaim) ?? string.Empty;
+
+        if (user.SecurityStamp != sessionStamp)
+        {
+            return AccountChanged();
+        }
+
+        string? client = ClientOf(http);
+
+        if (throttle.WaitFor(user.Username, client) is { Ticks: > 0 } wait)
+        {
+            return TooMany(http, wait);
+        }
+
+        if (request.CurrentPassword is not { Length: <= UserRules.MaxPasswordLength } current
+            || !PasswordHasher.Verify(current, user.PasswordHash))
+        {
+            throttle.RecordFailure(user.Username, client);
+            return Results.BadRequest(new { error = "the current password is wrong" });
+        }
+
+        if (!UserRules.IsValidPassword(request.NewPassword))
+        {
+            return Results.BadRequest(new { error = UserRules.PasswordError });
+        }
+
+        if (request.NewPassword == current)
+        {
+            return Results.BadRequest(new { error = "the new password must differ from the current one" });
+        }
+
+        (UserChange change, UserRecord? changed) =
+            users.ChangeOwnPassword(user.Id, sessionStamp, PasswordHasher.Hash(request.NewPassword));
+
+        if (change == UserChange.NotFound)
+        {
+            return AccountChanged();
+        }
+
+        if (change != UserChange.Done || changed is null)
+        {
+            return UserEndpoints.NotSaved();
+        }
+
+        sessions.Rebind(http.Headers[SessionAuthenticationHandler.SessionHeader].ToString(), changed);
+        return Results.NoContent();
+    }
+
+    private static IResult AccountChanged() =>
+        Results.Json(new { error = "your account changed meanwhile: sign in again" }, statusCode: StatusCodes.Status401Unauthorized);
 }

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import * as api from "./api.ts";
+import type { SetupState } from "./setup.ts";
+import type { Me, User } from "./users.ts";
 import { demoAccount, demoAchievements } from "../test/fixtures.ts";
 
 interface SentRequest {
@@ -98,10 +100,59 @@ const LINK_START: api.LinkStart = {
 
 const WEBHOOK: api.Webhook = {
   id: "w1",
+  kind: "discord",
   name: "Main",
   hint: "discord.com/…/1234",
+  enabled: true,
   createdAt: "2026-12-12T10:00:00Z",
+  lastDelivery: { ok: false, at: "2026-12-12T10:05:00Z", error: "HTTP 404" },
 };
+
+const SIGNED_WEBHOOK: api.Webhook = {
+  ...WEBHOOK,
+  kind: "generic",
+  hint: "hooks.test · signed",
+  lastDelivery: null,
+  signingSecret: "ab12",
+};
+
+const USER: User = {
+  id: "u1",
+  username: "bob",
+  role: "Visitor",
+  accounts: ["alice"],
+  mustChangePassword: true,
+  createdAt: "2026-12-12T10:00:00Z",
+  updatedAt: "2026-12-12T10:00:00Z",
+};
+
+const ME: Me = {
+  id: "u1",
+  username: "bob",
+  role: "Visitor",
+  accounts: ["alice"],
+  mustChangePassword: false,
+};
+
+const TEMPORARY = { user: USER, temporaryPassword: "abcd-efgh-jkmn" };
+
+const VISITOR_ACCOUNT: api.VisitorAccount = {
+  username: ACCOUNT.username,
+  personaName: ACCOUNT.personaName,
+  personaState: ACCOUNT.personaState,
+  status: ACCOUNT.status,
+  appId: ACCOUNT.appId,
+  extraAppIds: ACCOUNT.extraAppIds,
+  gameName: ACCOUNT.gameName,
+  emulatedMinutes: ACCOUNT.emulatedMinutes,
+  steamPlaytimeMinutes: ACCOUNT.steamPlaytimeMinutes,
+  emulatedByGame: ACCOUNT.emulatedByGame,
+  daily: ACCOUNT.daily,
+  achievements: ACCOUNT.achievements,
+  cardDrops: ACCOUNT.cardDrops,
+};
+
+const SETUP: SetupState = { disclaimerAcceptedAt: "2026-12-12T10:00:00Z", completedAt: null };
 
 const NOTIFICATIONS: api.NotificationPage = {
   items: [
@@ -158,11 +209,26 @@ describe("endpoints", () => {
       expected: [WEBHOOK],
     },
     {
-      name: "addWebhook posts the name and URL and reads the entry",
-      call: () => api.addWebhook("Main", "https://discord.com/api/webhooks/1/t"),
+      name: "addWebhook posts the integration and reads the entry with its one-time secret",
+      call: () =>
+        api.addWebhook({ kind: "generic", name: "Main", url: "https://hooks.test/", signed: true }),
       method: "POST",
       url: "/api/settings/webhooks",
-      body: JSON.stringify({ name: "Main", url: "https://discord.com/api/webhooks/1/t" }),
+      body: JSON.stringify({
+        kind: "generic",
+        name: "Main",
+        url: "https://hooks.test/",
+        signed: true,
+      }),
+      reply: SIGNED_WEBHOOK,
+      expected: SIGNED_WEBHOOK,
+    },
+    {
+      name: "updateWebhook puts the change by escaped id",
+      call: () => api.updateWebhook("a/b", { enabled: false }),
+      method: "PUT",
+      url: "/api/settings/webhooks/a%2Fb",
+      body: JSON.stringify({ enabled: false }),
       reply: WEBHOOK,
       expected: WEBHOOK,
     },
@@ -183,6 +249,114 @@ describe("endpoints", () => {
       body: null,
       reply: null,
       expected: undefined,
+    },
+    {
+      name: "listVisitorAccounts reads the visitor view of the account list",
+      call: () => api.listVisitorAccounts(),
+      method: "GET",
+      url: "/api/accounts",
+      body: null,
+      reply: [VISITOR_ACCOUNT],
+      expected: [VISITOR_ACCOUNT],
+    },
+    {
+      name: "isBootstrapNeeded reads whether the first admin is still to create",
+      call: () => api.isBootstrapNeeded(),
+      method: "GET",
+      url: "/api/users/bootstrap",
+      body: null,
+      reply: { needed: true },
+      expected: true,
+    },
+    {
+      name: "getMe reads the signed-in user",
+      call: () => api.getMe(),
+      method: "GET",
+      url: "/api/auth/me",
+      body: null,
+      reply: ME,
+      expected: ME,
+    },
+    {
+      name: "changePassword posts the current and the new password",
+      call: () => api.changePassword("old password", "new password!"),
+      method: "POST",
+      url: "/api/auth/password",
+      body: JSON.stringify({ currentPassword: "old password", newPassword: "new password!" }),
+      reply: null,
+      expected: undefined,
+    },
+    {
+      name: "listUsers reads the user list",
+      call: () => api.listUsers(),
+      method: "GET",
+      url: "/api/users",
+      body: null,
+      reply: [USER],
+      expected: [USER],
+    },
+    {
+      name: "createUser posts the name, role and accounts and reads the temporary password",
+      call: () => api.createUser("bob", "Visitor", ["alice"]),
+      method: "POST",
+      url: "/api/users",
+      body: JSON.stringify({ username: "bob", role: "Visitor", accounts: ["alice"] }),
+      reply: TEMPORARY,
+      expected: TEMPORARY,
+    },
+    {
+      name: "updateUser puts the role and accounts by escaped id",
+      call: () => api.updateUser("a/b", "Operator", []),
+      method: "PUT",
+      url: "/api/users/a%2Fb",
+      body: JSON.stringify({ role: "Operator", accounts: [] }),
+      reply: USER,
+      expected: USER,
+    },
+    {
+      name: "resetUserPassword posts to the reset route and reads the temporary password",
+      call: () => api.resetUserPassword("u1"),
+      method: "POST",
+      url: "/api/users/u1/reset-password",
+      body: null,
+      reply: TEMPORARY,
+      expected: TEMPORARY,
+    },
+    {
+      name: "deleteUser deletes by escaped id",
+      call: () => api.deleteUser("a/b"),
+      method: "DELETE",
+      url: "/api/users/a%2Fb",
+      body: null,
+      reply: null,
+      expected: undefined,
+    },
+    {
+      name: "getSetup reads the setup state",
+      call: () => api.getSetup(),
+      method: "GET",
+      url: "/api/setup",
+      body: null,
+      reply: SETUP,
+      expected: SETUP,
+    },
+    {
+      name: "acceptDisclaimer posts to the disclaimer route and reads the state",
+      call: () => api.acceptDisclaimer(),
+      method: "POST",
+      url: "/api/setup/disclaimer",
+      body: null,
+      reply: SETUP,
+      expected: SETUP,
+    },
+    {
+      name: "completeSetup posts to the complete route and reads the state",
+      call: () => api.completeSetup(),
+      method: "POST",
+      url: "/api/setup/complete",
+      body: null,
+      reply: SETUP,
+      expected: SETUP,
     },
     {
       name: "listNotifications reads the items and the unread count",
@@ -568,6 +742,26 @@ describe("failed responses", () => {
       [{ ...WEBHOOK, hint: undefined }],
     ],
     [
+      "reject a user of an unknown role",
+      (): Promise<unknown> => api.listUsers(),
+      [{ ...USER, role: "Root" }],
+    ],
+    [
+      "reject a visitor account without its status",
+      (): Promise<unknown> => api.listVisitorAccounts(),
+      [{ ...VISITOR_ACCOUNT, status: undefined }],
+    ],
+    [
+      "reject a bootstrap state that is not a boolean",
+      (): Promise<unknown> => api.isBootstrapNeeded(),
+      { needed: "yes" },
+    ],
+    [
+      "reject a setup state whose date is not a string",
+      (): Promise<unknown> => api.getSetup(),
+      { ...SETUP, completedAt: 1 },
+    ],
+    [
       "reject an unknown online status",
       (): Promise<unknown> => api.listAccounts(),
       [{ ...ACCOUNT, onlineStatus: "busy" }],
@@ -616,7 +810,7 @@ describe("a 401 in the browser", () => {
 
     await assert.rejects(api.listAccounts(), {
       name: "Error",
-      message: "Signed out: invalid admin key",
+      message: "Signed out: the session ended",
     });
 
     assert.deepEqual(
@@ -639,7 +833,7 @@ describe("a 401 in the browser", () => {
 
     await assert.rejects(api.listAccounts(), {
       name: "Error",
-      message: "Signed out: invalid admin key",
+      message: "Signed out: the session ended",
     });
 
     assert.equal(window.location.href, "http://presence.test/login");

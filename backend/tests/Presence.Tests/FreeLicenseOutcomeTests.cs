@@ -20,6 +20,12 @@ public sealed class FreeLicenseOutcomeTests
         Assert.Equal(expected, FreeLicenseOutcome.Describe(result));
 
     [Theory]
+    [InlineData("FR", "not available in FR")]
+    [InlineData(null, "not available in this account's store region")]
+    public void Describe_RegionLocked_NamesTheStoreCountry(string? country, string expected) =>
+        Assert.Equal(expected, FreeLicenseOutcome.Describe(EResult.RegionLocked, country));
+
+    [Theory]
     [InlineData(2, new string[0], "Added 2 game(s)")]
     [InlineData(1, new[] { "A — x", "B — y" }, "Added 1 game(s); skipped A — x; B — y")]
     [InlineData(0, new[] { "A — x" }, "Nothing added — A — x")]
@@ -55,4 +61,15 @@ public sealed class FreeLicenseOutcomeTests
 
         Assert.Equal(expected, FreeLicenseOutcome.Result(report, appId => $"G{appId}").Ok);
     }
+
+    [Theory]
+    [InlineData("not free on demand — claim it from the store page", true)]
+    [InlineData("not available in FR", true)]
+    [InlineData(StoreFreeLicense.RefusedReason, true)]
+    [InlineData("rate limited by Steam, retry in a minute", false)]
+    [InlineData("Steam did not answer in time", false)]
+    [InlineData("the store could not be reached, retry later", false)]
+    [InlineData(VerifiedLicenseClaimer.NotInLibraryReason, false)]
+    public void IsRefusal_IsTrueOnlyForAnAnswerThatWillNotChange(string reason, bool expected) =>
+        Assert.Equal(expected, FreeLicenseOutcome.IsRefusal(reason));
 }

@@ -43,6 +43,14 @@ internal interface ILiveAccount
 
     Task<CTwoFactor_Status_Response?> GetTwoFactorStatusAsync();
 
+    /// <summary>When the password and email last changed, and the password was last reset.</summary>
+    Task<CCredentials_LastCredentialChangeTime_Response?> GetCredentialChangeTimesAsync();
+
+    Task<CPlayer_GetPrivacySettings_Response?> GetPrivacySettingsAsync();
+
+    /// <summary>Asks Steam to rename the profile; the new name comes back as a persona update.</summary>
+    void SetPersonaName(string name);
+
     Task<long?> GetPointsBalanceAsync();
 
     /// <summary>One page of Points Shop items; <paramref name="definitionIds"/> narrows it to those items.</summary>
@@ -59,6 +67,12 @@ internal interface ILiveAccount
     Task<CFamilyGroups_GetFamilyGroup_Response?> GetFamilyGroupAsync(ulong familyGroupId);
 
     Task<CFamilyGroups_GetSharedLibraryApps_Response?> GetSharedLibraryAppsAsync(ulong familyGroupId);
+
+    /// <summary>Store items (name, best price) of <paramref name="appIds"/> in the account's own country.</summary>
+    Task<SteamKit2.Internal.CStoreBrowse_GetItems_Response?> GetStoreItemsAsync(IReadOnlyList<uint> appIds);
+
+    /// <summary>The owned games with their names, total and two-week playtime and last-played time.</summary>
+    Task<CPlayer_GetOwnedGames_Response?> GetOwnedGamesAsync();
 }
 
 /// <summary>The accounts with a live worker, and their logged-on sessions.</summary>

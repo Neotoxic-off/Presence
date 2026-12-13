@@ -1,4 +1,5 @@
 using Presence.Security;
+using Presence.Users;
 using Serilog.Core;
 using Xunit;
 
@@ -6,74 +7,168 @@ namespace Presence.Tests;
 
 public sealed class SessionStoreTests : IDisposable
 {
-    private const string AdminKey = "test-admin-key-0123456789";
-
     private readonly string _directory = Directory.CreateTempSubdirectory("presence-sessions-").FullName;
     private readonly ManualClock _clock = new();
+    private readonly UserStore _users;
+    private readonly UserRecord _user;
+
+    public SessionStoreTests()
+    {
+        _users = new UserStore(Path.Combine(_directory, "users.json"), _clock, Logger.None);
+        _user = _users.Add("someone", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: false).User
+            ?? throw new InvalidOperationException("user not added");
+    }
 
     private string StorePath => Path.Combine(_directory, "sessions.json");
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     [Fact]
-    public void IsValid_WithACreatedToken_IsTrue()
+    public void Resolve_WithACreatedToken_ReturnsItsUser()
     {
-        SessionStore store = Open(AdminKey);
+        SessionStore store = Open();
 
-        string token = store.Create();
+        string token = store.Create(_user);
 
-        Assert.True(store.IsValid(token));
+        Assert.Equal(_user.Id, store.Resolve(token)?.Id);
     }
 
     [Fact]
-    public void IsValid_WithAnUnknownToken_IsFalse()
+    public void Resolve_WithAnUnknownToken_IsNull()
     {
-        SessionStore store = Open(AdminKey);
-        store.Create();
+        SessionStore store = Open();
+        store.Create(_user);
 
-        Assert.False(store.IsValid("not-a-session-token"));
+        Assert.Null(store.Resolve("not-a-session-token"));
     }
 
     [Fact]
-    public void Revoke_MakesTheTokenInvalid()
+    public void Revoke_EndsTheSession()
     {
-        SessionStore store = Open(AdminKey);
-        string token = store.Create();
+        SessionStore store = Open();
+        string token = store.Create(_user);
 
         store.Revoke(token);
 
-        Assert.False(store.IsValid(token));
+        Assert.Null(store.Resolve(token));
     }
 
     [Theory]
-    [InlineData(29, true)]
-    [InlineData(30, false)]
-    public void IsValid_ExpiresAfterThirtyDays(int daysLater, bool expected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RevokeAllExcept_KeepsOnlyThatSessionAcrossAReopen(bool keepFirst)
     {
-        SessionStore store = Open(AdminKey);
-        string token = store.Create();
+        SessionStore store = Open();
+        string first = store.Create(_user);
+        string second = store.Create(_user);
 
-        _clock.Now += TimeSpan.FromDays(daysLater);
+        store.RevokeAllExcept(keepFirst ? first : "not-a-session");
 
-        Assert.Equal(expected, store.IsValid(token));
+        SessionStore reopened = Open();
+        Assert.Equal((keepFirst, false), (reopened.Resolve(first) is not null, reopened.Resolve(second) is not null));
+    }
+
+    [Fact]
+    public void Resolve_AfterAPasswordChange_IsNull()
+    {
+        SessionStore store = Open();
+        string token = store.Create(_user);
+
+        _users.SetPassword(_user.Id, ApiHost.PasswordHash, mustChangePassword: false);
+
+        Assert.Null(store.Resolve(token));
     }
 
     [Theory]
-    [InlineData(AdminKey, true)]
-    [InlineData("another-admin-key-0123456789", false)]
-    public void Reopen_KeepsSessionsOnlyWhileTheAdminKeyIsUnchanged(string reopenedWith, bool expected)
+    [InlineData("Admin", true)]
+    [InlineData("Operator", false)]
+    public void Resolve_AfterARoleChange_IsNullOnlyWhenTheRoleChanged(string newRole, bool revoked)
     {
-        string token = Open(AdminKey).Create();
+        SessionStore store = Open();
+        string token = store.Create(_user);
 
-        SessionStore reopened = Open(reopenedWith);
+        _users.Update(_user.Id, Enum.Parse<Role>(newRole), []);
 
-        Assert.Equal(expected, reopened.IsValid(token));
+        Assert.Equal(revoked, store.Resolve(token) is null);
+    }
+
+    [Fact]
+    public void Resolve_AfterTheUserIsDeleted_IsNull()
+    {
+        _users.Add("keeper", ApiHost.PasswordHash, Role.Admin, [], mustChangePassword: false);
+        SessionStore store = Open();
+        string token = store.Create(_user);
+
+        _users.Delete(_user.Id);
+
+        Assert.Null(store.Resolve(token));
+    }
+
+    [Fact]
+    public void Rebind_KeepsThisSessionAcrossTheUsersOwnPasswordChange()
+    {
+        SessionStore store = Open();
+        string mine = store.Create(_user);
+        string other = store.Create(_user);
+
+        _users.SetPassword(_user.Id, ApiHost.PasswordHash, mustChangePassword: false);
+        store.Rebind(mine, _users.FindById(_user.Id) ?? _user);
+
+        Assert.Equal((true, false), (store.Resolve(mine) is not null, store.Resolve(other) is not null));
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    public void Resolve_EndsAfterTheIdleTimeout(int secondsFromTimeout, bool live)
+    {
+        SessionStore store = Open();
+        string token = store.Create(_user);
+
+        _clock.Advance(SessionStore.IdleTimeout + TimeSpan.FromSeconds(secondsFromTimeout));
+
+        Assert.Equal(live, store.Resolve(token) is not null);
+    }
+
+    [Fact]
+    public void Resolve_EndsAtTheAbsoluteLifetimeEvenWhenActive()
+    {
+        SessionStore store = Open();
+        string token = store.Create(_user);
+
+        for (TimeSpan elapsed = TimeSpan.Zero; elapsed < SessionStore.AbsoluteLifetime; elapsed += TimeSpan.FromDays(1))
+        {
+            store.Resolve(token);
+            _clock.Advance(TimeSpan.FromDays(1));
+        }
+
+        Assert.Null(store.Resolve(token));
+    }
+
+    [Fact]
+    public void Reopen_KeepsLiveSessions()
+    {
+        string token = Open().Create(_user);
+
+        Assert.Equal(_user.Id, Open().Resolve(token)?.Id);
+    }
+
+    [Fact]
+    public void Open_WithAnAdminKeySessionFile_DropsThoseSessions()
+    {
+        File.WriteAllText(StorePath, """{"adminKeyHash":"AAAA","sessions":[{"tokenHash":"AAAA","expiresAt":"2099-01-01T00:00:00Z"}]}""");
+
+        SessionStore store = Open();
+        string token = store.Create(_user);
+
+        Assert.DoesNotContain("expiresAt", File.ReadAllText(StorePath), StringComparison.Ordinal);
+        Assert.NotNull(store.Resolve(token));
     }
 
     [Fact]
     public void Create_StoresOnlyAHashOfTheToken()
     {
-        string token = Open(AdminKey).Create();
+        string token = Open().Create(_user);
 
         Assert.DoesNotContain(token, File.ReadAllText(StorePath), StringComparison.Ordinal);
     }
@@ -83,27 +178,32 @@ public sealed class SessionStoreTests : IDisposable
     {
         File.WriteAllText(StorePath, "{ not json");
 
-        SessionStore store = Open(AdminKey);
-
-        Assert.False(store.IsValid("anything"));
+        Assert.Null(Open().Resolve("anything"));
     }
 
     [Fact]
-    public void Create_WhenTheStoreFileCannotBeWritten_StillIssuesAValidToken()
+    public void ActiveCount_LeavesOutARevokedSession()
     {
-        SessionStore store = new(_directory, AdminKey, _clock, Logger.None);
+        SessionStore store = Open();
+        string revoked = store.Create(_user);
+        store.Create(_user);
+        store.Create(_user);
 
-        string token = store.Create();
+        store.Revoke(revoked);
 
-        Assert.True(store.IsValid(token));
+        Assert.Equal(2, store.ActiveCount());
     }
 
-    private SessionStore Open(string adminKey) => new(StorePath, adminKey, _clock, Logger.None);
-
-    private sealed class ManualClock : TimeProvider
+    [Fact]
+    public void ActiveCount_AfterTheIdleTimeout_IsZero()
     {
-        public DateTimeOffset Now { get; set; } = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        SessionStore store = Open();
+        store.Create(_user);
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        _clock.Advance(SessionStore.IdleTimeout);
+
+        Assert.Equal(0, store.ActiveCount());
     }
+
+    private SessionStore Open() => new(StorePath, _users, _clock, Logger.None);
 }

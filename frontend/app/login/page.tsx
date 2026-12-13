@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { isBootstrapNeeded } from "@/lib/api";
+import { MAX_PASSWORD_LENGTH } from "@/lib/users";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,9 +13,22 @@ import { LogoMark } from "@/components/site-header";
 
 export default function LoginPage(): React.JSX.Element {
   const router = useRouter();
-  const [key, setKey] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // No user yet: nobody can sign in, so the wizard creates the first admin.
+  useEffect(() => {
+    isBootstrapNeeded().then(
+      (needed) => {
+        if (needed) router.replace("/setup");
+      },
+      () => {
+        // The form stays: signing in reports the backend's own error.
+      },
+    );
+  }, [router]);
 
   async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -24,7 +39,7 @@ export default function LoginPage(): React.JSX.Element {
       const response = await fetch("/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key }),
+        body: JSON.stringify({ username, password }),
       });
 
       if (response.ok) {
@@ -60,15 +75,29 @@ export default function LoginPage(): React.JSX.Element {
               className="space-y-5"
             >
               <div className="space-y-2">
-                <Label htmlFor="admin-key">Admin key</Label>
+                <Label htmlFor="username">Username</Label>
                 <Input
-                  id="admin-key"
-                  type="password"
-                  value={key}
+                  id="username"
+                  autoComplete="username"
+                  spellCheck={false}
+                  value={username}
                   onChange={(event) => {
-                    setKey(event.target.value);
+                    setUsername(event.target.value);
                   }}
-                  placeholder="enter the admin key"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  autoComplete="current-password"
+                  maxLength={MAX_PASSWORD_LENGTH}
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                  }}
                   required
                 />
               </div>
@@ -87,9 +116,9 @@ export default function LoginPage(): React.JSX.Element {
         </Card>
 
         <p className="text-center text-[13px] text-muted-foreground">
-          The admin key is set with the{" "}
-          <code className="font-mono text-xs text-foreground">ADMIN_KEY</code> environment variable
-          on the backend.
+          Forgot the password? Ask an admin to reset it, or set{" "}
+          <code className="font-mono text-xs text-foreground">RESET_ADMIN_PASSWORD</code> on the
+          server.
         </p>
       </div>
     </main>

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState, ViewTransition } from "react";
-import { useParams } from "next/navigation";
-import { Gamepad2, Moon, Pause, Play, Settings, Square, TriangleAlert } from "lucide-react";
+import { useParams, useSearchParams } from "next/navigation";
+import { Gamepad2, Moon, Pause, Play, QrCode, Settings, Square, TriangleAlert } from "lucide-react";
 
 import { isBehaviorProfile, updateAccount, type Account, type BehaviorProfile } from "@/lib/api";
 import { subscribeToAccounts } from "@/lib/accounts-stream";
@@ -11,14 +11,22 @@ import { formatHours } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
 import { useAccountControl } from "@/lib/use-account-control";
+import { usePending } from "@/lib/use-pending";
+import type { PendingCounts } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 import { accountTransitionName } from "@/lib/view-transition";
 import { AccountSettings } from "@/components/account-settings";
+import { AccountTab } from "@/components/account-tab";
+import { AuditPanel } from "@/components/audit-panel";
+import { LinkDialog } from "@/components/link-dialog";
 import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
 import { GameGoals } from "@/components/game-goals";
 import { FreeLicenses } from "@/components/free-licenses";
+import { StoreLicensesCard } from "@/components/store-licenses-card";
 import { CardFarming } from "@/components/card-farming";
+import { KeyRedeemer } from "@/components/key-redeemer";
+import { PendingPills } from "@/components/pending-items";
 import { ErrorBanner } from "@/components/error-banner";
 import { TokenPill, tokenHint } from "@/components/token-pill";
 import { HealthPills } from "@/components/health-pills";
@@ -33,8 +41,11 @@ import { Tabs, tabPanelProps } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
 import { StatStrip } from "@/components/stat-strip";
 import { SteamTab } from "@/components/steam-tab";
+import { HealthPanel } from "@/components/health-panel";
+import { LibraryCard } from "@/components/library-card";
+import { useCan } from "@/components/session-gate";
 
-type Tab = "overview" | "achievements" | "games" | "session" | "steam";
+type Tab = "overview" | "achievements" | "games" | "session" | "health" | "steam" | "account";
 
 const TABS_ID = "account-sections";
 
@@ -151,15 +162,22 @@ function EmulatedPerGame({ account }: { account: Account }): React.JSX.Element {
   );
 }
 
-function TokenWarning({ account }: { account: Account }): React.JSX.Element | null {
+function TokenWarning({
+  account,
+  onRelink,
+}: {
+  account: Account;
+  /** Null for a role that cannot re-link: the warning stays, the button goes. */
+  onRelink: (() => void) | null;
+}): React.JSX.Element | null {
   if (account.tokenState === "ok") {
     return null;
   }
 
   return (
-    <p className="flex items-start gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-[13px]">
-      <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-      <span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-[13px]">
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+      <p className="min-w-0 flex-1">
         <span className="font-semibold">
           {account.tokenState === "expired"
             ? "The stored refresh token has expired — this account can't log on until it re-authenticates. "
@@ -172,8 +190,13 @@ function TokenWarning({ account }: { account: Account }): React.JSX.Element | nu
                 }. `}
         </span>
         <span className="text-muted-foreground">{tokenHint(account)}</span>
-      </span>
-    </p>
+      </p>
+      {onRelink && (
+        <Button size="sm" variant="outline" onClick={onRelink}>
+          <QrCode /> Re-link
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -341,7 +364,13 @@ function AccountHero({ username, account, actions }: AccountHeroProps): React.JS
 }
 
 /** One item per fact the numbers below don't already repeat: what it plays, how it looks on Steam, when it sleeps. */
-function AccountFacts({ account }: { account: Account }): React.JSX.Element {
+function AccountFacts({
+  account,
+  pending,
+}: {
+  account: Account;
+  pending: PendingCounts | undefined;
+}): React.JSX.Element {
   return (
     <div className="-mt-1 flex animate-rise flex-wrap items-center gap-x-4 gap-y-1.5">
       <Pill icon={<Gamepad2 />} title={`App ${account.appId}`}>
@@ -353,6 +382,7 @@ function AccountFacts({ account }: { account: Account }): React.JSX.Element {
       <PersonaPill state={account.personaState} />
       <TokenPill account={account} />
       <HealthPills health={account.health} />
+      <PendingPills counts={pending} />
       {account.profile !== "Custom" ? (
         <Pill tone="muted" icon={<Moon />}>
           {account.profile} schedule
@@ -381,7 +411,15 @@ export default function AccountDashboard(): React.JSX.Element {
   // Frozen copy while editing, so live SSE pushes don't reset the form fields.
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>("overview");
+  // The Fleet page links straight to the Health tab.
+  const [tab, setTab] = useState<Tab>(
+    useSearchParams().get("tab") === "health" ? "health" : "overview",
+  );
+  const pending = usePending().get(username.toLowerCase());
+  const [relinking, setRelinking] = useState(false);
+  const canLink = useCan("linkAccounts");
+  const canRedeem = useCan("redeemKeys");
+  const canAudit = useCan("readAudit");
 
   useEffect(
     () =>
@@ -434,7 +472,7 @@ export default function AccountDashboard(): React.JSX.Element {
 
         {account && (
           <>
-            <AccountFacts account={account} />
+            <AccountFacts account={account} pending={pending} />
 
             {editTarget && (
               <AccountSettings
@@ -461,7 +499,29 @@ export default function AccountDashboard(): React.JSX.Element {
             )}
 
             <ErrorBanner message={account.lastError} />
-            <TokenWarning account={account} />
+            <TokenWarning
+              account={account}
+              onRelink={
+                canLink
+                  ? (): void => {
+                      setRelinking(true);
+                    }
+                  : null
+              }
+            />
+
+            {relinking && (
+              <LinkDialog
+                username={account.username}
+                onClose={() => {
+                  setRelinking(false);
+                }}
+                onLinked={() => {
+                  setRelinking(false);
+                  toast(`Re-linked ${account.username}.`);
+                }}
+              />
+            )}
 
             <div className="animate-rise" style={{ "--i": 1 }}>
               <Tabs
@@ -482,7 +542,16 @@ export default function AccountDashboard(): React.JSX.Element {
                     hint: String(1 + account.extraAppIds.length),
                   },
                   { value: "session", label: "Session" },
+                  { value: "health", label: "Health" },
                   { value: "steam", label: "Steam" },
+                  {
+                    value: "account",
+                    label: "Account",
+                    hint:
+                      account.checklistToFix.length > 0
+                        ? `${account.checklistToFix.length} to fix`
+                        : undefined,
+                  },
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -557,9 +626,17 @@ export default function AccountDashboard(): React.JSX.Element {
 
                 <FreeLicenses account={account} onError={setError} />
 
+                <StoreLicensesCard username={account.username} />
+
+                {canRedeem && (
+                  <KeyRedeemer username={account.username} live={isLive(account.status)} />
+                )}
+
                 <CardFarming key={String(account.farmCards)} account={account} onError={setError} />
 
                 <EmulatedPerGame account={account} />
+
+                <LibraryCard username={account.username} />
 
                 <Button
                   variant="outline"
@@ -601,6 +678,16 @@ export default function AccountDashboard(): React.JSX.Element {
               </div>
             )}
 
+            {tab === "health" && (
+              <div
+                {...tabPanelProps(TABS_ID, "health")}
+                className="animate-rise"
+                style={{ "--i": 2 }}
+              >
+                <HealthPanel account={account} />
+              </div>
+            )}
+
             {tab === "steam" && (
               <div
                 {...tabPanelProps(TABS_ID, "steam")}
@@ -615,6 +702,26 @@ export default function AccountDashboard(): React.JSX.Element {
                     setCatalogOpen(true);
                   }}
                 />
+              </div>
+            )}
+
+            {tab === "account" && (
+              <div
+                {...tabPanelProps(TABS_ID, "account")}
+                className="animate-rise"
+                style={{ "--i": 2 }}
+              >
+                <AccountTab
+                  account={account}
+                  onRelink={() => {
+                    setRelinking(true);
+                  }}
+                />
+                {canAudit && (
+                  <div className="mt-6">
+                    <AuditPanel account={account.username} />
+                  </div>
+                )}
               </div>
             )}
           </>

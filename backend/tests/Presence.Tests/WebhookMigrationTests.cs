@@ -51,8 +51,8 @@ public sealed class WebhookMigrationTests : IDisposable
         (WebhookStore webhooks, IAccountRepository accounts) = Start(GlobalUrl);
 
         Assert.Equal(
-            [("Default", new Uri(GlobalUrl)), ("alice", new Uri(AliceUrl))],
-            webhooks.Targets().Select(target => (target.Name, target.Url)));
+            [("Default", GlobalUrl), ("alice", AliceUrl)],
+            webhooks.Targets().Select(target => (target.Name, target.Settings.Url)));
         Assert.Equal(["alice", "bob", "carol"], accounts.GetAll().Select(account => account.Username));
         Assert.DoesNotContain("webhook", File.ReadAllText(Options(GlobalUrl).AccountsPath), StringComparison.OrdinalIgnoreCase);
     }

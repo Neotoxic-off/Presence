@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, dev]
     tags: ["v*"]
   pull_request:
 
@@ -44,7 +44,7 @@ jobs:
       - run: npm run lint
       - run: npm test
 
-  # Publishes ghcr.io/neotoxic-off/presence: `latest` from master,
+  # Publishes ghcr.io/neotoxic-off/presence: `latest` from master, `dev` from dev,
   # `1.2.3` and `1.2` from a v1.2.3 tag, and `sha-<commit>` for each push.
   image:
     needs: [backend, frontend]
@@ -68,6 +68,7 @@ jobs:
           images: ghcr.io/neotoxic-off/presence
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha

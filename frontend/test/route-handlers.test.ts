@@ -13,7 +13,7 @@ interface ReceivedRequest {
   body: Buffer;
 }
 
-type Reply = (response: ServerResponse) => void;
+type Reply = (response: ServerResponse, request: IncomingMessage) => void;
 
 function jsonReply(status: number, body: unknown): Reply {
   return (response) => {
@@ -37,7 +37,7 @@ const backend = await startServer((request: IncomingMessage, response: ServerRes
       headers: request.headers,
       body: Buffer.concat(chunks),
     });
-    reply(response);
+    reply(response, request);
   });
 });
 process.env["BACKEND_URL"] = backend.url;
@@ -46,6 +46,7 @@ process.env["BACKEND_URL"] = backend.url;
 const apiRoute = await import("../app/api/[...path]/route.ts");
 const loginRoute = await import("../app/auth/login/route.ts");
 const logoutRoute = await import("../app/auth/logout/route.ts");
+const bootstrapRoute = await import("../app/auth/bootstrap/route.ts");
 
 after(() => backend.close());
 
@@ -115,6 +116,11 @@ function cookieAttributes(setCookie: string | null): CookieAttributes {
   };
 }
 
+/** The one Set-Cookie header of `name`, null when the response sets none. */
+function cookieNamed(response: Response, name: string): string | null {
+  return response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${name}=`)) ?? null;
+}
+
 async function jsonOf(response: Response): Promise<unknown> {
   const body: unknown = await response.json();
   return body;
@@ -145,7 +151,7 @@ describe("API proxy route", () => {
     );
   });
 
-  it("forwards no header of the browser as is", async () => {
+  it("forwards no header of the browser as is, and the client address from the socket", async () => {
     const request = new NextRequest(`${SITE}/api/accounts`, {
       method: "POST",
       headers: {
@@ -163,7 +169,7 @@ describe("API proxy route", () => {
     const { headers } = onlyRequest();
     assert.deepEqual(
       { ...clientHeadersSeen(headers), "x-presence-client-ip": headers["x-presence-client-ip"] },
-      { ...NO_CLIENT_HEADERS, "x-presence-client-ip": undefined },
+      { ...NO_CLIENT_HEADERS, "x-presence-client-ip": "10.0.0.7" },
     );
   });
 
@@ -171,6 +177,39 @@ describe("API proxy route", () => {
     await proxied(["accounts"], new NextRequest(`${SITE}/api/accounts`));
 
     assert.equal(onlyRequest().headers["x-session-token"], undefined);
+  });
+
+  it("forwards a bearer token as X-Api-Token, never the session cookie", async () => {
+    const request = new NextRequest(`${SITE}/api/accounts`, {
+      headers: { authorization: "Bearer prs_abc", cookie: "presence_session=tok-1" },
+    });
+
+    await proxied(["accounts"], request);
+
+    const { headers } = onlyRequest();
+    assert.deepEqual(
+      [headers["x-api-token"], headers["x-session-token"], headers.authorization, headers.cookie],
+      ["prs_abc", undefined, undefined, undefined],
+    );
+  });
+
+  it("lets a bearer write without Origin reach the backend", async () => {
+    const request = new NextRequest(`${SITE}/api/accounts/alice/stop`, {
+      method: "POST",
+      headers: { host: "localhost:1010", authorization: "Bearer prs_abc" },
+    });
+
+    const response = await apiRoute.POST(request, {
+      params: Promise.resolve({ path: ["accounts", "alice", "stop"] }),
+    });
+
+    assert.deepEqual([response.status, onlyRequest().headers["x-api-token"]], [200, "prs_abc"]);
+  });
+
+  it("sends the client address as unknown when the socket gave none", async () => {
+    await proxied(["accounts"], new NextRequest(`${SITE}/api/accounts`));
+
+    assert.equal(onlyRequest().headers["x-presence-client-ip"], "unknown");
   });
 
   const rejected: [string, string, Record<string, string>][] = [
@@ -288,144 +327,334 @@ describe("API proxy route", () => {
       [502, { error: "Backend unreachable" }],
     );
   });
+
+  // Next hands the segments over decoded once; ASP.NET routing ignores case and a trailing slash.
+  for (const path of [
+    ["auth", "login"],
+    ["users", "bootstrap"],
+    ["Auth", "Login"],
+    ["USERS", "BOOTSTRAP"],
+    ["auth", "login", ""],
+    ["auth", "", "login"],
+    ["auth/login"],
+    ["auth", ".", "login"],
+    ["accounts", "..", "auth", "login"],
+    ["auth", "%6Cogin"],
+    ["auth", "%256Cogin"],
+    ["AUTH%2Flogin"],
+    ["auth", "login?"],
+    ["auth", "login#"],
+    ["auth", "login%3F"],
+    ["users", "bootstrap?"],
+    ["users", "bootstrap#x"],
+  ]) {
+    it(`answers 404 to a POST on /api/${path.join("/")}, so no session token reaches a script`, async () => {
+      const response = await apiRoute.POST(
+        new NextRequest(`${SITE}/api/token-route`, {
+          method: "POST",
+          headers: SAME_ORIGIN,
+          body: "{}",
+        }),
+        { params: Promise.resolve({ path }) },
+      );
+
+      assert.deepEqual([response.status, received.length], [404, 0]);
+    });
+  }
+
+  // Next hands the segments over decoded: each one must reach the backend as one segment.
+  const encodedTargets: [string[], string][] = [
+    [["auth", "login?"], "/api/auth/login%3F"],
+    [["auth", "login#"], "/api/auth/login%23"],
+    [["accounts", "a/../../b"], "/api/accounts/a%2F..%2F..%2Fb"],
+    [["players", "Jean Dupont", "avatar"], "/api/players/Jean%20Dupont/avatar"],
+    [["players", "élodie 日本", "avatar"], "/api/players/%C3%A9lodie%20%E6%97%A5%E6%9C%AC/avatar"],
+  ];
+
+  for (const [path, url] of encodedTargets) {
+    it(`forwards /api/${path.join("/")} to the backend as ${url}`, async () => {
+      await proxied(path, new NextRequest(`${SITE}/api/proxied`));
+
+      assert.equal(onlyRequest().url, url);
+    });
+  }
+
+  it("still lets the page ask whether the first admin is needed", async () => {
+    reply = jsonReply(200, { needed: true });
+
+    const response = await proxied(
+      ["users", "bootstrap"],
+      new NextRequest(`${SITE}/api/users/bootstrap`),
+    );
+
+    assert.deepEqual([response.status, await jsonOf(response)], [200, { needed: true }]);
+  });
 });
 
-function loginRequest(body: string, headers: Record<string, string> = SAME_ORIGIN): NextRequest {
-  return new NextRequest(`${SITE}/auth/login`, { method: "POST", headers, body });
+function postTo(
+  path: string,
+  body: string,
+  headers: Record<string, string> = SAME_ORIGIN,
+): NextRequest {
+  return new NextRequest(`${SITE}${path}`, { method: "POST", headers, body });
 }
 
-describe("login route", () => {
-  it("forwards the key and the last X-Forwarded-For entry as the client address", async () => {
-    reply = jsonReply(200, { token: "tok-1" });
-    const request = loginRequest('{"key":"s3cret key"}', {
-      ...SAME_ORIGIN,
-      cookie: "other=1",
-      "sec-fetch-site": "same-origin",
-      "x-forwarded-for": "6.6.6.6, 10.0.0.7",
-      "x-presence-client-ip": "6.6.6.6",
+const CREDENTIALS = JSON.stringify({ username: "alice", password: "correct horse" });
+const BOOTSTRAP = JSON.stringify({
+  code: "ABCD-EFGH",
+  username: "admin",
+  password: "a long passphrase",
+});
+
+const signInRoutes: [string, (request: NextRequest) => Promise<Response>, string, string][] = [
+  [
+    "login route",
+    (request): Promise<Response> => loginRoute.POST(request),
+    "/auth/login",
+    CREDENTIALS,
+  ],
+  [
+    "bootstrap route",
+    (request): Promise<Response> => bootstrapRoute.POST(request),
+    "/auth/bootstrap",
+    BOOTSTRAP,
+  ],
+];
+
+for (const [routeName, post, path, body] of signInRoutes) {
+  describe(routeName, () => {
+    const signIn = (extra: Record<string, string> = {}, sent = body): Promise<Response> =>
+      post(postTo(path, sent, { ...SAME_ORIGIN, ...extra }));
+
+    it("forwards the JSON body and the last X-Forwarded-For entry, and no browser header", async () => {
+      reply = jsonReply(200, { token: "tok-1" });
+
+      await signIn({
+        cookie: "other=1",
+        "sec-fetch-site": "same-origin",
+        "x-forwarded-for": "6.6.6.6, 10.0.0.7",
+        "x-presence-client-ip": "6.6.6.6",
+      });
+
+      const [first] = received;
+      assert.ok(first);
+      assert.deepEqual(
+        [
+          first.method,
+          JSON.parse(first.body.toString()) as unknown,
+          first.headers["x-presence-client-ip"],
+          clientHeadersSeen(first.headers),
+        ],
+        ["POST", JSON.parse(body) as unknown, "10.0.0.7", NO_CLIENT_HEADERS],
+      );
     });
 
-    await loginRoute.POST(request);
+    const protocols: [string, Record<string, string>, boolean][] = [
+      ["behind HTTPS", { "x-forwarded-proto": "https" }, true],
+      ["behind plain HTTP", { "x-forwarded-proto": "http" }, false],
+      ["without a reverse proxy", {}, false],
+    ];
 
-    const { method, url, headers } = onlyRequest();
+    for (const [name, proto, secure] of protocols) {
+      it(`sets an HttpOnly, SameSite=Strict, 30-day session cookie ${name}, never the token in the body`, async () => {
+        reply = jsonReply(200, { token: "tok-1", mustChangePassword: false });
+
+        const response = await signIn(proto);
+
+        assert.deepEqual(
+          {
+            status: response.status,
+            body: await jsonOf(response),
+            cookie: cookieAttributes(cookieNamed(response, "presence_session")),
+          },
+          {
+            status: 200,
+            body: { ok: true, mustChangePassword: false },
+            cookie: {
+              pair: "presence_session=tok-1",
+              path: true,
+              maxAge: "2592000",
+              httpOnly: true,
+              sameSite: "strict",
+              secure,
+              expired: false,
+            },
+          },
+        );
+      });
+    }
+
+    it("tells the page when the password must change", async () => {
+      reply = jsonReply(200, { token: "tok-1", mustChangePassword: true });
+
+      const response = await signIn();
+
+      assert.deepEqual(await jsonOf(response), { ok: true, mustChangePassword: true });
+    });
+
+    const refused: [string, Reply, number, string][] = [
+      [
+        "a rate-limited attempt",
+        jsonReply(429, {}),
+        429,
+        "Too many failed attempts, try again later",
+      ],
+      [
+        "a refusal with the backend's reason",
+        jsonReply(401, { error: "wrong username or password" }),
+        401,
+        "wrong username or password",
+      ],
+      ["a refusal without a reason", jsonReply(400, {}), 400, "Sign-in failed"],
+      ["a closed bootstrap", jsonReply(404, null), 404, "Sign-in failed"],
+      ["an answer without a token", jsonReply(200, {}), 401, "Sign-in failed"],
+      [
+        "an answer whose token is not a string",
+        jsonReply(200, { token: 5 }),
+        401,
+        "Sign-in failed",
+      ],
+      ["an unreachable backend", UNREACHABLE, 502, "Backend unreachable"],
+    ];
+
+    for (const [name, backendReply, status, error] of refused) {
+      it(`answers ${String(status)} without a cookie to ${name}`, async () => {
+        reply = backendReply;
+
+        const response = await signIn();
+
+        assert.deepEqual(
+          {
+            status: response.status,
+            body: await jsonOf(response),
+            cookie: response.headers.get("set-cookie"),
+          },
+          { status, body: { error }, cookie: null },
+        );
+      });
+    }
+
+    const malformed: [string, string][] = [
+      ["a body that is not JSON", "username=alice"],
+      ["a JSON null", "null"],
+      ["an empty object", "{}"],
+      ["a field that is not a string", body.replace('"password":"', '"password":4,"x":"')],
+      ["an empty password", body.replace(/"password":"[^"]*"/, '"password":""')],
+      [
+        "a password over 128 characters",
+        body.replace(/"password":"[^"]*"/, `"password":"${"p".repeat(129)}"`),
+      ],
+    ];
+
+    for (const [name, sent] of malformed) {
+      it(`answers 400 to ${name} without calling the backend`, async () => {
+        const response = await signIn({}, sent);
+
+        assert.deepEqual([response.status, received.length], [400, 0]);
+      });
+    }
+
+    it("accepts a password of exactly 128 characters", async () => {
+      reply = jsonReply(200, { token: "tok-1" });
+
+      const response = await signIn(
+        {},
+        body.replace(/"password":"[^"]*"/, `"password":"${"p".repeat(128)}"`),
+      );
+
+      assert.equal(response.status, 200);
+    });
+
+    it("rejects a request from another origin with 403 before reaching the backend", async () => {
+      const response = await post(postTo(path, body, FOREIGN_ORIGIN));
+
+      assert.deepEqual([response.status, received.length], [403, 0]);
+    });
+  });
+}
+
+describe("sign-in setup cookie", () => {
+  /** Answers the login with a token, then the setup state with `setup`. */
+  function signInThenSetup(setup: Reply): Reply {
+    return (response, request) => {
+      if (request.url === "/api/setup") {
+        setup(response, request);
+        return;
+      }
+      jsonReply(200, { token: "tok-1" })(response, request);
+    };
+  }
+
+  it("asks the backend for the setup state with the new session token", async () => {
+    reply = signInThenSetup(jsonReply(200, { disclaimerAcceptedAt: null, completedAt: null }));
+
+    await loginRoute.POST(postTo("/auth/login", CREDENTIALS));
+
+    const setup = received[1];
     assert.deepEqual(
       [
-        method,
-        url,
-        headers["x-admin-key"],
-        headers["x-presence-client-ip"],
-        clientHeadersSeen(headers),
+        received.length,
+        received[0]?.url,
+        setup?.method,
+        setup?.url,
+        setup?.headers["x-session-token"],
       ],
-      ["POST", "/api/auth/login", "s3cret key", "10.0.0.7", NO_CLIENT_HEADERS],
+      [2, "/api/auth/login", "GET", "/api/setup", "tok-1"],
     );
   });
 
-  const protocols: [string, Record<string, string>, boolean][] = [
-    ["behind HTTPS", { "x-forwarded-proto": "https" }, true],
-    ["behind plain HTTP", { "x-forwarded-proto": "http" }, false],
-    ["without a reverse proxy", {}, false],
-  ];
+  it("marks a closed setup with a script-readable cookie that lasts as long as the session", async () => {
+    reply = signInThenSetup(
+      jsonReply(200, {
+        disclaimerAcceptedAt: "2026-12-12T10:00:00Z",
+        completedAt: "2026-12-12T10:05:00Z",
+      }),
+    );
 
-  for (const [name, proto, secure] of protocols) {
-    it(`sets an HttpOnly, SameSite=Strict, 30-day session cookie ${name}`, async () => {
-      reply = jsonReply(200, { token: "tok-1" });
+    const response = await loginRoute.POST(postTo("/auth/login", CREDENTIALS));
 
-      const response = await loginRoute.POST(
-        loginRequest('{"key":"k"}', { ...SAME_ORIGIN, ...proto }),
-      );
-
-      assert.deepEqual(
-        {
-          status: response.status,
-          body: await jsonOf(response),
-          cookie: cookieAttributes(response.headers.get("set-cookie")),
-        },
-        {
-          status: 200,
-          body: { ok: true },
-          cookie: {
-            pair: "presence_session=tok-1",
-            path: true,
-            maxAge: "2592000",
-            httpOnly: true,
-            sameSite: "strict",
-            secure,
-            expired: false,
-          },
-        },
-      );
+    assert.deepEqual(cookieAttributes(cookieNamed(response, "presence_setup")), {
+      pair: "presence_setup=done",
+      path: true,
+      maxAge: "2592000",
+      httpOnly: false,
+      sameSite: "strict",
+      secure: false,
+      expired: false,
     });
-  }
-
-  const malformed: [string, string][] = [
-    ["a body that is not JSON", "key=k"],
-    ["a JSON null", "null"],
-    ["a missing key", "{}"],
-    ["a key that is not a string", '{"key":42}'],
-    ["an empty key", '{"key":""}'],
-    ["a key over 1024 characters", JSON.stringify({ key: "k".repeat(1025) })],
-    ["a key with a non-ASCII character", JSON.stringify({ key: "café" })],
-    ["a key with a control character", JSON.stringify({ key: "a\nb" })],
-  ];
-
-  for (const [name, body] of malformed) {
-    it(`answers 400 to ${name} without calling the backend`, async () => {
-      const response = await loginRoute.POST(loginRequest(body));
-
-      assert.deepEqual(
-        { status: response.status, body: await jsonOf(response), backendCalls: received.length },
-        { status: 400, body: { error: "Admin key is missing or malformed" }, backendCalls: 0 },
-      );
-    });
-  }
-
-  it("accepts a key of exactly 1024 printable characters", async () => {
-    reply = jsonReply(200, { token: "tok-1" });
-
-    const response = await loginRoute.POST(loginRequest(JSON.stringify({ key: "~".repeat(1024) })));
-
-    assert.equal(response.status, 200);
   });
 
-  const refused: [string, Reply, number, string][] = [
+  const openSetups: [string, Reply][] = [
+    ["a setup still open", jsonReply(200, { disclaimerAcceptedAt: null, completedAt: null })],
+    ["a setup state the backend refuses", jsonReply(500, { error: "boom" })],
     [
-      "a rate-limited login",
-      jsonReply(429, {}),
-      429,
-      "Too many failed attempts, try again in a minute",
+      "a setup state that is not JSON",
+      (response): void => {
+        response.writeHead(200).end("<html>");
+      },
     ],
-    ["a wrong key", jsonReply(401, {}), 401, "Invalid admin key"],
-    ["an answer without a token", jsonReply(200, {}), 401, "Invalid admin key"],
-    [
-      "an answer whose token is not a string",
-      jsonReply(200, { token: 5 }),
-      401,
-      "Invalid admin key",
-    ],
-    ["an unreachable backend", UNREACHABLE, 502, "Backend unreachable"],
+    ["an unreachable setup state", UNREACHABLE],
   ];
 
-  for (const [name, backendReply, status, error] of refused) {
-    it(`answers ${status} without a cookie to ${name}`, async () => {
-      reply = backendReply;
+  for (const [name, setup] of openSetups) {
+    it(`clears the setup cookie and still signs in on ${name}`, async () => {
+      reply = signInThenSetup(setup);
 
-      const response = await loginRoute.POST(loginRequest('{"key":"k"}'));
+      const response = await loginRoute.POST(postTo("/auth/login", CREDENTIALS));
 
       assert.deepEqual(
-        {
-          status: response.status,
-          body: await jsonOf(response),
-          cookie: response.headers.get("set-cookie"),
-        },
-        { status, body: { error }, cookie: null },
+        [response.status, cookieAttributes(cookieNamed(response, "presence_setup")).expired],
+        [200, true],
       );
     });
   }
 
-  it("rejects a login from another origin with 403 before reaching the backend", async () => {
-    const response = await loginRoute.POST(loginRequest('{"key":"k"}', FOREIGN_ORIGIN));
+  it("sends the bootstrap to the backend's first-admin route", async () => {
+    reply = jsonReply(200, { token: "tok-1" });
 
-    assert.deepEqual([response.status, received.length], [403, 0]);
+    await bootstrapRoute.POST(postTo("/auth/bootstrap", BOOTSTRAP));
+
+    assert.equal(received[0]?.url, "/api/users/bootstrap");
   });
 });
 

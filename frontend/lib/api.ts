@@ -11,6 +11,17 @@ import {
   optional,
   recordOf,
 } from "@/lib/json-guards";
+import type { SetupState } from "@/lib/setup";
+import {
+  isMe,
+  isTemporaryPassword,
+  isUser,
+  isUserList,
+  type Me,
+  type Role,
+  type TemporaryPassword,
+  type User,
+} from "@/lib/users";
 
 /** Mirrors CustomGameTitle.MaxLength in backend/Api/CustomGameTitle.cs. */
 export const CUSTOM_GAME_TITLE_MAX_LENGTH = 64;
@@ -152,6 +163,10 @@ export interface Account {
   farmCards: boolean;
   /** Games still dropping cards at the last badges read; null until read. */
   cardDrops: CardDropGame[] | null;
+  /** Private-message pings quote the message text (off by default: it is a third party's). */
+  includeMessageText: boolean;
+  /** "Label: detail" of each account check to fix; the account page has the whole checklist. */
+  checklistToFix: string[];
 }
 
 /** Each field stays null until Steam has sent it this run. */
@@ -169,7 +184,7 @@ export interface CardDropGame {
   dropsRemaining: number;
 }
 
-const TOKEN_STATES = ["missing", "ok", "expiring", "expired"] as const;
+export const TOKEN_STATES = ["missing", "ok", "expiring", "expired"] as const;
 
 export type TokenState = (typeof TOKEN_STATES)[number];
 
@@ -189,6 +204,7 @@ export interface AccountInput {
   /** Profile "playing" text, max 64 chars; "" turns it off. */
   customGameTitle?: string;
   farmCards?: boolean;
+  includeMessageText?: boolean;
 }
 
 export interface FreeLicenseResult {
@@ -268,14 +284,60 @@ export interface RestoreResult {
   restored: number;
 }
 
-/** A Discord webhook as the backend shows it: never its URL, only a hint. */
+/** Mirrors WebhookKind in backend/Notifications/WebhookKind.cs. */
+export const INTEGRATION_KINDS = [
+  "discord",
+  "slack",
+  "teams",
+  "telegram",
+  "ntfy",
+  "gotify",
+  "pushover",
+  "generic",
+] as const;
+
+export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
+
+/** How the last post to an integration went; `error` is a short reason, never a secret. */
+export interface DeliveryStatus {
+  ok: boolean;
+  /** ISO date. */
+  at: string;
+  error: string | null;
+}
+
+/** An integration as the backend shows it: never a URL or token, only a hint. */
 export interface Webhook {
   id: string;
+  kind: IntegrationKind;
   name: string;
-  /** "discord.com/…/1234": the end of the webhook id, to tell webhooks apart. */
+  /** "discord.com/…/1234", "chat 42": enough to tell integrations apart, no secret. */
   hint: string;
+  enabled: boolean;
   /** ISO date. */
   createdAt: string;
+  /** Null until the first post since the backend started. */
+  lastDelivery: DeliveryStatus | null;
+  /** Only in the answer that creates a signed generic webhook: shown once. */
+  signingSecret?: string;
+}
+
+/** The settings an integration is created with; each kind sends only its own fields. */
+export interface NewIntegration {
+  kind: IntegrationKind;
+  name: string;
+  url?: string;
+  token?: string;
+  chatId?: string;
+  topic?: string;
+  userKey?: string;
+  signed?: boolean;
+}
+
+/** A change to an integration; a missing setting keeps the stored one. */
+export interface IntegrationUpdate {
+  name?: string;
+  enabled?: boolean;
 }
 
 /** Mirrors the levels of backend/Notifications/NotificationFeed.cs. */
@@ -393,7 +455,58 @@ const isAccount = objectOf<Account>({
   cardDrops: nullable(
     arrayOf(objectOf<CardDropGame>({ appId: isNumber, dropsRemaining: isNumber })),
   ),
+  includeMessageText: isBoolean,
+  checklistToFix: arrayOf(isString),
 });
+
+/**
+ * An account as a visitor gets it (backend/Api/VisitorViews.cs): an
+ * allowlist without token, wallet, health, error text or settings.
+ */
+export type VisitorAccount = Pick<
+  Account,
+  | "username"
+  | "personaName"
+  | "personaState"
+  | "status"
+  | "appId"
+  | "extraAppIds"
+  | "gameName"
+  | "emulatedMinutes"
+  | "steamPlaytimeMinutes"
+  | "emulatedByGame"
+  | "daily"
+  | "achievements"
+  | "cardDrops"
+>;
+
+const isVisitorAccountList = arrayOf(
+  objectOf<VisitorAccount>({
+    username: isString,
+    personaName: nullable(isString),
+    personaState: nullable(isString),
+    status: oneOf(ACCOUNT_STATUSES),
+    appId: isNumber,
+    extraAppIds: arrayOf(isNumber),
+    gameName: nullable(isString),
+    emulatedMinutes: isNumber,
+    steamPlaytimeMinutes: nullable(isNumber),
+    emulatedByGame: arrayOf(
+      objectOf<GamePlaytime>({ appId: isNumber, minutes: isNumber, name: nullable(isString) }),
+    ),
+    daily: arrayOf(objectOf<DailyPlaytime>({ date: isString, minutes: isNumber })),
+    achievements: nullable(
+      objectOf<AchievementProgress>({
+        unlocked: isNumber,
+        total: isNumber,
+        pinned: nullable(isAchievement),
+      }),
+    ),
+    cardDrops: nullable(
+      arrayOf(objectOf<CardDropGame>({ appId: isNumber, dropsRemaining: isNumber })),
+    ),
+  }),
+);
 
 /** Validates a pushed or fetched account list. */
 export const isAccountList: Guard<Account[]> = arrayOf(isAccount);
@@ -459,9 +572,15 @@ const isRestoreResult = objectOf<RestoreResult>({ restored: isNumber });
 
 const isWebhook = objectOf<Webhook>({
   id: isString,
+  kind: oneOf(INTEGRATION_KINDS),
   name: isString,
   hint: isString,
+  enabled: isBoolean,
   createdAt: isString,
+  lastDelivery: nullable(
+    objectOf<DeliveryStatus>({ ok: isBoolean, at: isString, error: nullable(isString) }),
+  ),
+  signingSecret: optional(isString),
 });
 
 const isNotificationPage = objectOf<NotificationPage>({
@@ -482,6 +601,7 @@ const WEBHOOK_BASE = "/api/settings/webhooks";
 
 const BASE = "/api/accounts";
 const LINK_BASE = "/api/links";
+const SETUP_BASE = "/api/setup";
 
 /** A backend answer outside 2xx; `backendMessage` is its own `{"error"}` text when it sent one. */
 export class ApiError extends Error {
@@ -506,7 +626,7 @@ export async function ensureOk(response: Response): Promise<Response> {
     await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
     // Full page load on purpose: every piece of client state goes once the session is gone.
     window.location.replace(new URL("/login", window.location.origin));
-    throw new Error("Signed out: invalid admin key");
+    throw new Error("Signed out: the session ended");
   }
   if (!response.ok) {
     // A non-JSON error page keeps the status line as the message.
@@ -723,13 +843,25 @@ export async function listWebhooks(): Promise<Webhook[]> {
   return readJson(response, arrayOf(isWebhook));
 }
 
-/** Adds a webhook; the backend answers 400 for a bad name or URL and 409 past 10 webhooks. */
-export async function addWebhook(name: string, url: string): Promise<Webhook> {
+/** Adds an integration; the backend answers 400 for a bad name or setting and 409 past 10. */
+export async function addWebhook(integration: NewIntegration): Promise<Webhook> {
   const response = await ensureOk(
     await fetch(WEBHOOK_BASE, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, url }),
+      body: JSON.stringify(integration),
+    }),
+  );
+  return readJson(response, isWebhook);
+}
+
+/** Renames, enables or disables an integration. */
+export async function updateWebhook(id: string, update: IntegrationUpdate): Promise<Webhook> {
+  const response = await ensureOk(
+    await fetch(`${WEBHOOK_BASE}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(update),
     }),
   );
   return readJson(response, isWebhook);
@@ -739,7 +871,7 @@ export async function deleteWebhook(id: string): Promise<void> {
   await ensureOk(await fetch(`${WEBHOOK_BASE}/${encodeURIComponent(id)}`, { method: "DELETE" }));
 }
 
-/** Sends a test message to this webhook only; 502 when Discord refuses it. */
+/** Sends a test message to this integration only; 502 when its service refuses it. */
 export async function testWebhook(id: string): Promise<void> {
   await ensureOk(await fetch(`${WEBHOOK_BASE}/${encodeURIComponent(id)}/test`, { method: "POST" }));
 }
@@ -747,6 +879,28 @@ export async function testWebhook(id: string): Promise<void> {
 export async function listNotifications(): Promise<NotificationPage> {
   const response = await ensureOk(await fetch("/api/notifications", { cache: "no-store" }));
   return readJson(response, isNotificationPage);
+}
+
+const isSetupState = objectOf<SetupState>({
+  disclaimerAcceptedAt: nullable(isString),
+  completedAt: nullable(isString),
+});
+
+export async function getSetup(): Promise<SetupState> {
+  const response = await ensureOk(await fetch(SETUP_BASE, { cache: "no-store" }));
+  return readJson(response, isSetupState);
+}
+
+/** Accepts the disclaimer; on an instance that already has accounts this also closes the setup. */
+export async function acceptDisclaimer(): Promise<SetupState> {
+  const response = await ensureOk(await fetch(`${SETUP_BASE}/disclaimer`, { method: "POST" }));
+  return readJson(response, isSetupState);
+}
+
+/** Closes the setup; the backend answers 409 until the disclaimer is accepted. */
+export async function completeSetup(): Promise<SetupState> {
+  const response = await ensureOk(await fetch(`${SETUP_BASE}/complete`, { method: "POST" }));
+  return readJson(response, isSetupState);
 }
 
 /** Marks read up to the newest notification shown, so one that arrived since stays unread. */
@@ -758,4 +912,84 @@ export async function markNotificationsRead(upTo: number): Promise<void> {
       body: JSON.stringify({ upTo }),
     }),
   );
+}
+
+/** The visitor's linked accounts: the same route as listAccounts, answered with the visitor view. */
+export async function listVisitorAccounts(): Promise<VisitorAccount[]> {
+  const response = await ensureOk(await fetch(BASE, { cache: "no-store" }));
+  return readJson(response, isVisitorAccountList);
+}
+
+const USERS_BASE = "/api/users";
+
+const isBootstrapState = objectOf<{ needed: boolean }>({ needed: isBoolean });
+
+/** True while no user exists: the wizard then opens on the create-the-admin step. Needs no session. */
+export async function isBootstrapNeeded(): Promise<boolean> {
+  const response = await ensureOk(await fetch(`${USERS_BASE}/bootstrap`, { cache: "no-store" }));
+  return (await readJson(response, isBootstrapState)).needed;
+}
+
+export async function getMe(): Promise<Me> {
+  const response = await ensureOk(await fetch("/api/auth/me", { cache: "no-store" }));
+  return readJson(response, isMe);
+}
+
+/** Keeps this session and signs out every other one of the user. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await ensureOk(
+    await fetch("/api/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  );
+}
+
+export async function listUsers(): Promise<User[]> {
+  const response = await ensureOk(await fetch(USERS_BASE, { cache: "no-store" }));
+  return readJson(response, isUserList);
+}
+
+/** The backend picks the temporary password and returns it this once. */
+export async function createUser(
+  username: string,
+  role: Role,
+  accounts: readonly string[],
+): Promise<TemporaryPassword> {
+  const response = await ensureOk(
+    await fetch(USERS_BASE, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, role, accounts }),
+    }),
+  );
+  return readJson(response, isTemporaryPassword);
+}
+
+/** A role change signs the user out everywhere. */
+export async function updateUser(
+  id: string,
+  role: Role,
+  accounts: readonly string[],
+): Promise<User> {
+  const response = await ensureOk(
+    await fetch(`${USERS_BASE}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, accounts }),
+    }),
+  );
+  return readJson(response, isUser);
+}
+
+export async function resetUserPassword(id: string): Promise<TemporaryPassword> {
+  const response = await ensureOk(
+    await fetch(`${USERS_BASE}/${encodeURIComponent(id)}/reset-password`, { method: "POST" }),
+  );
+  return readJson(response, isTemporaryPassword);
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  await ensureOk(await fetch(`${USERS_BASE}/${encodeURIComponent(id)}`, { method: "DELETE" }));
 }

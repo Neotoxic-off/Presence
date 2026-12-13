@@ -188,6 +188,56 @@
   );
 }
 
+/* On/off switch: a native checkbox with role="switch". White when on: pink stays the primary action's. */
+.switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 46px;
+  height: 26px;
+  border: 1px solid var(--input);
+  border-radius: 9999px;
+  background-color: var(--secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-duration-base) var(--ease-out-expo),
+    border-color var(--transition-duration-base) var(--ease-out-expo);
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background-color: var(--muted-foreground);
+  transition:
+    transform var(--transition-duration-base) var(--ease-out-expo),
+    background-color var(--transition-duration-base) var(--ease-out-expo);
+}
+
+.switch:checked {
+  border-color: var(--foreground);
+  background-color: var(--foreground);
+}
+
+.switch:checked::before {
+  transform: translateX(20px);
+  background-color: var(--background);
+}
+
+.switch:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Toasts rise above a sticky action bar (the setup wizard's) instead of covering its buttons. */
+:root:has(.sticky-actions) {
+  --toast-lift: 4.75rem;
+}
+
 /* Brand mark: the favicon, flat. */
 .brand-mark {
   background: url("/icon.svg") center / contain no-repeat;

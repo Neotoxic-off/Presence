@@ -31,7 +31,9 @@ internal sealed record FreeGame(
 /// endpoint (price filter "free", specials only) and confirms every candidate
 /// against appdetails — a 100 % discount or an <c>is_free</c> flag. Results are
 /// cached on disk and refreshed a few times a day; the store rate-limits hard,
-/// so candidates are confirmed one at a time with a pause in between.
+/// so candidates are confirmed one at a time with a pause in between. While an
+/// account is logged on, the sweep runs over its Steam connection instead
+/// (<see cref="StoreFreeFeed"/>) and the web is only the fallback.
 ///
 /// Claiming is a separate step: a worker asks Steam for the free license
 /// (see <see cref="SteamPresenceWorker.RequestFreeLicensesAsync"/>). The client
@@ -159,18 +161,26 @@ internal sealed partial class FreeGamesWatcher(
         }
     }
 
+    /// <summary>
+    /// A logged-on account's store session, when one is up: the sweep then
+    /// confirms over the Steam connection instead of one appdetails call per
+    /// game. Null until <c>Program</c> sets it; no session falls back to the web.
+    /// </summary>
+    public Func<IStoreSession?>? StoreSource { get; set; }
+
     public async Task<IReadOnlyList<FreeGame>> RefreshAsync(CancellationToken cancellationToken)
     {
+        if (StoreSource?.Invoke() is { } store)
+        {
+            return await RefreshOverSteamAsync(store, cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
             using HttpClient client = httpClientFactory.CreateClient();
             client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
 
-            string body = await client.GetStringAsync(new Uri(SearchUrl), cancellationToken).ConfigureAwait(false);
-            var candidates = ParseCandidates(body).Take(MaxCandidates).ToList();
-
-            logger.Information("Free-games sweep: {Count} candidate(s) from the store search", candidates.Count);
-
+            IReadOnlyList<uint> candidates = await SearchAsync(client, cancellationToken).ConfigureAwait(false);
             List<FreeGame> confirmed = [];
 
             foreach (uint appId in candidates)
@@ -183,22 +193,7 @@ internal sealed partial class FreeGamesWatcher(
                 await Task.Delay(ConfirmDelay, clock, cancellationToken).ConfigureAwait(false);
             }
 
-            Publish(confirmed);
-
-            if (confirmed.Count > 0 && AutoClaim && ClaimHandler is { } claim)
-            {
-                try
-                {
-                    await claim(Current, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    logger.Warning(exception, "Auto-claim of the free games failed");
-                }
-            }
-
-            // The merged list: a game already known keeps its first-seen date.
-            return Current;
+            return await PublishAndClaimAsync(confirmed, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception)
             when (exception is HttpRequestException or TaskCanceledException or JsonException)
@@ -206,6 +201,80 @@ internal sealed partial class FreeGamesWatcher(
             logger.Warning(exception, "Free-games sweep failed; keeping the previous list");
             return Current;
         }
+    }
+
+    /// <summary>
+    /// The sweep over the Steam connection: the store's free items plus the web
+    /// search's candidates, which may fail on its own without losing the rest.
+    /// </summary>
+    private async Task<IReadOnlyList<FreeGame>> RefreshOverSteamAsync(IStoreSession store, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<uint> candidates = [];
+
+        try
+        {
+            using HttpClient client = httpClientFactory.CreateClient();
+            client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
+            candidates = await SearchAsync(client, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            logger.Warning(exception, "Store search failed; sweeping over the Steam connection only");
+        }
+
+        if (await StoreFreeFeed.SweepAsync(store, candidates, clock.GetUtcNow()).ConfigureAwait(false) is not { } found)
+        {
+            logger.Warning("Steam answered no store call; keeping the previous free-games list");
+            return Current;
+        }
+
+        logger.Information("Free-games sweep over the Steam connection: {Count} free game(s)", found.Count);
+        return await PublishAndClaimAsync(found, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds games found between sweeps (PICS) to the list, once per app id, and
+    /// hands the list to the auto-claim; the next sweep keeps them only while still free.
+    /// </summary>
+    public async Task AddFoundAsync(IReadOnlyList<FreeGame> found, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<FreeGame> current = Current;
+        HashSet<uint> listed = [.. current.Select(game => game.AppId)];
+        FreeGame[] added = [.. found.Where(game => !listed.Contains(game.AppId)).DistinctBy(game => game.AppId)];
+
+        if (added.Length > 0)
+        {
+            await PublishAndClaimAsync([.. current, .. added], cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<IReadOnlyList<uint>> SearchAsync(HttpClient client, CancellationToken cancellationToken)
+    {
+        string body = await client.GetStringAsync(new Uri(SearchUrl), cancellationToken).ConfigureAwait(false);
+        var candidates = ParseCandidates(body).Take(MaxCandidates).ToList();
+
+        logger.Information("Free-games sweep: {Count} candidate(s) from the store search", candidates.Count);
+        return candidates;
+    }
+
+    private async Task<IReadOnlyList<FreeGame>> PublishAndClaimAsync(IReadOnlyList<FreeGame> confirmed, CancellationToken cancellationToken)
+    {
+        Publish(confirmed);
+
+        if (confirmed.Count > 0 && AutoClaim && ClaimHandler is { } claim)
+        {
+            try
+            {
+                await claim(Current, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.Warning(exception, "Auto-claim of the free games failed");
+            }
+        }
+
+        // The merged list: a game already known keeps its first-seen date.
+        return Current;
     }
 
     /// <summary>

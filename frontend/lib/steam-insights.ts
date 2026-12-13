@@ -172,7 +172,7 @@ function insightUrl(username: string, path: string): string {
   return `/api/accounts/${encodeURIComponent(username)}/${path}`;
 }
 
-async function getInsight<T>(username: string, path: string, guard: Guard<T>): Promise<T> {
+export async function getInsight<T>(username: string, path: string, guard: Guard<T>): Promise<T> {
   const response = await ensureOk(await fetch(insightUrl(username, path), { cache: "no-store" }));
   return readJson(response, guard);
 }

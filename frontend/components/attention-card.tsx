@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { TriangleAlert } from "lucide-react";
+import { QrCode, TriangleAlert } from "lucide-react";
 
 import type { Account } from "@/lib/api";
+import { relinkReason } from "@/lib/account-tools";
 import { needsAttention } from "@/lib/dashboard-summary";
 import { tokenHint } from "@/components/token-pill";
 import { PlayerAvatar } from "@/components/player-avatar";
+import { Button } from "@/components/ui/button";
 
 /** Why this account is on the list — the worst reason wins. */
 function reason(account: Account): string {
@@ -27,7 +29,13 @@ function reason(account: Account): string {
   return "Family View on — parental controls limit this account";
 }
 
-function FlaggedAccount({ account }: { account: Account }): React.JSX.Element {
+function FlaggedAccount({
+  account,
+  onRelink,
+}: {
+  account: Account;
+  onRelink: ((account: Account) => void) | null;
+}): React.JSX.Element {
   return (
     <li className="flex items-center gap-4 border-b border-divider px-3.5 py-2 text-[13px] last:border-b-0">
       <span className="flex w-[150px] shrink-0 items-center gap-2 sm:w-[170px]">
@@ -43,9 +51,22 @@ function FlaggedAccount({ account }: { account: Account }): React.JSX.Element {
           {account.personaName ?? account.username}
         </Link>
       </span>
-      <span className="min-w-0 truncate text-muted-foreground" title={tokenHint(account)}>
+      <span className="min-w-0 flex-1 truncate text-muted-foreground" title={tokenHint(account)}>
         {reason(account)}
       </span>
+      {onRelink && relinkReason(account) !== null && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="shrink-0"
+          aria-label={`Re-link ${account.username} with a QR code`}
+          onClick={() => {
+            onRelink(account);
+          }}
+        >
+          <QrCode /> Re-link
+        </Button>
+      )}
     </li>
   );
 }
@@ -54,7 +75,14 @@ function FlaggedAccount({ account }: { account: Account }): React.JSX.Element {
  * Accounts that will stop working without a human: dead or dying tokens,
  * workers left in error and Family View locks. Nothing at all when every account is healthy.
  */
-export function AttentionCard({ accounts }: { accounts: Account[] }): React.JSX.Element | null {
+export function AttentionCard({
+  accounts,
+  onRelink,
+}: {
+  accounts: Account[];
+  /** Null for a role that cannot re-link. */
+  onRelink: ((account: Account) => void) | null;
+}): React.JSX.Element | null {
   const flagged = accounts.filter(needsAttention);
 
   if (flagged.length === 0) {
@@ -77,7 +105,7 @@ export function AttentionCard({ accounts }: { accounts: Account[] }): React.JSX.
       </h2>
       <ul>
         {flagged.map((account) => (
-          <FlaggedAccount key={account.username} account={account} />
+          <FlaggedAccount key={account.username} account={account} onRelink={onRelink} />
         ))}
       </ul>
     </section>

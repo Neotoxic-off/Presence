@@ -51,4 +51,10 @@ export default defineConfig(
     files: ["**/*.mjs"],
     extends: [tseslint.configs.disableTypeChecked],
   },
+  {
+    // The service worker is served as is from public/, outside the TypeScript program.
+    files: ["public/**/*.js"],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: { self: "readonly" } },
+  },
 );
