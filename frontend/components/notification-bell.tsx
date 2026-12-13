@@ -129,13 +129,16 @@ function NotificationList({ page, now, onPick }: NotificationListProps): React.J
   );
 }
 
+// Each page mounts its own header: the last page shows the unread count at once on the next page.
+let lastPage: NotificationPage | null = null;
+
 /**
  * The header bell: unread count, and a panel of the notifications grouped by
  * day. Polls once a minute while the tab is visible, and on opening.
  */
 export function NotificationBell({ className }: { className?: string }): React.JSX.Element {
-  const [page, setPage] = useState<NotificationPage | null>(null);
-  const [now, setNow] = useState<Date | null>(null);
+  const [page, setPage] = useState<NotificationPage | null>(lastPage);
+  const [now, setNow] = useState<Date | null>(() => lastPage && new Date());
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [marking, setMarking] = useState(false);
@@ -154,6 +157,7 @@ export function NotificationBell({ className }: { className?: string }): React.J
       }
       try {
         const next = await listNotifications();
+        lastPage = next;
         if (!cancelled) {
           setPage(next);
           setNow(new Date());
