@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Presence.Accounts;
+using Presence.Authentication;
 using Presence.Steam;
+using Presence.Steam.Insights;
 
 namespace Presence.Api;
 
@@ -160,7 +162,9 @@ internal static class AccountEndpoints
         group.MapDelete("/{username}", async (
             string username,
             IAccountRepository repository,
-            PresenceManager manager) =>
+            PresenceManager manager,
+            LinkHistory links,
+            PerAccountStore<CredentialTimes> credentials) =>
         {
             if (repository.Find(username) is null)
             {
@@ -173,6 +177,8 @@ internal static class AccountEndpoints
             }
 
             repository.Delete(username);
+            await links.ForgetAsync(username).ConfigureAwait(false);
+            await credentials.RemoveAsync(username).ConfigureAwait(false);
             return Results.NoContent();
         });
 
