@@ -27,7 +27,7 @@ public sealed class MetricsReportTests
         Health: null);
 
     private static AccountMetrics Account(WorkerStatus status, bool running) =>
-        AccountMetrics.Of("alice", Snapshot(status), running, [], lastClaimAt: null);
+        AccountMetrics.Of("alice", Snapshot(status), running, [], lastClaimAt: null, Start);
 
     private static Webhook Hook(DeliveryStatus? lastDelivery) =>
         new("id", WebhookKind.Discord, "Main", "hint", "encrypted", Start, Enabled: true, lastDelivery);
@@ -42,11 +42,13 @@ public sealed class MetricsReportTests
             new(ConnectionState.Connected, Start.AddHours(4), Start.AddHours(8)),
         ];
 
-        var metrics = AccountMetrics.Of("alice", Snapshot(WorkerStatus.InGame), running: true, segments, Start.AddHours(5));
+        var metrics = AccountMetrics.Of("alice", Snapshot(WorkerStatus.InGame), running: true, segments, Start.AddHours(5), Start.AddHours(8));
 
+        // The list has no value equality: compared on its own.
         Assert.Equal(
-            new AccountMetrics("alice", "InGame", ConnectionState.Connected, TokenHealth.Expiring, 1_800_000_000, 5, 3, 2, 1, 87.5, Start.AddHours(5)),
+            new AccountMetrics("alice", "InGame", ConnectionState.Connected, TokenHealth.Expiring, 1_800_000_000, 5, 3, 2, 1, 87.5, metrics.DailyUptime, Start.AddHours(5)),
             metrics);
+        Assert.Equal([null, null, null, null, null, null, 87.5], metrics.DailyUptime);
     }
 
     [Fact]
@@ -81,7 +83,7 @@ public sealed class MetricsReportTests
         var report = MetricsReport.Of([], [Hook(failed), Hook(lastDelivery: null)], new ProcessMetrics(0, 0, 0));
 
         Assert.Equal(
-            [new WebhookMetrics("Main", WebhookKind.Discord, true, false, Start), new WebhookMetrics("Main", WebhookKind.Discord, true, null, null)],
+            [new WebhookMetrics("id", "Main", WebhookKind.Discord, true, false, Start), new WebhookMetrics("id", "Main", WebhookKind.Discord, true, null, null)],
             report.Webhooks);
     }
 }

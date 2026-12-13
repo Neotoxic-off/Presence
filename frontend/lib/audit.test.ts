@@ -66,23 +66,23 @@ describe("getAudit", () => {
 
 describe("audit labels", () => {
   const actors: [string, Partial<audit.AuditEntry>, string][] = [
-    ["a session", {}, "admin (Admin, session)"],
-    ["a token, without its id", { via: "token:abc", role: "Operator" }, "admin (Operator, token)"],
+    ["a session", {}, "Admin"],
+    ["a token, without its id", { via: "token:abc", role: "Operator" }, "Operator · via token"],
     [
       "a failed sign-in under an unknown name",
       { username: "unknown", role: "", via: "password" },
-      "unknown (password)",
+      "",
     ],
-    ["an anonymous write", { username: "unknown", role: "", via: "" }, "unknown"],
+    ["an anonymous write", { username: "unknown", role: "", via: "" }, ""],
   ];
 
   for (const [name, change, expected] of actors) {
-    it(`names the actor of ${name}`, () => {
-      assert.equal(audit.actorLabel({ ...ENTRY, ...change }), expected);
+    it(`suffixes the actor of ${name} with "${expected}"`, () => {
+      assert.equal(audit.actorSuffix({ ...ENTRY, ...change }), expected);
     });
   }
 
-  const actions: [Partial<audit.AuditEntry>, string][] = [
+  const requests: [Partial<audit.AuditEntry>, string][] = [
     [{}, "POST /accounts/{username}/stop"],
     [{ method: "DELETE", route: "/api/users/{id}", target: "u2" }, "DELETE /users/{id} · u2"],
     [{ route: "/api/tokens/" }, "POST /tokens"],
@@ -90,15 +90,48 @@ describe("audit labels", () => {
     [{ route: "/api/" }, "POST /"],
   ];
 
-  for (const [change, expected] of actions) {
-    it(`describes the action as ${expected}`, () => {
+  for (const [change, expected] of requests) {
+    it(`keeps the raw request as ${expected}`, () => {
       assert.equal(audit.actionLabel({ ...ENTRY, ...change }), expected);
     });
   }
 
+  const names: Record<string, string> = { u2: "sam" };
+  const sentences: [Partial<audit.AuditEntry>, string][] = [
+    [{ route: "/api/accounts/{username}/start", account: "pixelpilgrim" }, "Started pixelpilgrim"],
+    [{}, "Stopped alice"],
+    [
+      { method: "PUT", route: "/api/accounts/{username}", account: null },
+      "Changed the settings of an account",
+    ],
+    [{ route: "/api/auth/login", account: null }, "Signed in"],
+    [{ route: "/api/auth/login", account: null, status: 401 }, "Failed to sign in"],
+    [{ route: "/api/users/", account: null }, "Created a user"],
+    [{ method: "PUT", route: "/api/users/{id}", target: "u2" }, "Changed user sam"],
+    [{ route: "/api/users/{id}/reset-password", target: "u2" }, "Reset the password of user sam"],
+    [{ method: "DELETE", route: "/api/users/{id}", target: "gone" }, "Deleted a user"],
+    [{ method: "DELETE", route: "/api/tokens/{id}", target: "t1" }, "Revoked an API token"],
+    [{ route: "/api/settings/webhooks/{id}/test", target: "w1" }, "Tested an integration"],
+    [
+      { method: "PATCH", route: "/api/accounts/{username}/start" },
+      "PATCH /accounts/{username}/start",
+    ],
+    [{ route: "/api/something/new" }, "POST /something/new"],
+    [{ route: "(no route)" }, "POST (no route)"],
+  ];
+
+  for (const [change, expected] of sentences) {
+    it(`describes ${change.method ?? "POST"} ${change.route ?? ENTRY.route} as "${expected}"`, () => {
+      assert.equal(
+        audit.describeAction({ ...ENTRY, ...change }, (id) => names[id]),
+        expected,
+      );
+    });
+  }
+
   const results: [number, string][] = [
-    [200, "OK 200"],
-    [399, "OK 399"],
+    [200, "OK"],
+    [399, "OK"],
     [400, "Failed 400"],
     [500, "Failed 500"],
   ];

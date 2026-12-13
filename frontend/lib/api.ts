@@ -27,7 +27,7 @@ import {
 export const CUSTOM_GAME_TITLE_MAX_LENGTH = 64;
 
 /** Mirrors WorkerStatus in backend/Steam/WorkerStatus.cs. */
-const ACCOUNT_STATUSES = [
+export const ACCOUNT_STATUSES = [
   "Stopped",
   "Connecting",
   "Authenticating",

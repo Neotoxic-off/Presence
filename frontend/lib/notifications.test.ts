@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { type AppNotification } from "./api.ts";
-import { groupByDay, unreadBadge } from "./notifications.ts";
+import { displayTitle, groupByDay, unreadBadge } from "./notifications.ts";
 
 // Local times: the test runner pins TZ to America/Los_Angeles.
 const NOW = new Date(2026, 11, 12, 9, 30);
@@ -75,6 +75,25 @@ describe("unreadBadge", () => {
   for (const [count, expected] of cases) {
     it(`shows ${String(expected)} for ${count}`, () => {
       assert.equal(unreadBadge(count), expected);
+    });
+  }
+});
+
+describe("displayTitle", () => {
+  const cases: [string, string, string][] = [
+    ["a leading emoji", "🎁 Free license added", "Free license added"],
+    ["an emoji with a variation selector", "⚠️ Token expiring", "Token expiring"],
+    ["a joined emoji sequence", "👩‍💻 New sign-in", "New sign-in"],
+    ["a flag", "🇫🇷 Store region", "Store region"],
+    ["no emoji", "Goal reached", "Goal reached"],
+    ["a leading number", "3 cards dropped", "3 cards dropped"],
+    ["an emoji later in the title", "Claimed 🎁", "Claimed 🎁"],
+    ["only an emoji", "🎁", "🎁"],
+  ];
+
+  for (const [name, title, expected] of cases) {
+    it(`strips ${name}`, () => {
+      assert.equal(displayTitle(title), expected);
     });
   }
 });

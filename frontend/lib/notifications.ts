@@ -47,6 +47,14 @@ export function groupByDay(items: readonly AppNotification[], now: Date): Notifi
   return days;
 }
 
+// Pictographs, skin tones, flags and the joiners that glue them; digits and "#" stay text.
+const LEADING_EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}️‍\s]+/u;
+
+/** "🎁 Free license added" reads "Free license added" in the app: the level icon replaces the emoji. Discord keeps it. */
+export function displayTitle(title: string): string {
+  return title.replace(LEADING_EMOJI, "") || title;
+}
+
 /** The bell badge: hidden at 0, capped at "99+". */
 export function unreadBadge(count: number): string | null {
   if (count <= 0) {

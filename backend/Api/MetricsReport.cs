@@ -19,6 +19,7 @@ internal sealed record AccountMetrics(
     long SessionConflicts,
     int Reconnects,
     double? UptimePercent,
+    IReadOnlyList<double?> DailyUptime,
     DateTimeOffset? LastClaimAt)
 {
     public static AccountMetrics Of(
@@ -26,7 +27,8 @@ internal sealed record AccountMetrics(
         AccountSnapshot snapshot,
         bool running,
         IReadOnlyList<TimelineSegment> segments,
-        DateTimeOffset? lastClaimAt) => new(
+        DateTimeOffset? lastClaimAt,
+        DateTimeOffset now) => new(
         username,
         snapshot.Status.ToString(),
         HealthTimeline.StateOf(snapshot.Status, running),
@@ -37,14 +39,15 @@ internal sealed record AccountMetrics(
         snapshot.Counters.SessionConflicts,
         HealthTimeline.Reconnects(segments),
         HealthTimeline.UptimePercent(segments),
+        HealthTimeline.DailyUptime(segments, now),
         lastClaimAt);
 }
 
-/// <summary>How an integration's last post went: never its URL, token or error text.</summary>
-internal sealed record WebhookMetrics(string Name, WebhookKind Kind, bool Enabled, bool? LastOk, DateTimeOffset? LastAt)
+/// <summary>How an integration's last post went: never its URL, token or error text. The id links to its row in Settings.</summary>
+internal sealed record WebhookMetrics(string Id, string Name, WebhookKind Kind, bool Enabled, bool? LastOk, DateTimeOffset? LastAt)
 {
     public static WebhookMetrics Of(Webhook webhook) => new(
-        webhook.Name, webhook.Kind, webhook.Enabled, webhook.LastDelivery?.Ok, webhook.LastDelivery?.At);
+        webhook.Id, webhook.Name, webhook.Kind, webhook.Enabled, webhook.LastDelivery?.Ok, webhook.LastDelivery?.At);
 }
 
 /// <summary>The process itself: signed-in sessions, time since start and working set.</summary>

@@ -12,7 +12,7 @@ import {
   markNotificationsRead,
 } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/format";
-import { groupByDay, unreadBadge } from "@/lib/notifications";
+import { displayTitle, groupByDay, unreadBadge } from "@/lib/notifications";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ const POLL_INTERVAL_MS = 60_000;
 
 const LEVELS: Record<NotificationLevel, { icon: LucideIcon; className: string; label: string }> = {
   success: { icon: CircleCheck, className: "text-mint", label: "Success" },
-  info: { icon: Info, className: "text-lavender", label: "Info" },
+  info: { icon: Info, className: "text-muted-foreground", label: "Info" },
   warning: { icon: TriangleAlert, className: "text-peach", label: "Warning" },
   error: { icon: CircleX, className: "text-destructive", label: "Error" },
 };
@@ -47,7 +47,7 @@ function NotificationRow({ item, unread, now }: NotificationRowProps): React.JSX
         <span className="flex items-baseline gap-2">
           <span className="sr-only">{level.label}: </span>
           <span className={cn("truncate text-[14px]", unread ? "font-bold" : "font-semibold")}>
-            {item.title}
+            {displayTitle(item.title)}
           </span>
           <time
             dateTime={item.at}
@@ -64,7 +64,7 @@ function NotificationRow({ item, unread, now }: NotificationRowProps): React.JSX
         )}
       </span>
       {unread && (
-        <span className="mt-2 size-1.5 shrink-0 rounded-full bg-lavender">
+        <span className="mt-2 size-1.5 shrink-0 rounded-full bg-foreground">
           <span className="sr-only">unread</span>
         </span>
       )}

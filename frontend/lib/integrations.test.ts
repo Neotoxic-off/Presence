@@ -6,6 +6,9 @@ import {
   deliveryLabel,
   gridMove,
   initialValues,
+  integrationAnchor,
+  integrationHref,
+  isFailing,
   requestOf,
   serviceOf,
   SERVICES,
@@ -80,6 +83,28 @@ describe("requestOf", () => {
   for (const [name, kind, values, signed, expected] of cases) {
     it(name, () => {
       assert.deepEqual(requestOf(kind, "  Phone ", values, signed), expected);
+    });
+  }
+});
+
+describe("integrationHref", () => {
+  it("links to the integration's row in Settings", () => {
+    assert.equal(integrationHref("w1"), `/settings#${integrationAnchor("w1")}`);
+  });
+});
+
+describe("isFailing", () => {
+  const failed: DeliveryStatus = { ok: false, at: "2026-12-12T10:00:00Z", error: "HTTP 404" };
+  const cases: [string, boolean, DeliveryStatus | null, boolean][] = [
+    ["enabled and failed", true, failed, true],
+    ["disabled and failed", false, failed, false],
+    ["enabled and delivered", true, { ...failed, ok: true }, false],
+    ["enabled and never tried", true, null, false],
+  ];
+
+  for (const [name, enabled, lastDelivery, expected] of cases) {
+    it(`is ${String(expected)} when ${name}`, () => {
+      assert.equal(isFailing({ enabled, lastDelivery }), expected);
     });
   }
 });

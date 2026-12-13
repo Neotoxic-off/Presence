@@ -6,8 +6,8 @@ import { Download, TriangleAlert, Upload } from "lucide-react";
 import { restoreBackup } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";
+import { SettingsSection } from "@/components/settings-section";
 
 /**
  * Zip export/import of everything that can't be rebuilt: accounts, goals,
@@ -44,53 +44,52 @@ export function BackupPanel({
   }
 
   return (
-    <Card>
-      <CardHeader className="border-b border-divider px-3.5 py-3">
-        <CardTitle>Backup</CardTitle>
-        <CardDescription className="flex items-center gap-2">
+    <SettingsSection
+      title="Backup"
+      description={
+        <>
           Everything but artwork, in one archive.
           <InfoTip label="What a backup holds">
             Accounts, goals, stats, activity log, integrations, notifications and refresh tokens.
             Artwork and the app catalog are not included: they re-download on their own.
           </InfoTip>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 p-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href="/api/backup"
-            download
-            className={buttonVariants({ size: "sm", variant: "outline" })}
-          >
-            <Download /> Download backup
-          </a>
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".zip,application/zip"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void restore(file);
-            }}
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            pending={busy}
-            onClick={() => fileInput.current?.click()}
-          >
-            {!busy && <Upload />} Restore…
-          </Button>
-        </div>
+        </>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href="/api/backup"
+          download
+          className={buttonVariants({ size: "sm", variant: "outline" })}
+        >
+          <Download /> Download backup
+        </a>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".zip,application/zip"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void restore(file);
+          }}
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          pending={busy}
+          onClick={() => fileInput.current?.click()}
+        >
+          {!busy && <Upload />} Restore…
+        </Button>
+      </div>
 
-        <p className="flex items-start gap-2 text-xs text-warning">
-          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-          The archive holds the accounts&apos; Steam refresh tokens and the integration secrets,
-          encrypted with the secrets key. Restoring on another server needs the same key.
-        </p>
-      </CardContent>
-    </Card>
+      <p className="flex items-start gap-2 text-xs text-warning">
+        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+        The archive holds the accounts&apos; Steam refresh tokens and the integration secrets,
+        encrypted with the secrets key. Restoring on another server needs the same key.
+      </p>
+    </SettingsSection>
   );
 }
