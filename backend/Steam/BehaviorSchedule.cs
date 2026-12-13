@@ -44,32 +44,44 @@ internal static class BehaviorSchedule
         return null;
     }
 
-    /// <summary>Hours <paramref name="account"/> shows in-game on <paramref name="day"/> (UTC), yesterday's spill included.</summary>
-    public static double InGameHours(AccountRecord account, DateTime day) =>
-        InGameHours(WindowsFor(account, day), WindowsFor(account, day.AddDays(-1)));
+    /// <summary>
+    /// Hours <paramref name="account"/> shows in-game over <paramref name="day"/> in
+    /// <paramref name="zone"/>: from that local midnight to the next, so 23 or 25 h
+    /// on a DST change day.
+    /// </summary>
+    public static double InGameHours(AccountRecord account, DateTime day, TimeZoneInfo zone)
+    {
+        DateTime start = LocalMidnightUtc(day, zone);
+        DateTime end = LocalMidnightUtc(day.AddDays(1), zone);
+        // Windows are laid out per UTC day; the one before the start can spill into it.
+        IEnumerable<(double Start, double Duration)> breaks = Enumerable
+            .Range(-1, (end.Date - start.Date).Days + 2)
+            .Select(offset => start.Date.AddDays(offset))
+            .SelectMany(utcDay => WindowsFor(account, utcDay)
+                .Select(window => (Start: (utcDay - start).TotalHours + window.Start, window.Duration)));
 
-    /// <summary>Same as <see cref="InGameHours(AccountRecord, DateTime)"/> as if the account ran <paramref name="profile"/>.</summary>
-    public static double InGameHours(AccountRecord account, BehaviorProfile profile, DateTime day) =>
-        InGameHours(account with { Profile = profile }, day);
+        return InGameHours(breaks, (end - start).TotalHours);
+    }
+
+    /// <summary>Same as <see cref="InGameHours(AccountRecord, DateTime, TimeZoneInfo)"/> as if the account ran <paramref name="profile"/>.</summary>
+    public static double InGameHours(AccountRecord account, BehaviorProfile profile, DateTime day, TimeZoneInfo zone) =>
+        InGameHours(account with { Profile = profile }, day, zone);
 
     /// <summary>
-    /// 24 h minus the union of the breaks inside one day: <paramref name="today"/>'s
-    /// windows plus <paramref name="yesterday"/>'s shifted back 24 h, clipped to
-    /// [0, 24) and counted once where they overlap.
+    /// <paramref name="dayHours"/> minus the union of <paramref name="breaks"/>
+    /// (hours from the start of the day), clipped to [0, dayHours) and counted
+    /// once where they overlap.
     /// </summary>
-    public static double InGameHours(
-        IEnumerable<(double Start, double Duration)> today,
-        IEnumerable<(double Start, double Duration)> yesterday)
+    public static double InGameHours(IEnumerable<(double Start, double Duration)> breaks, double dayHours)
     {
-        IEnumerable<(double Start, double End)> breaks = today
-            .Concat(yesterday.Select(window => (Start: window.Start - 24, window.Duration)))
-            .Select(window => (Start: Math.Max(window.Start, 0), End: Math.Min(window.Start + window.Duration, 24)))
+        IEnumerable<(double Start, double End)> clipped = breaks
+            .Select(window => (Start: Math.Max(window.Start, 0), End: Math.Min(window.Start + window.Duration, dayHours)))
             .Where(window => window.End > window.Start)
             .OrderBy(window => window.Start);
         double away = 0;
         double coveredUntil = 0;
 
-        foreach ((double start, double end) in breaks)
+        foreach ((double start, double end) in clipped)
         {
             if (end > coveredUntil)
             {
@@ -78,7 +90,22 @@ internal static class BehaviorSchedule
             }
         }
 
-        return 24 - away;
+        return dayHours - away;
+    }
+
+    /// <summary>
+    /// The UTC instant <paramref name="day"/> starts in <paramref name="zone"/>. A
+    /// midnight skipped by DST starts at the first real instant (the standard
+    /// offset gives it); a repeated one at its first occurrence.
+    /// </summary>
+    private static DateTime LocalMidnightUtc(DateTime day, TimeZoneInfo zone)
+    {
+        var midnight = DateTime.SpecifyKind(day.Date, DateTimeKind.Unspecified);
+        TimeSpan offset = zone.IsAmbiguousTime(midnight)
+            ? zone.GetAmbiguousTimeOffsets(midnight).Max()
+            : zone.GetUtcOffset(midnight);
+
+        return DateTime.SpecifyKind(midnight - offset, DateTimeKind.Utc);
     }
 
     public static IEnumerable<(double Start, double Duration)> WindowsFor(

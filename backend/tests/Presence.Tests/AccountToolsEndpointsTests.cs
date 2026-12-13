@@ -22,7 +22,7 @@ public sealed class AccountToolsEndpointsTests : IAsyncLifetime
     private readonly FakeLiveAccount _alice = new();
     private ApiHost? _host;
 
-    /// <summary>Late in the UTC day, so a preview that started tomorrow would show.</summary>
+    /// <summary>Late in the UTC day, already Sunday in Paris, so a preview on the wrong day shows.</summary>
     private static readonly DateTimeOffset LateSaturday = new(2026, 12, 12, 23, 30, 0, TimeSpan.Zero);
 
     private ApiHost Host => _host ?? throw new InvalidOperationException("host not started");
@@ -67,21 +67,35 @@ public sealed class AccountToolsEndpointsTests : IAsyncLifetime
         Assert.Equal(("password", 1_700_000_000L), (change.GetProperty("kind").GetString(), change.GetProperty("at").GetInt64()));
     }
 
-    [Fact]
-    public async Task SchedulePreview_GivesEveryProfilesHoursForSevenUtcDaysFromToday()
+    [Theory]
+    [InlineData("", 12)]
+    [InlineData("?timeZone=Not/AZone", 12)]
+    [InlineData("?timeZone=Europe/ParisEurope/ParisEurope/ParisEurope/ParisEurope/ParisEurope/Paris", 12)]
+    [InlineData("?timeZone=Europe/Paris", 13)]
+    public async Task SchedulePreview_GivesSevenDaysFromTodayInTheViewersZoneElseUtc(string query, int firstDay)
     {
-        JsonElement preview = await GetJsonAsync("alice/schedule-preview");
+        JsonElement preview = await GetJsonAsync($"alice/schedule-preview{query}");
 
-        List<JsonElement> days = [.. preview.EnumerateArray()];
         Assert.Equal(
-            Enumerable.Range(12, 7).Select(day => $"2026-12-{day}"),
-            days.Select(day => day.GetProperty("date").GetString()));
-        JsonElement saturday = days[0].GetProperty("hours");
-        Assert.Equal(["Custom", "Human", "Nerd", "Shared"], saturday.EnumerateObject().Select(hours => hours.Name));
-        Assert.Equal(24, saturday.GetProperty("Custom").GetDouble());
+            Enumerable.Range(firstDay, 7).Select(day => $"2026-12-{day}"),
+            preview.EnumerateArray().Select(day => day.GetProperty("date").GetString()));
+    }
+
+    [Fact]
+    public async Task SchedulePreview_GivesEveryProfilesHoursOverTheLocalDay()
+    {
+        JsonElement preview = await GetJsonAsync("alice/schedule-preview?timeZone=Europe/Paris");
+
+        JsonElement sunday = preview[0].GetProperty("hours");
+        Assert.Equal(["Custom", "Human", "Nerd", "Shared"], sunday.EnumerateObject().Select(hours => hours.Name));
+        Assert.Equal(24, sunday.GetProperty("Custom").GetDouble());
         Assert.Equal(
-            Math.Round(BehaviorSchedule.InGameHours(new AccountRecord { Username = "alice" }, BehaviorProfile.Nerd, new DateTime(2026, 12, 12)), 1),
-            saturday.GetProperty("Nerd").GetDouble());
+            Math.Round(BehaviorSchedule.InGameHours(
+                new AccountRecord { Username = "alice" },
+                BehaviorProfile.Nerd,
+                new DateTime(2026, 12, 13),
+                TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris")), 1),
+            sunday.GetProperty("Nerd").GetDouble());
     }
 
     [Fact]

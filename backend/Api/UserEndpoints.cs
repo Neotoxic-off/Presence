@@ -60,12 +60,14 @@ internal static class UserEndpoints
 
         group.MapGet("/", (UserStore users) => Results.Ok(users.GetAll().Select(UserDto.From)));
 
-        group.MapPost("/", (NewUserRequest request, UserStore users, IAccountRepository accounts) =>
+        group.MapPost("/", (NewUserRequest request, HttpContext http, UserStore users, IAccountRepository accounts) =>
         {
             if (!UserRules.IsValidUsername(request.Username))
             {
                 return Results.BadRequest(new { error = UserRules.UsernameError });
             }
+
+            AuditEndpoints.NameTarget(http, request.Username);
 
             if (RoleAndAccountsOf(request.Role, request.Accounts, accounts) is not { } valid)
             {
@@ -85,9 +87,11 @@ internal static class UserEndpoints
             };
         });
 
-        group.MapPut("/{id}", (string id, UpdateUserRequest request, ClaimsPrincipal principal, UserStore users, IAccountRepository accounts) =>
+        group.MapPut("/{id}", (string id, UpdateUserRequest request, HttpContext http, UserStore users, IAccountRepository accounts) =>
         {
-            if (id == AuthEndpoints.UserIdOf(principal))
+            NameTarget(http, users, id);
+
+            if (id == AuthEndpoints.UserIdOf(http.User))
             {
                 return Results.BadRequest(new { error = OwnAccount });
             }
@@ -102,9 +106,11 @@ internal static class UserEndpoints
                 : Results.NotFound());
         });
 
-        group.MapPost("/{id}/reset-password", (string id, ClaimsPrincipal principal, UserStore users, PushSubscriptionStore phones) =>
+        group.MapPost("/{id}/reset-password", (string id, HttpContext http, UserStore users, PushSubscriptionStore phones) =>
         {
-            if (id == AuthEndpoints.UserIdOf(principal))
+            NameTarget(http, users, id);
+
+            if (id == AuthEndpoints.UserIdOf(http.User))
             {
                 return Results.BadRequest(new { error = OwnAccount });
             }
@@ -121,14 +127,27 @@ internal static class UserEndpoints
             });
         });
 
-        group.MapDelete("/{id}", (string id, ClaimsPrincipal principal, UserStore users, PushSubscriptionStore phones) =>
-            id == AuthEndpoints.UserIdOf(principal)
+        group.MapDelete("/{id}", (string id, HttpContext http, UserStore users, PushSubscriptionStore phones) =>
+        {
+            NameTarget(http, users, id);
+
+            return id == AuthEndpoints.UserIdOf(http.User)
                 ? Results.BadRequest(new { error = OwnAccount })
                 : Outcome(users.Delete(id), () =>
                 {
                     phones.RemoveUser(id);
                     return Results.NoContent();
-                }));
+                });
+        });
+    }
+
+    /// <summary>Names the user <paramref name="id"/> in the audit, looked up before a delete makes it unknown.</summary>
+    private static void NameTarget(HttpContext http, UserStore users, string id)
+    {
+        if (users.FindById(id) is { } target)
+        {
+            AuditEndpoints.NameTarget(http, target.Username);
+        }
     }
 
     public static IResult NotSaved() => Results.Json(

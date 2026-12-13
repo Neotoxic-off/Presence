@@ -71,6 +71,19 @@ public sealed class AuditLogTests : IDisposable
             (log.Query("u1", null, 1).Total, log.Query(null, "ALICE", 1).Total, log.Query("u1", "alice", 1).Total));
     }
 
+    [Fact]
+    public void Open_AnEntryStoredWithoutATargetName_ReadsItWithNone()
+    {
+        File.WriteAllText(StorePath, """
+            [{"Time":"2026-12-01T00:00:00+00:00","UserId":"u1","Username":"u1","Role":"Admin","Via":"session",
+              "Method":"POST","Route":"/api/users","Account":null,"Target":null,"Status":201,"Client":"unknown"}]
+            """);
+
+        AuditEntry entry = Assert.Single(Open().Query(null, null, 1).Entries);
+
+        Assert.Equal(("u1", null), (entry.UserId, entry.TargetName));
+    }
+
     private static AuditEntry EntryAt(DateTimeOffset time, string userId, string? account = null) =>
         new(time, userId, userId, "Admin", "session", "POST", "/api/x", account, null, 200, "unknown");
 

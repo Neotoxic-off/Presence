@@ -50,6 +50,10 @@ import { useCan } from "@/components/session-gate";
 
 const TABS_ID = "account-sections";
 
+/** Phones: every control on the page is at least a 44 px tap target; desktop keeps its compact sizes. */
+const PHONE_TAP_TARGETS =
+  "max-sm:[&_:is(a,button,select,input:not([type=checkbox]),label:has(input))]:min-h-11 max-sm:[&_button]:min-w-11";
+
 const PROFILE_HINTS: Record<BehaviorProfile, string> = {
   Custom: "Downtime driven by the daily breaks set in Settings. 0 = always on.",
   Human: "Sleeps 8 h, works weekdays — plays ~5-8 h on weekdays, more on weekends.",
@@ -222,7 +226,7 @@ function HeroActions({
   const busy = pending !== null;
 
   return (
-    <div className="flex w-full items-center gap-2 sm:w-auto max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
+    <div className="flex w-full items-center gap-2 sm:w-auto">
       <Button
         size="icon"
         variant="outline"
@@ -375,7 +379,7 @@ function AccountFacts({
   pending: PendingCounts | undefined;
 }): React.JSX.Element {
   return (
-    <div className="-mt-1 flex animate-rise flex-wrap items-center gap-x-4 gap-y-1.5">
+    <div className="-mt-1 flex animate-rise flex-wrap items-center gap-x-4 gap-y-1.5 max-sm:gap-y-0">
       <Pill icon={<Gamepad2 />} title={`App ${account.appId}`}>
         {account.gameName ?? `App ${account.appId}`}
         {account.extraAppIds.length > 0 && (
@@ -443,7 +447,7 @@ export default function AccountDashboard(): React.JSX.Element {
     <div className="min-h-dvh">
       <SiteHeader crumb={account?.personaName ?? username} />
 
-      <main className={`${PAGE_CONTAINER} flex flex-col gap-5 pt-7 pb-14`}>
+      <main className={`${PAGE_CONTAINER} ${PHONE_TAP_TARGETS} flex flex-col gap-5 pt-7 pb-14`}>
         <ErrorBanner message={error} />
 
         <AccountHero

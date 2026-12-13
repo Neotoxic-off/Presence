@@ -20,6 +20,8 @@ export interface AuditEntry {
   target: string | null;
   status: number;
   client: string;
+  /** The name of the user, token, integration or account written to; null in entries older than it. */
+  targetName: string | null;
 }
 
 export interface AuditPage {
@@ -49,6 +51,7 @@ const isAuditPage = objectOf<AuditPage>({
       target: nullable(isString),
       status: isNumber,
       client: isString,
+      targetName: nullable(isString),
     }),
   ),
   total: isNumber,
@@ -87,7 +90,8 @@ export function actionLabel(entry: AuditEntry): string {
 
 /*
  * One sentence per write route of the backend (backend/Api/*Endpoints.cs).
- * {account} is the Steam account in the URL, {user} the Presence user in it.
+ * {account} is the Steam account in the URL, {user} the Presence user the
+ * write named or the one in the URL, {token} and {integration} what it named.
  */
 const SENTENCES: Readonly<Record<string, string>> = {
   "PUT /accounts/{username}": "Changed the settings of {account}",
@@ -114,11 +118,11 @@ const SENTENCES: Readonly<Record<string, string>> = {
   "POST /free-games/claim": "Claimed the free games",
   "POST /restore": "Restored a backup",
   "POST /users/bootstrap": "Created the first admin",
-  "POST /users": "Created a user",
+  "POST /users": "Created {user}",
   "PUT /users/{id}": "Changed {user}",
   "POST /users/{id}/reset-password": "Reset the password of {user}",
   "DELETE /users/{id}": "Deleted {user}",
-  "POST /tokens": "Created an API token",
+  "POST /tokens": "Created {token}",
   "DELETE /tokens/{id}": "Revoked an API token",
   "POST /links": "Started a QR link",
   "DELETE /links/{id}": "Cancelled a QR link",
@@ -129,15 +133,16 @@ const SENTENCES: Readonly<Record<string, string>> = {
   "POST /push/test": "Sent a test push",
   "POST /setup/disclaimer": "Accepted the disclaimer",
   "POST /setup/complete": "Finished the setup",
-  "POST /settings/webhooks": "Added an integration",
+  "POST /settings/webhooks": "Added {integration}",
   "PUT /settings/webhooks/{id}": "Changed an integration",
   "DELETE /settings/webhooks/{id}": "Deleted an integration",
   "POST /settings/webhooks/{id}/test": "Tested an integration",
 };
 
 /**
- * "Started pixelpilgrim", "Changed user sam": a sentence for a known route,
- * else the raw request. `userName` turns a user id from the URL into a name.
+ * "Started pixelpilgrim", "Created user sam": a sentence for a known route,
+ * else the raw request. `userName` turns a user id from the URL into a name
+ * when the entry does not name it.
  */
 export function describeAction(
   entry: AuditEntry,
@@ -145,12 +150,22 @@ export function describeAction(
 ): string {
   const request = requestOf(entry);
   if (request === "POST /auth/login" && entry.status >= 400) return "Failed to sign in";
+  if (request === "POST /links" && entry.targetName !== null) {
+    return `Started a QR link for ${entry.targetName}`;
+  }
   const sentence = SENTENCES[request];
   if (sentence === undefined) return request;
-  const user = entry.target === null ? undefined : userName(entry.target);
+  const user = entry.targetName ?? (entry.target === null ? undefined : userName(entry.target));
   return sentence
     .replace("{account}", entry.account ?? "an account")
-    .replace("{user}", user === undefined ? "a user" : `user ${user}`);
+    .replace("{user}", user === undefined ? "a user" : `user ${user}`)
+    .replace("{token}", named("API token", entry.targetName))
+    .replace("{integration}", named("integration", entry.targetName));
+}
+
+/** "API token ci" when the write named it, "an API token" otherwise. */
+function named(noun: string, name: string | null): string {
+  return name === null ? `an ${noun}` : `${noun} ${name}`;
 }
 
 /** "OK" for a 2xx or 3xx, "Failed 401" otherwise: only a failure needs its code. */

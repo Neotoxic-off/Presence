@@ -152,6 +152,46 @@ public sealed class AuditEndpointsTests : ApiTest
             (Text(deletion, "target"), Text(deletion, "route"), Text(operatorWrite, "role")));
     }
 
+    [Theory]
+    [InlineData("/api/users", """{"username":"newcomer","role":"Operator"}""", "newcomer")]
+    [InlineData("/api/tokens", """{"name":"ci","role":"Operator"}""", "ci")]
+    [InlineData("/api/links", """{"username":"nobody"}""", "nobody")]
+    public async Task Write_NamingItsTargetInTheBody_RecordsThatName(string path, string body, string name)
+    {
+        using StringContent content = new(body, System.Text.Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await Host.Client.PostAsync(new Uri(path, UriKind.Relative), content);
+
+        JsonElement entry = Assert.Single(await EntriesAsync());
+
+        Assert.Equal((path, name), (Text(entry, "route").TrimEnd('/'), Text(entry, "targetName")));
+    }
+
+    [Fact]
+    public async Task Write_OnAUser_RecordsItsName_EvenOnceDeleted()
+    {
+        Host.ClientFor(Role.Operator);
+        UserRecord operatorUser = Host.Users.FindByUsername("Operator-2") ?? throw new InvalidOperationException("no operator");
+        Uri userUri = new($"/api/users/{operatorUser.Id}", UriKind.Relative);
+        using HttpResponseMessage roleChange = await Host.Client.PutAsJsonAsync(userUri, new { role = "Visitor" });
+        using HttpResponseMessage deletion = await Host.Client.DeleteAsync(userUri);
+
+        List<JsonElement> entries = await EntriesAsync();
+
+        Assert.Equal(
+            [("DELETE", "Operator-2"), ("PUT", "Operator-2")],
+            entries.Select(entry => (Text(entry, "method"), Text(entry, "targetName"))));
+    }
+
+    [Fact]
+    public async Task Write_WithoutANamedTarget_RecordsNoName()
+    {
+        using HttpResponseMessage response = await Host.Client.PostAsJsonAsync(MarkRead, new { upTo = 0 });
+
+        JsonElement entry = Assert.Single(await EntriesAsync());
+
+        Assert.Equal(JsonValueKind.Null, entry.GetProperty("targetName").ValueKind);
+    }
+
     [Fact]
     public async Task Writes_ThatReturnSecrets_LeaveNoneInTheTrail()
     {

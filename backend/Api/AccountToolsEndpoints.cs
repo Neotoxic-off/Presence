@@ -10,7 +10,7 @@ namespace Presence.Api;
 
 internal sealed record PersonaNameRequest(string? Name);
 
-/// <summary>One UTC day of the schedule preview: in-game hours keyed by profile name.</summary>
+/// <summary>One day of the schedule preview, in the viewer's time zone: in-game hours keyed by profile name.</summary>
 internal sealed record ScheduleDay(DateOnly Date, IReadOnlyDictionary<string, double> Hours);
 
 /// <summary>
@@ -47,9 +47,9 @@ internal static class AccountToolsEndpoints
             .RequireRole(Role.Operator);
 
         // Role: Operator, like the profile setting it previews (a visitor never sees it).
-        group.MapGet("/schedule-preview", (string username, IAccountRepository repository, TimeProvider clock) =>
+        group.MapGet("/schedule-preview", (string username, string? timeZone, IAccountRepository repository, TimeProvider clock) =>
             repository.Find(username) is { } account
-                ? Results.Ok(SchedulePreview(account, clock.GetUtcNow()))
+                ? Results.Ok(SchedulePreview(account, clock.GetUtcNow(), ViewerZone(timeZone)))
                 : Results.NotFound())
             .RequireRole(Role.Operator);
 
@@ -75,15 +75,25 @@ internal static class AccountToolsEndpoints
             .RequireRole(Role.Admin);
     }
 
-    /// <summary>In-game hours under every profile for the 7 UTC days starting today.</summary>
-    private static List<ScheduleDay> SchedulePreview(AccountRecord account, DateTimeOffset now) =>
+    /// <summary>Longest time zone id accepted; IANA ids stay well under it.</summary>
+    private const int MaxTimeZoneLength = 64;
+
+    /// <summary>The viewer's time zone (an IANA id such as Europe/Paris); UTC when missing or unknown.</summary>
+    private static TimeZoneInfo ViewerZone(string? timeZone) =>
+        timeZone is { Length: > 0 and <= MaxTimeZoneLength }
+        && TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out TimeZoneInfo? zone)
+            ? zone
+            : TimeZoneInfo.Utc;
+
+    /// <summary>In-game hours under every profile for the 7 days of <paramref name="zone"/> starting today.</summary>
+    private static List<ScheduleDay> SchedulePreview(AccountRecord account, DateTimeOffset now, TimeZoneInfo zone) =>
         Enumerable.Range(0, 7)
-            .Select(offset => now.UtcDateTime.Date.AddDays(offset))
+            .Select(offset => TimeZoneInfo.ConvertTime(now, zone).Date.AddDays(offset))
             .Select(day => new ScheduleDay(
                 DateOnly.FromDateTime(day),
                 Enum.GetValues<BehaviorProfile>().ToDictionary(
                     profile => profile.ToString(),
-                    profile => Math.Round(BehaviorSchedule.InGameHours(account, profile, day), 1))))
+                    profile => Math.Round(BehaviorSchedule.InGameHours(account, profile, day, zone), 1))))
             .ToList();
 
     /// <summary>Checks that map the account's weak spots, left out of a visitor's checklist.</summary>

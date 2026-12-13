@@ -74,7 +74,7 @@ describe("schedule preview labels", () => {
     });
   }
 
-  it("names the UTC weekday of a date", () => {
+  it("names the weekday of a calendar date", () => {
     assert.deepEqual(["2026-12-14", "2026-12-20"].map(tools.weekdayOf), ["Mon", "Sun"]);
   });
 });
@@ -128,11 +128,19 @@ describe("account tools API", () => {
     await assert.rejects(tools.getProfile("alice"), /Unexpected response shape/);
   });
 
-  it("reads the schedule preview", async () => {
+  it("reads the schedule preview in the browser's time zone", async (t) => {
+    const original = process.env["TZ"];
+    t.after(() => {
+      if (original === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = original;
+    });
+    process.env["TZ"] = "Asia/Tokyo";
     backendReplies(json(WEEK));
 
     assert.deepEqual(await tools.getSchedulePreview("alice"), WEEK);
-    assert.deepEqual(sent, [["GET", "/api/accounts/alice/schedule-preview", null]]);
+    assert.deepEqual(sent, [
+      ["GET", "/api/accounts/alice/schedule-preview?timeZone=Asia%2FTokyo", null],
+    ]);
   });
 
   it("rejects a schedule preview missing a profile", async () => {
