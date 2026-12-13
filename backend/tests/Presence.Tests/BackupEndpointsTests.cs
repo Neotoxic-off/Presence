@@ -1,11 +1,14 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Accounts;
 using Presence.Authentication;
 using Presence.Notifications;
+using Presence.Security;
 using Presence.Setup;
 using Presence.Steam;
 using Presence.Steam.Insights;
@@ -34,6 +37,8 @@ public sealed class BackupEndpointsTests : ApiTest
         await WriteDataAsync("secrets.key", "key");
         await WriteDataAsync("tokens/alice.token", "refresh");
         await WriteDataAsync("tokens/notes.txt", "not a token");
+        await WriteDataAsync("api-tokens.json", "[]");
+        await WriteDataAsync("audit.json", "[]");
 
         using HttpResponseMessage response = await Host.Client.GetAsync(new Uri("/api/backup", UriKind.RelativeOrAbsolute));
 
@@ -88,6 +93,25 @@ public sealed class BackupEndpointsTests : ApiTest
         Assert.Equal(
             (HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.OK),
             (restored.StatusCode, revived.StatusCode, caller.StatusCode));
+    }
+
+    [Fact]
+    public async Task Restore_RevokesEveryApiToken_KeepsTheAuditTrail_AndRecordsItself()
+    {
+        using HttpResponseMessage created = await Host.Client.PostAsJsonAsync(new Uri("/api/tokens", UriKind.Relative), new { name = "ci", role = "Admin" });
+        string secret = (await JsonOf(created)).GetProperty("token").GetString() ?? string.Empty;
+        HttpClient token = Host.Anonymous();
+        token.DefaultRequestHeaders.Add(SessionAuthenticationHandler.ApiTokenHeader, secret);
+
+        using HttpResponseMessage restored = await RestoreAsync(ZipWithContent(("api-tokens.json", "[]"), ("audit.json", "[]")));
+        using HttpResponseMessage revoked = await token.GetAsync(new Uri("/api/accounts", UriKind.Relative));
+        JsonElement audit = await Host.Client.GetFromJsonAsync<JsonElement>(new Uri("/api/audit", UriKind.Relative));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized), (restored.StatusCode, revoked.StatusCode));
+        Assert.Equal(0, (await JsonOf(restored)).GetProperty("restored").GetInt32());
+        Assert.Equal(
+            ["/api/restore", "/api/tokens/"],
+            audit.GetProperty("entries").EnumerateArray().Select(entry => entry.GetProperty("route").GetString()));
     }
 
     [Fact]

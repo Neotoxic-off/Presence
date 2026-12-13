@@ -53,7 +53,9 @@ internal static class UserEndpoints
                 Bootstrap(request, http, users, sessions, code, throttle))
             .AllowAnonymous();
 
-        RouteGroupBuilder group = app.MapGroup("/api/users").RequireRole(Role.Admin);
+        RouteGroupBuilder group = app.MapGroup("/api/users")
+            .RequireRole(Role.Admin)
+            .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
         group.MapGet("/", (UserStore users) => Results.Ok(users.GetAll().Select(UserDto.From)));
 

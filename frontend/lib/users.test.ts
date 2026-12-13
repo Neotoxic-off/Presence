@@ -42,6 +42,8 @@ describe("can", () => {
     ["changeLibrary", [false, false, true]],
     ["clearDiscoveryQueue", [false, false, true]],
     ["editProfile", [false, false, true]],
+    ["manageApiTokens", [false, true, true]],
+    ["readAudit", [false, false, true]],
     ["viewMetrics", [false, false, true]],
   ];
 
@@ -65,7 +67,8 @@ describe("canOpen", () => {
     ["Visitor", "/manage", false],
     ["Visitor", "/accounts/alice", false],
     ["Operator", "/accounts/alice", true],
-    ["Operator", "/settings", false],
+    ["Visitor", "/settings", false],
+    ["Operator", "/settings", true],
     ["Admin", "/settings", true],
     [undefined, "/settings", false],
     ["Operator", "/admin", false],
