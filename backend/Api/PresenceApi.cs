@@ -168,6 +168,8 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<LinkHistory>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<QrLinkSessions>()));
+        services.AddApiTokenServices(options);
+        services.AddAuditServices(options);
         return services;
     }
 
@@ -176,8 +178,10 @@ internal static class PresenceApi
         // A page in the local browser must not reach 127.0.0.1:1011 with a
         // simple cross-origin post (e.g. while running `npm run dev`).
         app.UseCrossOriginGuard();
+        app.UseSingleCredential();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseAuditLog();
 
         app.MapAuthEndpoints();
         app.MapUserEndpoints();
@@ -197,5 +201,7 @@ internal static class PresenceApi
         app.MapWebhookEndpoints();
         app.MapNotificationEndpoints();
         app.MapSetupEndpoints();
+        app.MapApiTokenEndpoints();
+        app.MapAuditEndpoints();
     }
 }

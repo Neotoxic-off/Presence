@@ -151,7 +151,7 @@ describe("API proxy route", () => {
     );
   });
 
-  it("forwards no header of the browser as is", async () => {
+  it("forwards no header of the browser as is, and the client address from the socket", async () => {
     const request = new NextRequest(`${SITE}/api/accounts`, {
       method: "POST",
       headers: {
@@ -169,7 +169,7 @@ describe("API proxy route", () => {
     const { headers } = onlyRequest();
     assert.deepEqual(
       { ...clientHeadersSeen(headers), "x-presence-client-ip": headers["x-presence-client-ip"] },
-      { ...NO_CLIENT_HEADERS, "x-presence-client-ip": undefined },
+      { ...NO_CLIENT_HEADERS, "x-presence-client-ip": "10.0.0.7" },
     );
   });
 
@@ -177,6 +177,39 @@ describe("API proxy route", () => {
     await proxied(["accounts"], new NextRequest(`${SITE}/api/accounts`));
 
     assert.equal(onlyRequest().headers["x-session-token"], undefined);
+  });
+
+  it("forwards a bearer token as X-Api-Token, never the session cookie", async () => {
+    const request = new NextRequest(`${SITE}/api/accounts`, {
+      headers: { authorization: "Bearer prs_abc", cookie: "presence_session=tok-1" },
+    });
+
+    await proxied(["accounts"], request);
+
+    const { headers } = onlyRequest();
+    assert.deepEqual(
+      [headers["x-api-token"], headers["x-session-token"], headers.authorization, headers.cookie],
+      ["prs_abc", undefined, undefined, undefined],
+    );
+  });
+
+  it("lets a bearer write without Origin reach the backend", async () => {
+    const request = new NextRequest(`${SITE}/api/accounts/alice/stop`, {
+      method: "POST",
+      headers: { host: "localhost:1010", authorization: "Bearer prs_abc" },
+    });
+
+    const response = await apiRoute.POST(request, {
+      params: Promise.resolve({ path: ["accounts", "alice", "stop"] }),
+    });
+
+    assert.deepEqual([response.status, onlyRequest().headers["x-api-token"]], [200, "prs_abc"]);
+  });
+
+  it("sends the client address as unknown when the socket gave none", async () => {
+    await proxied(["accounts"], new NextRequest(`${SITE}/api/accounts`));
+
+    assert.equal(onlyRequest().headers["x-presence-client-ip"], "unknown");
   });
 
   const rejected: [string, string, Record<string, string>][] = [

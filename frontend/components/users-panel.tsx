@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Copy, KeyRound, Trash2, UserPlus } from "lucide-react";
+import { KeyRound, Trash2, UserPlus } from "lucide-react";
 
 import {
   createUser,
@@ -27,6 +27,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SecretField } from "@/components/secret-field";
 import { useMe } from "@/components/session-gate";
 
 const SELECT_CLASS =
@@ -131,26 +132,7 @@ function TemporaryPasswordDialog({
       description="Shown this once. They choose their own at the first sign-in."
       onClose={onClose}
     >
-      <div className="flex items-center gap-2 p-5">
-        <code className="min-w-0 flex-1 truncate rounded-md border border-border bg-background px-3 py-2 font-mono text-base tracking-wider select-all">
-          {result.temporaryPassword}
-        </code>
-        <Button
-          variant="outline"
-          onClick={() => {
-            void navigator.clipboard.writeText(result.temporaryPassword).then(
-              () => {
-                toast("Copied.");
-              },
-              () => {
-                toast("Could not copy: select the text instead.");
-              },
-            );
-          }}
-        >
-          <Copy aria-hidden /> Copy
-        </Button>
-      </div>
+      <SecretField label="Temporary password" value={result.temporaryPassword} />
     </Dialog>
   );
 }

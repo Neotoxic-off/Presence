@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { accountTransitionName } from "@/lib/view-transition";
 import { AccountSettings } from "@/components/account-settings";
 import { AccountTab } from "@/components/account-tab";
+import { AuditPanel } from "@/components/audit-panel";
 import { LinkDialog } from "@/components/link-dialog";
 import { Achievements } from "@/components/achievements";
 import { GameCatalog } from "@/components/game-catalog";
@@ -415,6 +416,7 @@ export default function AccountDashboard(): React.JSX.Element {
   const [relinking, setRelinking] = useState(false);
   const canLink = useCan("linkAccounts");
   const canRedeem = useCan("redeemKeys");
+  const canAudit = useCan("readAudit");
 
   useEffect(
     () =>
@@ -712,6 +714,11 @@ export default function AccountDashboard(): React.JSX.Element {
                     setRelinking(true);
                   }}
                 />
+                {canAudit && (
+                  <div className="mt-6">
+                    <AuditPanel account={account.username} />
+                  </div>
+                )}
               </div>
             )}
           </>

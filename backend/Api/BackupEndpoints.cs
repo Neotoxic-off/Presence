@@ -17,7 +17,9 @@ namespace Presence.Api;
 /// goals, stats, activity log, resolved game names, the Discord webhooks (still
 /// encrypted), the in-app notifications, the first-run setup state, the link
 /// history, the users (password hashes only) and the refresh tokens. Sessions
-/// stay out: a restore signs everyone out but the person restoring.
+/// stay out: a restore signs everyone out but the person restoring. API tokens
+/// and the audit trail stay out too: a restore revokes every token, and the
+/// trail goes on, recording the restore itself.
 /// Artwork and the Steam app catalog are left out — they re-download on their
 /// own and would dwarf the archive. So are the sign-in detail change times: older
 /// ones would raise false "Not you?" alerts, and the next logon rebuilds them silently.
@@ -97,6 +99,7 @@ internal static class BackupEndpoints
             SetupStore setup,
             UserStore users,
             SessionStore sessions,
+            ApiTokenStore tokens,
             LinkHistory links,
             SecretCipher cipher) =>
         {
@@ -154,6 +157,7 @@ internal static class BackupEndpoints
             setup.Reload();
             users.Reload();
             sessions.RevokeAllExcept(httpRequest.Headers[SessionAuthenticationHandler.SessionHeader].ToString());
+            tokens.RevokeAll();
             // A backup from before this file restores without it: the current one stays.
             links.Reload();
             await manager.StartAllAutoStartAsync(CancellationToken.None).ConfigureAwait(false);
