@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Globe, PackagePlus, PackageX, Store } from "lucide-react";
+import { Globe, PackagePlus, PackageX, Trash2 } from "lucide-react";
 
-import { formatRelativeTime } from "@/lib/format";
 import {
   claimFreeDlc,
   countryLabel,
@@ -22,37 +21,51 @@ import { useCan } from "@/components/session-gate";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { Pill } from "@/components/ui/pill";
 
 function LicenseRow({
   license,
   checked,
   onToggle,
+  onRemove,
 }: {
   license: ClaimedLicense;
   checked: boolean;
   /** Null for a role that cannot remove licences: the row is listed without its box. */
   onToggle: (() => void) | null;
+  /** Null while removing is not possible: the row has no remove button. */
+  onRemove: (() => void) | null;
 }): React.JSX.Element {
   const name = licenseName(license);
   return (
-    <li className="border-b border-divider last:border-b-0">
-      <label className={cn("flex items-center gap-3 py-2", onToggle && "cursor-pointer")}>
+    <li className="flex items-center gap-2 border-b border-divider last:border-b-0">
+      <label
+        className={cn("flex min-w-0 flex-1 items-center gap-3 py-2", onToggle && "cursor-pointer")}
+      >
         {onToggle && (
           <Checkbox checked={checked} onChange={onToggle} aria-label={`Select ${name}`} />
         )}
-        <GameCapsule
-          appId={license.appId}
-          className="h-7 w-[74px] shrink-0 rounded-sm"
-          fallbackLabel=""
-        />
+        <GameCapsule appId={license.appId} className="h-7 w-[74px] shrink-0 rounded-sm" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{name}</span>
           <span className="block truncate text-[13px] text-muted-foreground">
-            Added {formatRelativeTime(license.claimedAt, new Date())}
+            Added <RelativeTime iso={license.claimedAt} now={new Date()} />
           </span>
         </span>
       </label>
+      {onRemove && (
+        <Button
+          size="icon"
+          variant="remove"
+          aria-label={`Remove ${name}`}
+          title="Remove"
+          onClick={onRemove}
+        >
+          <Trash2 aria-hidden />
+        </Button>
+      )}
     </li>
   );
 }
@@ -102,7 +115,8 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
   const load = useInsight(username, getStoreOverview);
   const canChange = useCan("changeLibrary");
   const [selected, setSelected] = useState<readonly number[]>([]);
-  const [confirming, setConfirming] = useState(false);
+  /** The licences the open remove dialog asks about. */
+  const [confirming, setConfirming] = useState<readonly ClaimedLicense[] | null>(null);
   const [busy, setBusy] = useState<"dlc" | "remove" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -131,12 +145,12 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
       setNotice(error instanceof Error ? error.message : "Request failed");
     } finally {
       setBusy(null);
-      setConfirming(false);
+      setConfirming(null);
     }
   }
 
   return (
-    <InsightCard id="store-licenses-heading" title="Store & licences" icon={<Store />} load={load}>
+    <InsightCard id="store-licenses-heading" title="Store & licences" load={load}>
       {(overview) => {
         const region = countryLabel(overview.country);
         // The list may have shrunk since the boxes were ticked: only what is still listed counts.
@@ -152,7 +166,7 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
               </p>
             </div>
 
-            <h3 className="shelf-title">Free DLC for owned games</h3>
+            <h3 className="card-subhead">Free DLC for owned games</h3>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-[13px] text-muted-foreground">
                 {freeDlcLine(overview.freeDlc, new Date())}
@@ -170,11 +184,9 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
               )}
             </div>
 
-            <h3 className="shelf-title">Added by Presence</h3>
+            <h3 className="card-subhead">Added by Presence</h3>
             {overview.claimed.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">
-                Nothing yet. Licences Presence claims show up here, and only those can be removed.
-              </p>
+              <EmptyState>Nothing yet: licences Presence claims show up here.</EmptyState>
             ) : (
               <>
                 <ul aria-label="Licences added by Presence" className="max-h-80 overflow-y-auto">
@@ -190,6 +202,13 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
                             }
                           : null
                       }
+                      onRemove={
+                        canChange && overview.live && busy === null
+                          ? (): void => {
+                              setConfirming([license]);
+                            }
+                          : null
+                      }
                     />
                   ))}
                 </ul>
@@ -199,7 +218,7 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
                     variant="destructive"
                     disabled={chosen.length === 0 || !overview.live || busy !== null}
                     onClick={() => {
-                      setConfirming(true);
+                      setConfirming(chosen);
                     }}
                   >
                     <PackageX /> Remove selected
@@ -218,11 +237,11 @@ export function StoreLicensesCard({ username }: { username: string }): React.JSX
             </p>
             {confirming && (
               <RemoveDialog
-                licenses={chosen}
+                licenses={confirming}
                 removing={busy === "remove"}
-                onConfirm={() => void remove(chosen.map((license) => license.appId))}
+                onConfirm={() => void remove(confirming.map((license) => license.appId))}
                 onClose={() => {
-                  setConfirming(false);
+                  setConfirming(null);
                 }}
               />
             )}

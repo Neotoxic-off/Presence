@@ -10,17 +10,17 @@ interface StatusStyle {
 }
 
 /**
- * Pink only for a live session, and only as its dot; the words carry the state
- * in the foreground colour, so none relies on colour alone.
+ * Pink only for a live session, and only as its dot; red for a failure. The
+ * words carry the state in the foreground colour, so none relies on colour alone.
  */
 const STATUS_STYLES: Record<AccountStatus, StatusStyle> = {
   InGame: { dot: "live-dot", text: "font-medium" },
-  Connecting: { dot: "bg-lavender", text: "" },
-  Authenticating: { dot: "bg-lavender", text: "" },
-  Paused: { dot: "bg-peach", text: "" },
-  PlayingElsewhere: { dot: "bg-lavender", text: "font-medium" },
-  InUseElsewhere: { dot: "bg-lavender", text: "font-medium" },
-  Error: { dot: "bg-foreground", text: "font-semibold" },
+  Connecting: { dot: "bg-muted-foreground", text: "" },
+  Authenticating: { dot: "bg-muted-foreground", text: "" },
+  Paused: { dot: "bg-warning", text: "" },
+  PlayingElsewhere: { dot: "bg-muted-foreground", text: "font-medium" },
+  InUseElsewhere: { dot: "bg-muted-foreground", text: "font-medium" },
+  Error: { dot: "bg-destructive", text: "font-semibold" },
   Stopped: { dot: "bg-quiet", text: "text-muted-foreground" },
 };
 

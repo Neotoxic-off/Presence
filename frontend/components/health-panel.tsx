@@ -1,7 +1,5 @@
 "use client";
 
-import { Activity } from "lucide-react";
-
 import type { Account } from "@/lib/api";
 import { statusText, tokenCountdown } from "@/lib/account-row";
 import { formatRelativeTime } from "@/lib/format";
@@ -65,7 +63,7 @@ export function HealthPanel({ account }: { account: Account }): React.JSX.Elemen
     iso === null ? "Never" : formatRelativeTime(iso, now);
 
   return (
-    <InsightCard id="health-heading" title="Connection health" icon={<Activity />} load={load}>
+    <InsightCard id="health-heading" title="Connection health" load={load}>
       {(health) => (
         <>
           <StatStrip

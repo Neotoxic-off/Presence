@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { formatHours, formatMoney, formatRelativeTime } from "./format.ts";
+import { formatFullDate, formatHours, formatMoney, formatRelativeTime } from "./format.ts";
 
 describe("formatHours", () => {
   const cases: [string, number, string][] = [
@@ -44,15 +44,22 @@ describe("formatRelativeTime", () => {
   const now = new Date("2026-12-12T12:00:00Z");
   const cases: [string, string, string][] = [
     ["a few seconds ago is now", "2026-12-12T11:59:40Z", "now"],
-    ["minutes", "2026-12-12T11:55:00Z", "5 minutes ago"],
-    ["hours", "2026-12-12T09:00:00Z", "3 hours ago"],
-    ["one day is yesterday", "2026-12-11T12:00:00Z", "yesterday"],
-    ["weeks", "2026-11-28T12:00:00Z", "2 weeks ago"],
-    ["months", "2026-09-01T12:00:00Z", "3 months ago"],
-    ["years", "2024-12-01T12:00:00Z", "2 years ago"],
-    ["a future date", "2026-12-12T14:00:00Z", "in 2 hours"],
-    ["the backend's round-trip format", "2026-12-12T11:00:00.0000000+00:00", "1 hour ago"],
+    ["a few seconds ahead is now", "2026-12-12T12:00:20Z", "now"],
+    ["exactly one minute ago", "2026-12-12T11:59:00Z", "1 min ago"],
+    ["minutes ago", "2026-12-12T11:54:00Z", "6 min ago"],
+    ["minutes ahead", "2026-12-12T12:10:00Z", "in 10 min"],
+    ["hours ago", "2026-12-12T09:00:00Z", "3 h ago"],
+    ["hours ahead", "2026-12-12T14:00:00Z", "in 2 h"],
+    ["one day ago is yesterday", "2026-12-11T12:00:00Z", "yesterday"],
+    ["one day ahead is tomorrow", "2026-12-13T12:00:00Z", "tomorrow"],
+    ["days ago", "2026-12-09T12:00:00Z", "3 d ago"],
+    ["days ahead", "2026-12-16T12:00:00Z", "in 4 d"],
+    ["weeks", "2026-11-28T12:00:00Z", "2 wk ago"],
+    ["months", "2026-09-01T12:00:00Z", "3 mo ago"],
+    ["years", "2024-12-01T12:00:00Z", "2 y ago"],
+    ["the backend's round-trip format", "2026-12-12T11:00:00.0000000+00:00", "1 h ago"],
     ["an unreadable date comes back as is", "soon", "soon"],
+    ["an empty date comes back as is", "", ""],
   ];
 
   for (const [name, iso, expected] of cases) {
@@ -60,4 +67,14 @@ describe("formatRelativeTime", () => {
       assert.equal(formatRelativeTime(iso, now), expected);
     });
   }
+});
+
+describe("formatFullDate", () => {
+  it("shows the date with its year", () => {
+    assert.match(formatFullDate("2026-12-12T12:00:00Z"), /2026/);
+  });
+
+  it("returns an unreadable date as is", () => {
+    assert.equal(formatFullDate("soon"), "soon");
+  });
 });

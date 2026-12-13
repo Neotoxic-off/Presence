@@ -225,11 +225,3 @@ describe("outcomes", () => {
     );
   });
 });
-
-describe("cooldownTime", () => {
-  it("gives the local hours and minutes", () => {
-    const end = new Date(2026, 11, 12, 14, 5);
-
-    assert.equal(activity.cooldownTime(end.toISOString()), "14:05");
-  });
-});

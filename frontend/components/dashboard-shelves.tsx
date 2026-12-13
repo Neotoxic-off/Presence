@@ -88,7 +88,7 @@ export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JS
               )}
               badge={
                 updated.has(account.appId) && (
-                  <TileBadge tone="lavender" title="Patched in the last 7 days">
+                  <TileBadge tone="neutral" title="Patched in the last 7 days">
                     Updated
                   </TileBadge>
                 )

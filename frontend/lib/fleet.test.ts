@@ -97,7 +97,7 @@ describe("accountsNeedingAction", () => {
       { username: "bob", reason: "Offline", rank: 1 },
       { username: "zed", reason: "Offline", rank: 1 },
       { username: "retrying", reason: "Retrying the connection", rank: 2 },
-      { username: "dying", reason: "Token: 3 d left", rank: 3 },
+      { username: "dying", reason: "Token expires in 3 d", rank: 3 },
     ]);
   });
 

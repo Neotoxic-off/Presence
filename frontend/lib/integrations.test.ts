@@ -91,12 +91,12 @@ describe("deliveryLabel", () => {
     [
       "delivered",
       { ok: true, at: "2026-12-12T10:00:00Z", error: null },
-      { tone: "ok", text: "Delivered 5 minutes ago" },
+      { tone: "ok", text: "Delivered 5 min ago" },
     ],
     [
       "failed with a reason",
       { ok: false, at: "2026-12-12T10:04:00Z", error: "HTTP 404" },
-      { tone: "failed", text: "Failed 1 minute ago · HTTP 404" },
+      { tone: "failed", text: "Failed 1 min ago · HTTP 404" },
     ],
     [
       "failed without a reason",
