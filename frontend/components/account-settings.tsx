@@ -11,8 +11,10 @@ import {
   type BehaviorProfile,
   type OnlineStatus,
 } from "@/lib/api";
+import { profileOptionLabel, type ScheduleDay } from "@/lib/account-tools";
 import { toast } from "@/lib/toast";
 import { formatRichPresence, parseRichPresence } from "@/lib/rich-presence";
+import { ScheduleWeek, useScheduleWeek } from "@/components/schedule-week";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -25,9 +27,13 @@ const HINT_CLASS = "text-[13px] text-muted-foreground";
 
 const PROFILES: { value: BehaviorProfile; label: string; hint: string }[] = [
   { value: "Custom", label: "Custom", hint: "downtime driven by the daily breaks below" },
-  { value: "Human", label: "Human", hint: "sleeps 8 h, works weekdays — plays ~4-7 h/day" },
-  { value: "Nerd", label: "Nerd", hint: "sleeps late & short, meal breaks only — 8 h+ /day" },
-  { value: "Shared", label: "Shared account", hint: "several people, near 24/7 with short gaps" },
+  {
+    value: "Human",
+    label: "Human",
+    hint: "sleeps 8 h, works weekdays — plays ~5-8 h on weekdays, more on weekends",
+  },
+  { value: "Nerd", label: "Nerd", hint: "sleeps late & short, meal breaks only — ~15 h/day" },
+  { value: "Shared", label: "Shared account", hint: "several people, ~20 h/day with short gaps" },
 ];
 
 export const ONLINE_STATUS_OPTIONS: { value: OnlineStatus; label: string }[] = [
@@ -57,6 +63,10 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
   const [customTitle, setCustomTitle] = useState(account.customGameTitle ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const week = useScheduleWeek(account.username);
+  // The preview knows only the saved daily breaks, so Custom's hours hide while they are edited.
+  const weekFor = (option: BehaviorProfile): ScheduleDay[] =>
+    option === "Custom" && Number(humanizeHours) !== account.humanizeHours ? [] : week;
 
   async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -130,11 +140,12 @@ export function AccountSettings({ account, onClose }: AccountSettingsProps): Rea
           >
             {PROFILES.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {profileOptionLabel(option.label, weekFor(option.value), option.value)}
               </option>
             ))}
           </Select>
           <p className={HINT_CLASS}>{PROFILES.find((option) => option.value === profile)?.hint}</p>
+          <ScheduleWeek days={weekFor(profile)} profile={profile} />
         </div>
 
         {profile === "Custom" && (

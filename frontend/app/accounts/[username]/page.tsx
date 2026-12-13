@@ -8,6 +8,7 @@ import { isBehaviorProfile, updateAccount, type Account, type BehaviorProfile } 
 import { subscribeToAccounts } from "@/lib/accounts-stream";
 import { sectionFromQuery, type AccountSection } from "@/lib/account-sections";
 import { goalPercent } from "@/lib/account-summary";
+import { profileOptionLabel } from "@/lib/account-tools";
 import { formatHours } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { MOTION_SLOW_MS, useEntrance } from "@/lib/use-entrance";
@@ -37,6 +38,7 @@ import { Pill } from "@/components/ui/pill";
 import { Select } from "@/components/ui/select";
 import { tabPanelProps } from "@/components/ui/tabs";
 import { PersonaPill } from "@/components/persona-pill";
+import { ScheduleWeek, useScheduleWeek } from "@/components/schedule-week";
 import { StatStrip } from "@/components/stat-strip";
 import { HealthPanel } from "@/components/health-panel";
 import { ProfileSection } from "@/components/profile-section";
@@ -50,9 +52,9 @@ const TABS_ID = "account-sections";
 
 const PROFILE_HINTS: Record<BehaviorProfile, string> = {
   Custom: "Downtime driven by the daily breaks set in Settings. 0 = always on.",
-  Human: "Sleeps 8 h, works weekdays — plays ~4-7 h/day.",
-  Nerd: "Sleeps late and short, meal breaks only — 8 h+ per day.",
-  Shared: "Several people trading off — near 24/7 with short gaps.",
+  Human: "Sleeps 8 h, works weekdays — plays ~5-8 h on weekdays, more on weekends.",
+  Nerd: "Sleeps late and short, meal breaks only — ~15 h per day.",
+  Shared: "Several people trading off — ~20 h per day with short gaps.",
 };
 
 function ProfileControl({
@@ -66,6 +68,7 @@ function ProfileControl({
 }): React.JSX.Element {
   const [value, setValue] = useState<BehaviorProfile>(initial);
   const [saving, setSaving] = useState(false);
+  const week = useScheduleWeek(username);
   const dirty = value !== initial;
 
   async function save(): Promise<void> {
@@ -98,17 +101,18 @@ function ProfileControl({
               if (isBehaviorProfile(next)) setValue(next);
             }}
             aria-label="Behavior profile"
-            className="h-8 w-full min-w-0 flex-1 sm:w-44 sm:flex-none"
+            className="h-8 w-full min-w-0 flex-1 sm:w-56 sm:flex-none"
           >
-            <option value="Custom">Custom</option>
-            <option value="Human">Human</option>
-            <option value="Nerd">Nerd</option>
-            <option value="Shared">Shared account</option>
+            <option value="Custom">{profileOptionLabel("Custom", week, "Custom")}</option>
+            <option value="Human">{profileOptionLabel("Human", week, "Human")}</option>
+            <option value="Nerd">{profileOptionLabel("Nerd", week, "Nerd")}</option>
+            <option value="Shared">{profileOptionLabel("Shared account", week, "Shared")}</option>
           </Select>
           <Button size="sm" onClick={() => void save()} disabled={!dirty} pending={saving}>
             Save
           </Button>
         </div>
+        <ScheduleWeek days={week} profile={value} />
       </div>
     </section>
   );
@@ -607,7 +611,7 @@ export default function AccountDashboard(): React.JSX.Element {
                       </TitledSection>
                       <TitledSection title="Behaviour schedule">
                         <ProfileControl
-                          key={`${account.username}-${account.profile}`}
+                          key={`${account.username}-${account.profile}-${String(account.humanizeHours)}`}
                           username={account.username}
                           initial={account.profile}
                           onError={setError}
