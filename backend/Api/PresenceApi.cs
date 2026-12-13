@@ -74,7 +74,11 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<NotificationFeed>(),
             serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(DiscordNotifier.HttpClientName),
             serviceProvider.GetRequiredService<TimeProvider>(),
-            Log.ForContext<DiscordNotifier>()));
+            Log.ForContext<DiscordNotifier>())
+        {
+            Push = serviceProvider.GetRequiredService<PushNotifier>(),
+        });
+        services.AddPushServices(options);
         services.AddSingleton(serviceProvider => new SetupStore(
             options.SetupPath,
             serviceProvider.GetRequiredService<TimeProvider>(),
@@ -201,6 +205,7 @@ internal static class PresenceApi
         app.MapWebhookEndpoints();
         app.MapNotificationEndpoints();
         app.MapSetupEndpoints();
+        app.MapPushEndpoints();
         app.MapApiTokenEndpoints();
         app.MapAuditEndpoints();
         app.MapMetricsEndpoints();

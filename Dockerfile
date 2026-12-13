@@ -28,6 +28,8 @@ COPY --from=frontend-build /usr/local/bin/node /usr/local/bin/node
 COPY --from=backend-build /out ./backend
 COPY --from=frontend-build /app/.next/standalone ./frontend
 COPY --from=frontend-build /app/.next/static ./frontend/.next/static
+# The standalone server serves public/ only when it is copied next to it: service worker and app icons.
+COPY --from=frontend-build /app/public ./frontend/public
 COPY --from=frontend-build /app/lib/socket-address.ts ./frontend/socket-address.ts
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 

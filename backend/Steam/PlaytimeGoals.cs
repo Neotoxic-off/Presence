@@ -6,6 +6,9 @@ namespace Presence.Steam;
 /// <summary>Per-app playtime goals: an app that reached its own goal is no longer announced.</summary>
 internal static class PlaytimeGoals
 {
+    /// <summary>The title of the goal notification, before the game name; phones get it with the "important" preset.</summary>
+    public const string ReachedTitle = "Goal reached";
+
     /// <summary>True once the app has a goal and the emulated time reached it.</summary>
     public static bool IsReached(AccountRecord account, PlaytimeStatsStore stats, uint appId)
     {

@@ -6,7 +6,7 @@ namespace Presence.Notifications;
 /// <summary>
 /// The one way out for every notification: each one is kept in the in-app
 /// feed and posted to every enabled integration, rendered for its service
-/// from the one neutral model, <see cref="Embed"/>.
+/// from the one neutral model, <see cref="Embed"/>, and pushed to the phones.
 /// </summary>
 internal sealed class DiscordNotifier(
     WebhookStore webhooks,
@@ -53,16 +53,19 @@ internal sealed class DiscordNotifier(
         string? Username = null,
         bool InlineFields = true);
 
+    /// <summary>The phones, which get what the feed gets; null where phone notifications are not wired (tests).</summary>
+    public PushNotifier? Push { get; init; }
+
     /// <summary>
     /// Records <paramref name="embeds"/> in the in-app feed now, then posts them
     /// in the background to every enabled integration.
-    /// With <paramref name="feedSummary"/>, the feed keeps only that embed: a
-    /// roster or recap of every account would flood it.
+    /// With <paramref name="feedSummary"/>, the feed (and the phones) keep only
+    /// that embed: a roster or recap of every account would flood them.
     /// </summary>
     public void NotifyBatch(IReadOnlyList<Embed> embeds, Embed? feedSummary = null)
     {
-        Record(feedSummary is null ? embeds : [feedSummary]);
-        Task.Run(() => PostToAllAsync(embeds)).LogFailure(logger, "Notification delivery failed");
+        NotificationDraft[] drafts = Record(feedSummary is null ? embeds : [feedSummary]);
+        Task.Run(() => PostToAllAsync(embeds, drafts)).LogFailure(logger, "Notification delivery failed");
     }
 
     /// <summary>
@@ -73,24 +76,30 @@ internal sealed class DiscordNotifier(
     /// </summary>
     public async Task SendAsync(IReadOnlyList<Embed> embeds)
     {
-        Record(embeds);
-        await PostToAllAsync(embeds).ConfigureAwait(false);
+        NotificationDraft[] drafts = Record(embeds);
+        await PostToAllAsync(embeds, drafts).ConfigureAwait(false);
     }
 
     /// <summary>Posts a short test message to <paramref name="target"/> only, enabled or not.</summary>
     public Task<DeliveryStatus> SendTestAsync(WebhookTarget target) =>
         DeliverAsync(target, [new Embed("Test notification", $"Presence notifications reach **{target.Name}**.", Green)]);
 
-    private void Record(IReadOnlyList<Embed> embeds) => feed.Add([.. embeds.Select(ToDraft)]);
+    private NotificationDraft[] Record(IReadOnlyList<Embed> embeds)
+    {
+        NotificationDraft[] drafts = [.. embeds.Select(ToDraft)];
+        feed.Add(drafts);
+        return drafts;
+    }
 
-    private async Task PostToAllAsync(IReadOnlyList<Embed> embeds)
+    private async Task PostToAllAsync(IReadOnlyList<Embed> embeds, IReadOnlyList<NotificationDraft> drafts)
     {
         if (embeds.Count == 0)
         {
             return;
         }
 
-        await Task.WhenAll(webhooks.Targets().Select(target => DeliverAsync(target, embeds))).ConfigureAwait(false);
+        IEnumerable<Task> posts = webhooks.Targets().Select(target => DeliverAsync(target, embeds));
+        await Task.WhenAll(Push is null ? posts : posts.Append(Push.SendAsync(drafts))).ConfigureAwait(false);
     }
 
     /// <summary>Sends every post, even after one fails, and keeps the outcome as the integration's status.</summary>

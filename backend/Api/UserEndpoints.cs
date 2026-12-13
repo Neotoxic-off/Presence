@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Presence.Accounts;
+using Presence.Notifications;
 using Presence.Security;
 using Presence.Users;
 
@@ -101,7 +102,7 @@ internal static class UserEndpoints
                 : Results.NotFound());
         });
 
-        group.MapPost("/{id}/reset-password", (string id, ClaimsPrincipal principal, UserStore users) =>
+        group.MapPost("/{id}/reset-password", (string id, ClaimsPrincipal principal, UserStore users, PushSubscriptionStore phones) =>
         {
             if (id == AuthEndpoints.UserIdOf(principal))
             {
@@ -110,15 +111,24 @@ internal static class UserEndpoints
 
             string temporary = TemporaryPassword();
 
-            return Outcome(users.SetPassword(id, PasswordHasher.Hash(temporary), mustChangePassword: true), () => users.FindById(id) is { } user
-                ? Results.Ok(new TemporaryPasswordDto(UserDto.From(user), temporary))
-                : Results.NotFound());
+            // A reset ends every session: the phones they signed in on stop getting pushes too.
+            return Outcome(users.SetPassword(id, PasswordHasher.Hash(temporary), mustChangePassword: true), () =>
+            {
+                phones.RemoveUser(id);
+                return users.FindById(id) is { } user
+                    ? Results.Ok(new TemporaryPasswordDto(UserDto.From(user), temporary))
+                    : Results.NotFound();
+            });
         });
 
-        group.MapDelete("/{id}", (string id, ClaimsPrincipal principal, UserStore users) =>
+        group.MapDelete("/{id}", (string id, ClaimsPrincipal principal, UserStore users, PushSubscriptionStore phones) =>
             id == AuthEndpoints.UserIdOf(principal)
                 ? Results.BadRequest(new { error = OwnAccount })
-                : Outcome(users.Delete(id), Results.NoContent));
+                : Outcome(users.Delete(id), () =>
+                {
+                    phones.RemoveUser(id);
+                    return Results.NoContent();
+                }));
     }
 
     public static IResult NotSaved() => Results.Json(

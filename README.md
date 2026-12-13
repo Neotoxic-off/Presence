@@ -179,6 +179,23 @@ Discord, Slack, Teams, Telegram and Pushover need https; ntfy, Gotify and the
 generic webhook also accept http, for a server on your LAN. Long messages are
 shortened to each service's limits.
 
+### Phone
+
+Each user, visitors included, can get notifications on their phone or
+browser: user menu, **Phone notifications**, then turn on, test, done. Each
+device picks what it gets: **Problems and goals** (errors and warnings such
+as a disconnected account, a re-link needed, a failed claim or an expiring
+login, plus reached goals), **Everything** the user may see, or **Off**. A
+push shows only the title and the account name, and a tap opens the account.
+Push comes in addition to Discord and the other integrations, never instead.
+
+- **HTTPS is required**: browsers refuse push on plain http. Put Presence
+  behind a reverse proxy with a real certificate (and list it in
+  `TRUSTED_PROXIES`, see Security), or use `tailscale serve`.
+- **iPhone and iPad**: iOS 16.4 or later, and only from the home screen: in
+  Safari tap Share, then **Add to Home Screen**, open Presence from there and
+  turn notifications on.
+
 ### Generic webhook
 
 Each notification batch is one `POST` with `Content-Type: application/json`:

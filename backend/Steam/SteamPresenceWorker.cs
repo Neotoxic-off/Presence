@@ -890,7 +890,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
                 "success",
                 $"Goal of {goal:0.#} h reached on {NameOf(appId)}");
             NotifyEvent(
-                $"Goal reached · {NameOf(appId)}",
+                $"{PlaytimeGoals.ReachedTitle} · {NameOf(appId)}",
                 $"**{goal:0.#} h** emulated. The game is no longer announced.",
                 DiscordNotifier.Green,
                 PresenceEmbeds.HeaderUrlOf(appId),
