@@ -105,6 +105,7 @@ internal static class Program
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
                 _ = insights.RunAsync(app.Lifetime.ApplicationStopping);
+                app.Services.StartInsightsPlus(manager, accounts, app.Lifetime.ApplicationStopping);
             });
 
             app.Lifetime.ApplicationStopping.Register(() =>

@@ -59,6 +59,12 @@ internal interface ILiveAccount
     Task<CFamilyGroups_GetFamilyGroup_Response?> GetFamilyGroupAsync(ulong familyGroupId);
 
     Task<CFamilyGroups_GetSharedLibraryApps_Response?> GetSharedLibraryAppsAsync(ulong familyGroupId);
+
+    /// <summary>Store items (name, best price) of <paramref name="appIds"/> in the account's own country.</summary>
+    Task<SteamKit2.Internal.CStoreBrowse_GetItems_Response?> GetStoreItemsAsync(IReadOnlyList<uint> appIds);
+
+    /// <summary>The owned games with their names, total and two-week playtime and last-played time.</summary>
+    Task<CPlayer_GetOwnedGames_Response?> GetOwnedGamesAsync();
 }
 
 /// <summary>The accounts with a live worker, and their logged-on sessions.</summary>

@@ -96,6 +96,7 @@ internal static class PresenceApi
             serviceProvider.GetRequiredService<PointsShop>(),
             serviceProvider.GetRequiredService<TimeProvider>(),
             Log.ForContext<InsightsWatcher>()));
+        services.AddInsightsPlusServices(dataDirectory);
         services.AddSingleton<ISteamQrLogin, SteamQrLogin>();
         services.AddSingleton(serviceProvider => new QrLinkSessions(
             serviceProvider.GetRequiredService<ISteamQrLogin>(),
@@ -120,6 +121,7 @@ internal static class PresenceApi
         app.MapAuthEndpoints(adminKey, failedLogins, sessions);
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
+        app.MapInsightsPlusEndpoints();
         app.MapAppSearchEndpoints();
         app.MapAppCatalogEndpoints();
         app.MapAppImageEndpoints();

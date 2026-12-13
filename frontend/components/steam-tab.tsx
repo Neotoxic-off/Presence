@@ -26,6 +26,7 @@ import { TileBadge } from "@/components/game-tile";
 import { StatStrip } from "@/components/stat-strip";
 import { InsightCard, useInsight } from "@/components/steam-insight-card";
 import { SecurityCard } from "@/components/steam-security-card";
+import { WishlistCard } from "@/components/wishlist-card";
 import { Button } from "@/components/ui/button";
 
 function ItemImage({ item }: { item: FreePointsItem }): React.JSX.Element {
@@ -293,6 +294,7 @@ export function SteamTab({
       <PointsCard username={account.username} />
       <InventoryCard username={account.username} />
       <FamilyCard account={account} onPickGames={onPickGames} />
+      <WishlistCard username={account.username} />
     </div>
   );
 }

@@ -4,6 +4,8 @@ using SteamKit2;
 using SteamKit2.Internal;
 using SteamKit2.WebUI.Internal;
 using AuthenticationService = SteamKit2.Internal.Authentication;
+using StoreBrowseService = SteamKit2.Internal.StoreBrowse;
+using UserAccountService = SteamKit2.Internal.UserAccount;
 
 namespace Presence.Steam.Insights;
 
@@ -31,6 +33,12 @@ internal sealed class LiveSteamAccount : ILiveAccount
     private readonly LoyaltyRewards _loyaltyRewards;
     private readonly Econ _econ;
     private readonly FamilyGroups _familyGroups;
+    private readonly StoreBrowseService _storeBrowse;
+    private readonly UserAccountService _userAccount;
+    private readonly Player _player;
+
+    /// <summary>The account's store country, read once: prices are only right in it.</summary>
+    private string? _country;
 
     public LiveSteamAccount(SteamClient client, SteamPresenceWorker worker, ILogger logger)
     {
@@ -47,6 +55,9 @@ internal sealed class LiveSteamAccount : ILiveAccount
         _loyaltyRewards = unified.CreateService<LoyaltyRewards>();
         _econ = unified.CreateService<Econ>();
         _familyGroups = unified.CreateService<FamilyGroups>();
+        _storeBrowse = unified.CreateService<StoreBrowseService>();
+        _userAccount = unified.CreateService<UserAccountService>();
+        _player = unified.CreateService<Player>();
     }
 
     public string Username => _worker.Username;
@@ -148,6 +159,33 @@ internal sealed class LiveSteamAccount : ILiveAccount
             steamid = SteamId,
             include_own = true,
             include_non_games = true,
+        }));
+
+    public async Task<SteamKit2.Internal.CStoreBrowse_GetItems_Response?> GetStoreItemsAsync(IReadOnlyList<uint> appIds)
+    {
+        _country ??= (await BodyAsync(_userAccount.GetUserCountry(
+            new SteamKit2.Internal.CUserAccount_GetUserCountry_Request { steamid = SteamId })).ConfigureAwait(false))?.country;
+
+        if (string.IsNullOrEmpty(_country))
+        {
+            return null; // another region's prices would be wrong for this account
+        }
+
+        SteamKit2.Internal.CStoreBrowse_GetItems_Request request = new()
+        {
+            context = new SteamKit2.Internal.StoreBrowseContext { language = "english", country_code = _country },
+            data_request = new SteamKit2.Internal.StoreBrowseItemDataRequest { include_all_purchase_options = true },
+        };
+        request.ids.AddRange(appIds.Select(appId => new SteamKit2.Internal.StoreItemID { appid = appId }));
+        return await BodyAsync(_storeBrowse.GetItems(request)).ConfigureAwait(false);
+    }
+
+    public Task<CPlayer_GetOwnedGames_Response?> GetOwnedGamesAsync() =>
+        BodyAsync(_player.GetOwnedGames(new CPlayer_GetOwnedGames_Request
+        {
+            steamid = SteamId,
+            include_appinfo = true,
+            include_played_free_games = true,
         }));
 
     private async Task<T?> BodyAsync<T>(AsyncJob<SteamUnifiedMessages.ServiceMethodResponse<T>> job)

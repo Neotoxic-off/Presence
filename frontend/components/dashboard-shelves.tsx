@@ -6,7 +6,8 @@ import { formatHours } from "@/lib/format";
 import { accountTransitionName } from "@/lib/view-transition";
 import { sortAccounts } from "@/components/accounts-table";
 import { GameCapsule } from "@/components/game-capsule";
-import { GameTile, Shelf } from "@/components/game-tile";
+import { GameTile, Shelf, TileBadge } from "@/components/game-tile";
+import { useUpdatedGames } from "@/components/news-dialog";
 
 function accountHref(account: Account): string {
   return `/accounts/${encodeURIComponent(account.username)}`;
@@ -51,6 +52,7 @@ function LiveChip({ account, now }: { account: Account; now: Date }): React.JSX.
 export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JSX.Element {
   const live = sortAccounts(accounts).filter((account) => account.status === "InGame");
   const now = new Date();
+  const updated = useUpdatedGames(now.getTime());
 
   return (
     <Shelf id="now-playing-heading" title="Now playing">
@@ -72,6 +74,13 @@ export function NowPlayingShelf({ accounts }: { accounts: Account[] }): React.JS
               chip={<LiveChip account={account} now={now} />}
               name={account.gameName ?? `App ${account.appId}`}
               caption={index === 0 ? leadFacts(account).join(" · ") : undefined}
+              badge={
+                updated.has(account.appId) && (
+                  <TileBadge tone="lavender" title="Patched in the last 7 days">
+                    Updated
+                  </TileBadge>
+                )
+              }
             />
           ))}
         </div>
