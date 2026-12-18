@@ -47,6 +47,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A user with a temporary password (new user, admin reset) could not change
+  it: sign-in sent them to the setup page, where every call answered "change
+  your password first". Sign-in now finds the dashboard, and the setup page
+  asks for the new password itself.
 - A notification an integration rate-limits (HTTP 429, as Discord does past
   5 posts in 2 seconds to one webhook) is sent again after the wait the
   service asks for, up to 3 times, instead of being lost. A wait over a

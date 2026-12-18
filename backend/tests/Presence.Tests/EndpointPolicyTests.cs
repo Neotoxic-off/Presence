@@ -66,7 +66,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["GET /api/free-games"] = nameof(Role.Visitor),
         ["GET /api/notifications/"] = nameof(Role.Visitor),
         ["POST /api/notifications/read"] = nameof(Role.Visitor),
-        ["GET /api/setup/"] = nameof(Role.Visitor),
+        ["GET /api/setup/"] = RoleAuthorization.SignedInPolicy,
 
         ["PUT /api/accounts/{username}"] = nameof(Role.Operator),
         ["POST /api/accounts/{username}/start"] = nameof(Role.Operator),

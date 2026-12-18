@@ -36,7 +36,8 @@ export async function signOut(): Promise<void> {
   window.location.replace(new URL("/login", window.location.origin));
 }
 
-function ForcedPasswordChange({
+/** Also shown by the setup page, which lives outside this gate. */
+export function ForcedPasswordChange({
   me,
   onChanged,
 }: {
