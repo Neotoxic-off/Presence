@@ -34,11 +34,13 @@ import {
   stepDirection,
   stepUrl,
 } from "@/lib/setup";
+import type { Me } from "@/lib/users";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/error-banner";
 import { LogoMark } from "@/components/site-header";
 import { CreateAdminStep } from "@/components/create-admin-step";
 import { SetupPending } from "@/components/setup-pending";
+import { ForcedPasswordChange } from "@/components/session-gate";
 import { STEP_LABELS, StepIndicator } from "@/components/setup-progress";
 import {
   DoneStep,
@@ -63,12 +65,15 @@ type FirstScreen =
   | { kind: "admin" }
   | { kind: "pending" }
   | { kind: "closed" }
+  | { kind: "password"; me: Me }
   | { kind: "wizard"; snapshot: Snapshot };
 
 /** The admin step while no user exists (no session needed); else by role and setup state. */
 async function loadFirstScreen(): Promise<FirstScreen> {
   if (await isBootstrapNeeded()) return { kind: "admin" };
   const [me, setup] = await Promise.all([getMe(), getSetup()]);
+  // Every setup call but these two answers 403 until the temporary password is replaced.
+  if (me.mustChangePassword) return { kind: "password", me };
   const screen = setupScreen(me.role, setup);
   // Only an admin reads the full account list: a visitor's has another shape.
   return screen === "wizard"
@@ -117,6 +122,7 @@ export default function SetupPage(): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [mustChange, setMustChange] = useState<Me | null>(null);
 
   function openDashboard(): void {
     rememberSetupDone();
@@ -137,6 +143,10 @@ export default function SetupPage(): React.JSX.Element {
   }
 
   const showFirstStep = useEffectEvent((first: FirstScreen): void => {
+    if (first.kind === "password") {
+      setMustChange(first.me);
+      return;
+    }
     if (first.kind === "pending") {
       setPending(true);
       return;
@@ -264,6 +274,17 @@ export default function SetupPage(): React.JSX.Element {
     }
   }
 
+  if (mustChange) {
+    return (
+      <ForcedPasswordChange
+        me={mustChange}
+        onChanged={() => {
+          // The new password lifts the block: load the setup state again from the start.
+          window.location.reload();
+        }}
+      />
+    );
+  }
   if (pending) return <SetupPending />;
 
   return (

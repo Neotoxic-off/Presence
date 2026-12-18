@@ -226,6 +226,17 @@ public sealed class AuthEndpointsTests : ApiTest
     }
 
     [Fact]
+    public async Task MustChangePassword_StillReadsTheSetupState()
+    {
+        (_, UserRecord? user) = Host.Users.Add("newcomer", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: true);
+        HttpClient client = Host.SignedIn(Host.Sessions.Create(user ?? throw new InvalidOperationException()));
+
+        using HttpResponseMessage setup = await client.GetAsync(new Uri("/api/setup", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+    }
+
+    [Fact]
     public async Task MustChangePassword_AllowsOnlyMeAndThePasswordChange()
     {
         (_, UserRecord? user) = Host.Users.Add("newcomer", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: true);
