@@ -344,6 +344,7 @@ those need a browser session. Visitors get no tokens.
 | `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" Discord integration, on the first start of a version with the Settings page; ignored after that |
 | `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games and DLC on from the start (free Points Shop items are always claimed) |
 | `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens and integration secrets |
+| `BACKUP_DIR` | `/data/backups` | Where the daily backups go (the newest 7 are kept). Mount another disk there, e.g. `- /mnt/nas/presence:/backups` with `BACKUP_DIR=/backups`, to survive losing the data volume |
 | `TRUSTED_PROXIES` | unset (trust none) | Comma-separated addresses or CIDR subnets of your reverse proxies; their `X-Forwarded-For` names the client for the sign-in throttle |
 
 All data lives in the `presence-data` volume.
@@ -376,6 +377,10 @@ All data lives in the `presence-data` volume.
   (AES-256-GCM). They are never shown again once saved, nor written to the
   logs; posts follow no redirect. Backups carry the integrations (older
   backups still restore) and need the same secrets key to restore elsewhere.
+- **Daily backups.** The same archive as the Backup button, written once a day
+  to `BACKUP_DIR`, readable by the owner only (mode 600), never with the
+  secrets key. One that would not restore is not kept, so a broken store
+  cannot push the good copies out. Keep the key somewhere else too.
 
 ## Disclaimer
 

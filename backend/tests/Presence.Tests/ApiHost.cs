@@ -102,6 +102,7 @@ internal sealed class ApiHost : IAsyncDisposable
             FreeGamesPath = Path.Combine(directory, "free-games.json"),
             SecretsKeyPath = Path.Combine(directory, "secrets.key"),
             SessionsPath = Path.Combine(directory, "sessions.json"),
+            BackupDirectory = Path.Combine(directory, "backups"),
         };
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();

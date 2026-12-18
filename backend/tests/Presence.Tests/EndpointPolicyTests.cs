@@ -86,6 +86,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["GET /api/links/{id}"] = nameof(Role.Admin),
         ["DELETE /api/links/{id}"] = nameof(Role.Admin),
         ["GET /api/backup"] = nameof(Role.Admin),
+        ["GET /api/backup/scheduled"] = nameof(Role.Admin),
         ["POST /api/restore"] = nameof(Role.Admin),
         ["POST /api/setup/disclaimer"] = nameof(Role.Admin),
         ["POST /api/setup/complete"] = nameof(Role.Admin),

@@ -67,6 +67,9 @@ internal sealed record PresenceOptions
     /// <summary>Hashes of the login session tokens.</summary>
     public string SessionsPath { get; init; } = "/data/sessions.json";
 
+    /// <summary>Where the daily backups go; mount another disk here to survive losing the data volume.</summary>
+    public string BackupDirectory { get; init; } = "/data/backups";
+
     /// <summary>
     /// Initial state of the free-games auto-claim. Only used the first time —
     /// after that the toggle from the dashboard wins, and is kept on disk.
@@ -95,6 +98,7 @@ internal sealed record PresenceOptions
         StatsPath = lookup("STATS_PATH") ?? "/data/stats.json",
         CatalogPath = lookup("CATALOG_PATH") ?? "/data/app-catalog.json",
         FreeGamesPath = lookup("FREE_GAMES_PATH") ?? "/data/free-games.json",
+        BackupDirectory = lookup("BACKUP_DIR") ?? "/data/backups",
         DiscordWebhookUrl = WebhookUrl(lookup("DISCORD_WEBHOOK_URL")),
         SecretsKey = lookup("PRESENCE_SECRETS_KEY"),
         ResetAdminPassword = lookup("RESET_ADMIN_PASSWORD"),

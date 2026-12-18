@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, TriangleAlert, Upload } from "lucide-react";
 
-import { restoreBackup } from "@/lib/api";
+import { getScheduledBackups, restoreBackup, type ScheduledBackups } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { SettingsSection } from "@/components/settings-section";
 
 /**
@@ -20,7 +21,23 @@ export function BackupPanel({
   onError: (message: string) => void;
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
+  const [scheduled, setScheduled] = useState<ScheduledBackups | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getScheduledBackups().then(
+      (result) => {
+        if (!cancelled) setScheduled(result);
+      },
+      (err: unknown) => {
+        if (!cancelled) onError(err instanceof Error ? err.message : "Request failed");
+      },
+    );
+    return (): void => {
+      cancelled = true;
+    };
+  }, [onError]);
 
   async function restore(file: File): Promise<void> {
     if (
@@ -85,11 +102,33 @@ export function BackupPanel({
         </Button>
       </div>
 
+      {scheduled && <DailyBackupLine scheduled={scheduled} />}
+
       <p className="flex items-start gap-2 text-xs text-warning">
         <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
         The archive holds the accounts&apos; Steam refresh tokens and the integration secrets,
-        encrypted with the secrets key. Restoring on another server needs the same key.
+        encrypted with the secrets key, which no backup contains. Keep a copy of
+        PRESENCE_SECRETS_KEY, or of /data/secrets.key, away from this server: a restore needs it.
       </p>
     </SettingsSection>
+  );
+}
+
+/** When the newest daily backup ran, and how many the server keeps. */
+function DailyBackupLine({ scheduled }: { scheduled: ScheduledBackups }): React.JSX.Element {
+  const [newest] = scheduled.backups;
+  const place = <code className="text-foreground">{scheduled.directory}</code>;
+
+  return (
+    <p className="text-[13px] text-muted-foreground">
+      {newest ? (
+        <>
+          Daily backup: last <RelativeTime iso={newest.createdAt} now={new Date()} />,{" "}
+          {scheduled.backups.length} of {scheduled.kept} kept in {place}.
+        </>
+      ) : (
+        <>No daily backup yet: the first one runs shortly after Presence starts, in {place}.</>
+      )}
+    </p>
   );
 }

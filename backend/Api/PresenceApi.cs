@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.HostFiltering;
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Backups;
 using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
@@ -46,6 +47,8 @@ internal static class PresenceApi
             });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
+        services.AddSingleton(serviceProvider => new ScheduledBackups(
+            options, serviceProvider.GetRequiredService<TimeProvider>(), Log.ForContext<ScheduledBackups>()));
         services.AddSingleton(cipher);
 
         UserStore users = new(options.UsersPath, TimeProvider.System, Log.ForContext<UserStore>());
