@@ -184,7 +184,7 @@ volumes:
 Users, integrations and backup / restore live on the **Settings** page.
 
 Update with `docker compose pull && docker compose up -d`. Tags: `latest`
-follows `master`; `1.0.0`, `1.0` and `1` pin a version, its minor or its
+follows `master`; `1.1.0`, `1.1` and `1` pin a version, its minor or its
 major; `dev` follows `dev`; and `sha-<commit>` pins one build. What changed
 in each version is in [CHANGELOG.md](CHANGELOG.md), and Settings shows the
 version you run.
