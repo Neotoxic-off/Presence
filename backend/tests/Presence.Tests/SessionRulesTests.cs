@@ -60,7 +60,7 @@ public sealed class SessionRulesTests
     public void ReconnectDelay_TransientFailure_DoublesUpToFiveMinutes(int baseSeconds, int attempt, int expectedSeconds) =>
         Assert.Equal(
             TimeSpan.FromSeconds(expectedSeconds),
-            SessionRules.ReconnectDelay(TimeSpan.FromSeconds(baseSeconds), sessionConflict: false, attempt));
+            SessionRules.ReconnectDelay(TimeSpan.FromSeconds(baseSeconds), ReconnectReason.Transient, attempt));
 
     [Theory]
     [InlineData(false, false, false, false)]
@@ -78,7 +78,31 @@ public sealed class SessionRulesTests
     public void ReconnectDelay_SessionConflict_WaitsAtLeastFiveMinutes(int baseSeconds, int expectedSeconds) =>
         Assert.Equal(
             TimeSpan.FromSeconds(expectedSeconds),
-            SessionRules.ReconnectDelay(TimeSpan.FromSeconds(baseSeconds), sessionConflict: true, attempt: 1));
+            SessionRules.ReconnectDelay(TimeSpan.FromSeconds(baseSeconds), ReconnectReason.SessionConflict, attempt: 1));
+
+    [Theory]
+    [InlineData(EResult.RateLimitExceeded, true)]
+    [InlineData(EResult.AccountLoginDeniedThrottle, true)]
+    [InlineData(EResult.ServiceUnavailable, false)]
+    [InlineData(EResult.InvalidPassword, false)]
+    [InlineData(EResult.OK, false)]
+    public void IsLogonThrottled_OnlyWhenSteamLimitsLogons(EResult result, bool expected) =>
+        Assert.Equal(expected, SessionRules.IsLogonThrottled(result));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void ReconnectDelay_LogonThrottled_WaitsThirtyMinutesWhateverTheAttempt(int attempt) =>
+        Assert.Equal(
+            TimeSpan.FromMinutes(30),
+            SessionRules.ReconnectDelay(TimeSpan.FromSeconds(15), ReconnectReason.LogonThrottled, attempt));
+
+    [Theory]
+    [InlineData(nameof(ReconnectReason.Transient), 8)]
+    [InlineData(nameof(ReconnectReason.SessionConflict), 8)]
+    [InlineData(nameof(ReconnectReason.LogonThrottled), 30 * 60)]
+    public void MaxJitter_SpreadsThrottledAccountsOverHalfAnHour(string reason, int expectedSeconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), SessionRules.MaxJitter(Enum.Parse<ReconnectReason>(reason)));
 
     [Theory]
     [InlineData(0, EPersonaState.Online)]

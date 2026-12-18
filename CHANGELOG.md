@@ -18,6 +18,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
   at all, and a failed restore leaves the data folder as it was.
 - A game whose name lookup failed once (rate limit, timeout) no longer shows
   no name for good; the lookup is retried an hour later.
+- When Steam limits logons from this address (`RateLimitExceeded`,
+  `AccountLoginDeniedThrottle`), an account waits 30 to 60 minutes before
+  trying again instead of retrying every few minutes, which only extended the
+  limit, and sends one orange "Logons limited" alert per episode instead of a
+  red "Logon failed" on every retry.
+
+### Changed
+
+- SteamKit2 3.5.0, which fixes a crash or disconnect when several requests
+  are sent at once on an encrypted connection, as Presence does on every
+  logon. Serilog.AspNetCore 10.0.0.
 
 ## [1.0.0] - 2026-12-13
 

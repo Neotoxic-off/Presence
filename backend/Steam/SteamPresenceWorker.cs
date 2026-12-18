@@ -74,6 +74,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
     /// <summary>Set when the session drops itself to log on again with a renewed refresh token.</summary>
     private bool _logOnAgain;
     private bool _sessionConflict;
+    private bool _logonThrottled;
     private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
     private volatile bool _conflictEpisodeOpen;
     private volatile bool _recoveryPending;
@@ -365,6 +366,28 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
             fields: [("Reason", PresenceEmbeds.Humanize(result.ToString()))]);
     }
 
+    /// <summary>Steam limits logons from this address: warn once per episode, then wait it out quietly.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnLogonThrottled(EResult result)
+    {
+        _logonThrottled = true;
+        LastError = $"Steam is limiting logons ({result}), retrying in 30 to 60 minutes";
+        _logger.Warning("Steam is limiting logons: {Result}, retrying in 30 to 60 minutes", result);
+
+        // A healthy logon resets the attempts: 0 means the first refusal of this episode.
+        if (_reconnectAttempts > 0)
+        {
+            return;
+        }
+
+        _events.Add(_account.Username, "warning", $"Steam is limiting logons ({result}), retrying in 30 to 60 minutes");
+        NotifyEvent(
+            "Logons limited",
+            "Steam refused the logon for too many attempts from this address. Presence waits 30 to 60 minutes before trying again, nothing to do.",
+            DiscordNotifier.Orange,
+            fields: [("Reason", PresenceEmbeds.Humanize(result.ToString()))]);
+    }
+
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnLoggedOn(SteamUser.LoggedOnCallback callback)
     {
@@ -372,6 +395,12 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
         {
             OnSteamUnavailable(callback.Result);
             return; // DisconnectedCallback follows and retries with backoff
+        }
+
+        if (SessionRules.IsLogonThrottled(callback.Result))
+        {
+            OnLogonThrottled(callback.Result);
+            return; // DisconnectedCallback follows and waits the throttle out
         }
 
         if (callback.Result != EResult.OK)
@@ -1442,14 +1471,20 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
         }
         else
         {
-            // Transient failure (Steam down, rate-limited, CM dropped).
+            // Transient failure (Steam down, logons limited, CM dropped).
             _reconnectAttempts++;
             Status = WorkerStatus.Connecting;
         }
 
+        ReconnectReason reason = _sessionConflict ? ReconnectReason.SessionConflict
+            : _logonThrottled ? ReconnectReason.LogonThrottled
+            : ReconnectReason.Transient;
+        _logonThrottled = false; // the next refusal sets it again
+
         // Jitter so many accounts don't reconnect in lockstep (and look less botty).
-        TimeSpan delay = SessionRules.ReconnectDelay(_reconnectDelay, _sessionConflict, _reconnectAttempts)
-            + TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(0, 8000));
+        TimeSpan delay = SessionRules.ReconnectDelay(_reconnectDelay, reason, _reconnectAttempts)
+            + TimeSpan.FromMilliseconds(
+                RandomNumberGenerator.GetInt32(0, (int)SessionRules.MaxJitter(reason).TotalMilliseconds));
 
         _logger.Warning(
             "Disconnected, reconnecting in {Delay} (attempt {Attempt})", delay, _reconnectAttempts);
