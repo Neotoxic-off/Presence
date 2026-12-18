@@ -38,6 +38,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A notification an integration rate-limits (HTTP 429, as Discord does past
+  5 posts in 2 seconds to one webhook) is sent again after the wait the
+  service asks for, up to 3 times, instead of being lost. A wait over a
+  minute still fails the post.
 - A crash or a full disk while saving can no longer wipe the account list,
   a refresh token or the playtime stats: every file is written whole or not
   at all, and a failed restore leaves the data folder as it was.

@@ -151,6 +151,51 @@ public sealed class IntegrationDeliveryTests : IDisposable
         Assert.Equal((false, "HTTP 503"), (_store.LastDelivery(heartbeat.Id)?.Ok, _store.LastDelivery(heartbeat.Id)?.Error));
     }
 
+    [Fact]
+    public async Task SendAsync_WhenRateLimited_PostsAgainAfterTheWaitAndSucceeds()
+    {
+        Webhook discord = Add(WebhookKind.Discord, new(Url: DiscordUrl));
+        int calls = 0;
+        _http.Respond = _ => Interlocked.Increment(ref calls) == 1 ? RateLimited("0") : new HttpResponseMessage(HttpStatusCode.NoContent);
+
+        await _notifier.SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Gray)]);
+
+        Assert.Equal((2, true), (_http.Requests.Count, _store.LastDelivery(discord.Id)?.Ok));
+    }
+
+    [Fact]
+    public async Task SendAsync_WhenStillRateLimited_GivesUpAfterTheRetries()
+    {
+        Webhook discord = Add(WebhookKind.Discord, new(Url: DiscordUrl));
+        _http.Respond = _ => RateLimited("0");
+
+        await _notifier.SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Gray)]);
+
+        Assert.Equal((1 + DiscordNotifier.MaxRateLimitRetries, "HTTP 429"), (_http.Requests.Count, _store.LastDelivery(discord.Id)?.Error));
+    }
+
+    [Theory]
+    [InlineData(429, "30", 30.0)]
+    [InlineData(429, "Tue, 01 Dec 2026 12:00:10 GMT", 10.0)]
+    [InlineData(429, "Tue, 01 Dec 2026 11:59:00 GMT", 0.0)]
+    [InlineData(429, "61", null)]
+    [InlineData(429, null, null)]
+    [InlineData(503, "5", null)]
+    public void RetryAfterOf_WaitsWhatA429AsksWithinAMinute(int status, string? header, double? expectedSeconds)
+    {
+        using HttpResponseMessage response = new((HttpStatusCode)status);
+        response.Headers.TryAddWithoutValidation("Retry-After", header);
+
+        Assert.Equal(expectedSeconds, DiscordNotifier.RetryAfterOf(response, ManualClock.Start)?.TotalSeconds);
+    }
+
+    private static HttpResponseMessage RateLimited(string retryAfter)
+    {
+        HttpResponseMessage response = new(HttpStatusCode.TooManyRequests);
+        response.Headers.TryAddWithoutValidation("Retry-After", retryAfter);
+        return response;
+    }
+
     private Webhook Add(WebhookKind kind, WebhookSettings settings) =>
         _store.Add(kind, kind.ToString(), settings).Webhook ?? throw new InvalidOperationException("not added");
 }
