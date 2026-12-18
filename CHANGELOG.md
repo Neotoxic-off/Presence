@@ -11,6 +11,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Next.js 16.5.3, with the December 2026 security release (Image
   Optimization denial of service, among others).
 
+### Fixed
+
+- A crash or a full disk while saving can no longer wipe the account list,
+  a refresh token or the playtime stats: every file is written whole or not
+  at all, and a failed restore leaves the data folder as it was.
+- A game whose name lookup failed once (rate limit, timeout) no longer shows
+  no name for good; the lookup is retried an hour later.
+
 ## [1.0.0] - 2026-12-13
 
 First numbered version.
