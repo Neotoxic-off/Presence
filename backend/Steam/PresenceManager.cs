@@ -1151,12 +1151,35 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         return card with { Username = account.Username };
     }
 
-    public async Task StartAllAutoStartAsync(CancellationToken cancellationToken)
+    public Task StartAllAutoStartAsync(CancellationToken cancellationToken) =>
+        StartStaggeredAsync([.. _repository.GetAll().Where(account => account.AutoStart && account.AppId > 0)], cancellationToken);
+
+    /// <summary>
+    /// Starts every stopped account that has a game, spaced out like at
+    /// start-up; returns their names. The first starts before this returns,
+    /// the others in the background.
+    /// </summary>
+    public IReadOnlyList<string> StartAll(CancellationToken cancellationToken)
     {
-        IReadOnlyList<AccountRecord> accounts = _repository.GetAll();
+        List<AccountRecord> stopped = [.. _repository.GetAll().Where(account => account.AppId > 0 && !IsRunning(account.Username))];
+        StartStaggeredAsync(stopped, cancellationToken).LogFailure(_logger, "Starting every account failed");
+        return [.. stopped.Select(account => account.Username)];
+    }
+
+    /// <summary>Stops every running account; claim-only sessions finish their claim.</summary>
+    public async Task StopAllWorkersAsync()
+    {
+        foreach (string username in RunningUsernames)
+        {
+            await StopAsync(username).ConfigureAwait(false);
+        }
+    }
+
+    private async Task StartStaggeredAsync(IReadOnlyList<AccountRecord> accounts, CancellationToken cancellationToken)
+    {
         bool first = true;
 
-        foreach (AccountRecord account in accounts.Where(account => account.AutoStart && account.AppId > 0))
+        foreach (AccountRecord account in accounts)
         {
             if (!first)
             {
