@@ -184,7 +184,9 @@ internal static class AccountEndpoints
             await links.ForgetAsync(username).ConfigureAwait(false);
             await credentials.RemoveAsync(username).ConfigureAwait(false);
             return Results.NoContent();
-        }).RequireRole(Role.Admin);
+        })
+        .RequireRole(Role.Admin)
+        .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
         group.MapPost("/{username}/start", (
             string username,

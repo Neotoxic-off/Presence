@@ -67,7 +67,10 @@ internal static class WebhookEndpoints
 {
     public static void MapWebhookEndpoints(this WebApplication app)
     {
-        RouteGroupBuilder group = app.MapGroup("/api/settings/webhooks").RequireRole(Role.Admin);
+        // A leaked token must not add a webhook that outlives it and carries chat text out.
+        RouteGroupBuilder group = app.MapGroup("/api/settings/webhooks")
+            .RequireRole(Role.Admin)
+            .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
         // Role: Admin. Lists the integrations, hints only.
         group.MapGet("/", (WebhookStore webhooks) => Results.Ok(webhooks.GetAll().Select(WebhookDto.From)));

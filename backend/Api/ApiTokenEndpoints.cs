@@ -126,8 +126,9 @@ internal static class ApiTokenEndpoints
     }
 
     /// <summary>
-    /// For what must never be done with a token: managing tokens, users and
-    /// backups. A token could otherwise mint a password or a session that outlives it.
+    /// For what must never be done with a token: managing tokens, users, backups
+    /// and integrations, linking an account, deleting one. A token could otherwise
+    /// mint a password, a session or a webhook that outlives it.
     /// </summary>
     internal static async ValueTask<object?> SessionOnlyAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
         SessionAuthenticationHandler.IsApiToken(context.HttpContext.User)
