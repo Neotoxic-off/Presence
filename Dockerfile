@@ -3,7 +3,7 @@
 
 # The publish output is portable IL, so it builds natively even for an arm64
 # image: the .NET SDK is unreliable under QEMU emulation.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS backend-build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS backend-build
 WORKDIR /src
 COPY backend/Presence.csproj backend/packages.lock.json ./
 RUN dotnet restore --locked-mode
