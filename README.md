@@ -369,6 +369,8 @@ All data lives in the `presence-data` volume.
 - **Push.** Push subscriptions and the push signing key are encrypted at rest.
   Pushes go only to the browser push services (Google, Mozilla, Microsoft,
   Apple) and carry the title and account name only.
+- **No root.** The container runs as the unprivileged `app` user (uid 1654);
+  it starts as root only to hand `/data` and `BACKUP_DIR` to that user.
 - **QR only.** Accounts are added only by QR code, approved in the owner's
   Steam mobile app: a leaked password cannot put an account into Presence.
 - **Secrets at rest.** Refresh tokens and integration secrets (webhook URLs,

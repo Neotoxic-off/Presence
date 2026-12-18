@@ -30,7 +30,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY --from=frontend-build /usr/local/bin/node /usr/local/bin/node
 COPY --from=backend-build /out ./backend
-COPY --from=frontend-build /app/.next/standalone ./frontend
+# The app user owns the frontend: Next.js writes its image cache under .next/cache.
+COPY --from=frontend-build --chown=app:app /app/.next/standalone ./frontend
 COPY --from=frontend-build /app/.next/static ./frontend/.next/static
 # The standalone server serves public/ only when it is copied next to it: service worker and app icons.
 COPY --from=frontend-build /app/public ./frontend/public
@@ -40,7 +41,8 @@ COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 EXPOSE 1010
 VOLUME /data
 
+# Through the frontend's proxy to the backend: a hung backend turns the container unhealthy.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD wget -q --spider http://127.0.0.1:1010/login || exit 1
+    CMD wget -q --spider http://127.0.0.1:1010/api/health || exit 1
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

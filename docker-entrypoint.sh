@@ -3,6 +3,18 @@
 # dies, and SIGTERM / SIGINT reach both, so the backend's stop hooks flush stats.
 set -u
 
+# Started as root only to hand the data to the app user (images up to 1.0.0
+# ran as root, so an existing volume belongs to root), then runs as that user.
+# `su -p` keeps the environment and execs, so this script stays PID 1.
+if [ "$(id -u)" -eq 0 ]; then
+  backup_dir=${BACKUP_DIR:-/data/backups}
+  chown -R app:app /data || echo "Presence: could not hand /data to the app user; saving may fail" >&2
+  mkdir -p "$backup_dir" && chown -R app:app "$backup_dir" ||
+    echo "Presence: could not hand $backup_dir to the app user; daily backups may fail" >&2
+  export HOME=/home/app
+  exec su -p -s /bin/sh app -c "exec $0"
+fi
+
 (cd /app/backend && ASPNETCORE_URLS=http://127.0.0.1:1011 exec dotnet Presence.dll) &
 backend=$!
 (cd /app/frontend && BACKEND_URL=http://127.0.0.1:1011 HOSTNAME=0.0.0.0 PORT=1010 exec node --import ./socket-address.ts server.js) &

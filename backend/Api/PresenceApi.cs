@@ -209,5 +209,9 @@ internal static class PresenceApi
         app.MapApiTokenEndpoints();
         app.MapAuditEndpoints();
         app.MapMetricsEndpoints();
+
+        // Anonymous, for the container healthcheck: says only that the backend
+        // answers, never the version, which would let a scanner match advisories.
+        app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
     }
 }
