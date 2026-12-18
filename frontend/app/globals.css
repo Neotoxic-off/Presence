@@ -283,6 +283,11 @@
   scroll-snap-align: start;
 }
 
+/* A row paged by arrows needs no scrollbar; wheel, touch and keys still scroll it. */
+.shelf-row.shelf-row-paged {
+  scrollbar-width: none;
+}
+
 /* Arrow paging glides, unless the visitor asked for less motion. */
 @media (prefers-reduced-motion: no-preference) {
   .shelf-row {
