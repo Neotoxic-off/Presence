@@ -1,0 +1,32 @@
+# Weekly update PRs into dev, grouped per ecosystem; never merged automatically.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories: ["/backend", "/backend/tests/Presence.Tests"]
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      nuget:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /frontend
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]

@@ -5,8 +5,8 @@
 # image: the .NET SDK is unreliable under QEMU emulation.
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS backend-build
 WORKDIR /src
-COPY backend/Presence.csproj .
-RUN dotnet restore
+COPY backend/Presence.csproj backend/packages.lock.json ./
+RUN dotnet restore --locked-mode
 COPY backend/ .
 # The version the app shows: CI passes the VERSION file on master, "dev" elsewhere.
 # Not named VERSION: MSBuild reads environment variables as properties, case-insensitively,
