@@ -264,6 +264,26 @@ public sealed class WebhookFormatTests
         _ => [],
     };
 
+    [Fact]
+    public void Format_OfAHeartbeat_PostsOneEmptyPingWhateverTheEmbeds()
+    {
+        OutboundRequest request = Assert.Single(Format(WebhookKind.Heartbeat, Rich, Simple));
+
+        Assert.Equal(new OutboundRequest(new Uri("https://example.test/hook"), string.Empty), request);
+    }
+
+    [Theory]
+    [InlineData("https://hc-ping.com/abc", null)]
+    [InlineData("http://kuma.lan:3001/api/push/abc", null)]
+    [InlineData("https://localhost/ping", HeartbeatWebhook.UrlError)]
+    [InlineData("ftp://hc-ping.com/abc", HeartbeatWebhook.UrlError)]
+    public void Problem_OfAHeartbeat_AcceptsAWebUrlOnly(string url, string? expected) =>
+        Assert.Equal(expected, WebhookServices.Of(WebhookKind.Heartbeat).Problem(new(Url: url)));
+
+    [Fact]
+    public void Hint_OfAHeartbeat_ShowsTheHostOnly() =>
+        Assert.Equal("hc-ping.com", WebhookServices.Of(WebhookKind.Heartbeat).Hint(new(Url: "https://hc-ping.com/secret-uuid")));
+
     private static IReadOnlyList<OutboundRequest> Format(WebhookKind kind, params DiscordNotifier.Embed[] embeds) =>
         WebhookServices.Of(kind).Format(
             embeds,

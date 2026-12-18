@@ -20,6 +20,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   in-game hours the account's behavior profile gives over the next days.
 - Every row under "needs you" on Home has a button: Re-link for a bad token,
   Start again for a worker in error, else Health.
+- Heartbeat integration: Presence posts to an uptime monitor's ping URL
+  (Healthchecks.io, Uptime Kuma, Better Stack) every 5 minutes, so you hear
+  when Presence itself stops. It gets no notification.
 
 ### Security
 

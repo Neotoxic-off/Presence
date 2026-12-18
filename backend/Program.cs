@@ -2,6 +2,7 @@ using Presence.Accounts;
 using Presence.Api;
 using Presence.Backups;
 using Presence.Configuration;
+using Presence.Notifications;
 using Presence.Security;
 using Presence.Steam;
 using Presence.Steam.Activity;
@@ -108,6 +109,7 @@ internal static class Program
                 _ = manager.StartAndAnnounceAsync(app.Lifetime.ApplicationStopping);
                 _ = manager.RunDailyRecapLoopAsync(app.Lifetime.ApplicationStopping);
                 _ = app.Services.GetRequiredService<ScheduledBackups>().RunAsync(manager.FlushStats, app.Lifetime.ApplicationStopping);
+                _ = app.Services.GetRequiredService<DiscordNotifier>().RunHeartbeatsAsync(app.Lifetime.ApplicationStopping);
                 _ = freeGames.RunAsync(app.Lifetime.ApplicationStopping);
                 _ = freeDlc.RunAsync(() => freeGames.AutoClaim, app.Lifetime.ApplicationStopping);
                 _ = app.Services.GetRequiredService<PicsPromoWatcher>().RunAsync(app.Lifetime.ApplicationStopping);

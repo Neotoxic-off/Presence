@@ -308,6 +308,7 @@ export const INTEGRATION_KINDS = [
   "gotify",
   "pushover",
   "generic",
+  "heartbeat",
 ] as const;
 
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];

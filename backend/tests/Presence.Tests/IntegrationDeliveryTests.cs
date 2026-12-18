@@ -19,6 +19,7 @@ public sealed class IntegrationDeliveryTests : IDisposable
     private const string NtfyToken = "tk_ntfy-secret";
     private const string PushoverToken = "azGDORePK8gMaC0QOYAMyEEuzJnyUi";
     private const string UserKey = "uQiRzpo4DXghDmr9QzzfQu27cmVRsG";
+    private const string HeartbeatUrl = "https://hc-ping.com/heartbeat-secret";
 
     private readonly string _directory = Directory.CreateTempSubdirectory("presence-integrations-").FullName;
     private readonly StubHttp _http = new(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
@@ -122,6 +123,32 @@ public sealed class IntegrationDeliveryTests : IDisposable
             Assert.DoesNotContain(secret, logged, StringComparison.Ordinal);
             Assert.DoesNotContain(secret, statuses, StringComparison.Ordinal);
         });
+    }
+
+    [Fact]
+    public async Task SendAsync_SkipsHeartbeats()
+    {
+        _ = Add(WebhookKind.Discord, new(Url: DiscordUrl));
+        _ = Add(WebhookKind.Heartbeat, new(Url: HeartbeatUrl));
+
+        await _notifier.SendAsync([new DiscordNotifier.Embed("T", "D", DiscordNotifier.Gray)]);
+
+        Assert.Equal([DiscordUrl], _http.Requests.Select(request => request.Uri?.ToString()));
+    }
+
+    [Fact]
+    public async Task PingHeartbeatsAsync_PingsEachEnabledHeartbeatOnlyAndKeepsItsStatus()
+    {
+        _ = Add(WebhookKind.Discord, new(Url: DiscordUrl));
+        Webhook heartbeat = Add(WebhookKind.Heartbeat, new(Url: HeartbeatUrl));
+        Webhook off = Add(WebhookKind.Heartbeat, new(Url: "https://hc-ping.com/off"));
+        _ = _store.Update(off.Id, off.Name, enabled: false);
+        _http.Respond = _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        await _notifier.PingHeartbeatsAsync();
+
+        Assert.Equal([HeartbeatUrl], _http.Requests.Select(request => request.Uri?.ToString()));
+        Assert.Equal((false, "HTTP 503"), (_store.LastDelivery(heartbeat.Id)?.Ok, _store.LastDelivery(heartbeat.Id)?.Error));
     }
 
     private Webhook Add(WebhookKind kind, WebhookSettings settings) =>
