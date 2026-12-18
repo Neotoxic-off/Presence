@@ -13,6 +13,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   another disk there to survive losing the volume). Readable by the owner
   only, never with the secrets key, and one that would not restore is not
   kept. Settings → Backup shows the last one.
+- Start all and Stop all on the Accounts page. Start all starts every stopped
+  account that has a game, a few seconds apart like at start-up, since Steam
+  limits logons from one address.
 - A notification, in the bell or as a push, opens the account on the tab
   where its fix or its detail is (Health for a failed logon, Security for a
   new sign-in, and so on), not on its overview.

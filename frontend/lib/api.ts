@@ -758,6 +758,18 @@ export async function stopAccount(username: string): Promise<void> {
   );
 }
 
+const isStarting: Guard<{ starting: string[] }> = objectOf({ starting: arrayOf(isString) });
+
+/** Starts every stopped account that has a game, spaced out like at start-up; returns their names. */
+export async function startAllAccounts(): Promise<string[]> {
+  const response = await ensureOk(await fetch(`${BASE}/start-all`, { method: "POST" }));
+  return (await readJson(response, isStarting)).starting;
+}
+
+export async function stopAllAccounts(): Promise<void> {
+  await ensureOk(await fetch(`${BASE}/stop-all`, { method: "POST" }));
+}
+
 export async function pauseAccount(username: string): Promise<void> {
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/pause`, {

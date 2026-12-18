@@ -213,6 +213,18 @@ internal static class AccountEndpoints
             return manager.IsClaiming(username) ? Results.Conflict(new { error = ClaimingNow }) : Results.NotFound();
         }).RequireRole(Role.Operator);
 
+        // Spaced out like at start-up: Steam limits logons from one address.
+        group.MapPost("/start-all", (PresenceManager manager, IHostApplicationLifetime lifetime) =>
+            Results.Accepted(value: new { starting = manager.StartAll(lifetime.ApplicationStopping) }))
+            .RequireRole(Role.Operator);
+
+        group.MapPost("/stop-all", async (PresenceManager manager) =>
+            {
+                await manager.StopAllWorkersAsync().ConfigureAwait(false);
+                return Results.NoContent();
+            })
+            .RequireRole(Role.Operator);
+
         group.MapPost("/{username}/stop", async (string username, PresenceManager manager) =>
             await manager.StopAsync(username).ConfigureAwait(false) ? Results.Ok() : Results.NotFound())
             .RequireRole(Role.Operator);
