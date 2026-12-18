@@ -49,6 +49,9 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["POST /api/users/bootstrap"] = Anonymous,
         ["POST /api/auth/logout"] = RoleAuthorization.SignedInPolicy,
         ["GET /api/auth/me"] = RoleAuthorization.SignedInPolicy,
+        ["GET /api/auth/sessions/"] = RoleAuthorization.SignedInPolicy,
+        ["DELETE /api/auth/sessions/{id}"] = RoleAuthorization.SignedInPolicy,
+        ["POST /api/auth/sessions/revoke-others"] = RoleAuthorization.SignedInPolicy,
         ["POST /api/auth/password"] = RoleAuthorization.SignedInPolicy,
 
         ["GET /api/accounts/stream"] = nameof(Role.Visitor),

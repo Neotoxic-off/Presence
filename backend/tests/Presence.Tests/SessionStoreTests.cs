@@ -43,6 +43,57 @@ public sealed class SessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void ListFor_ShowsTheUsersLiveSessionsNewestFirstWithTheCurrentOneMarked()
+    {
+        SessionStore store = Open();
+        string older = store.Create(_user, "Firefox");
+        _clock.Advance(TimeSpan.FromHours(1));
+        string current = store.Create(_user, new string('x', SessionStore.MaxDeviceLength + 5));
+        UserRecord other = _users.Add("other", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: false).User
+            ?? throw new InvalidOperationException("user not added");
+        store.Create(other, "Chrome");
+
+        IReadOnlyList<SessionView> sessions = store.ListFor(_user.Id, current);
+
+        Assert.Equal(
+            [(new string('x', SessionStore.MaxDeviceLength), true, ManualClock.Start.AddHours(1)), ("Firefox", false, ManualClock.Start)],
+            sessions.Select(session => (session.Device, session.Current, session.CreatedAt)));
+        Assert.NotNull(store.Resolve(older));
+    }
+
+    [Fact]
+    public void RevokeById_EndsThatSessionOfTheUserOnly()
+    {
+        SessionStore store = Open();
+        string kept = store.Create(_user);
+        string ended = store.Create(_user);
+        string id = store.ListFor(_user.Id, ended).Single(session => session.Current).Id;
+
+        bool foreign = store.RevokeById("someone-else", id);
+        bool revoked = store.RevokeById(_user.Id, id);
+
+        Assert.Equal((false, true), (foreign, revoked));
+        Assert.Equal((true, false), (store.Resolve(kept) is not null, store.Resolve(ended) is not null));
+    }
+
+    [Fact]
+    public void RevokeOthersOf_KeepsThisSessionAndOtherUsers()
+    {
+        SessionStore store = Open();
+        string current = store.Create(_user);
+        string other = store.Create(_user);
+        UserRecord someoneElse = _users.Add("other", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: false).User
+            ?? throw new InvalidOperationException("user not added");
+        string theirs = store.Create(someoneElse);
+
+        store.RevokeOthersOf(_user.Id, current);
+
+        Assert.Equal(
+            (true, false, true),
+            (store.Resolve(current) is not null, store.Resolve(other) is not null, store.Resolve(theirs) is not null));
+    }
+
+    [Fact]
     public void Revoke_EndsTheSession()
     {
         SessionStore store = Open();

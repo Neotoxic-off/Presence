@@ -191,6 +191,7 @@ internal static class PresenceApi
         app.UseAuthorization();
 
         app.MapAuthEndpoints();
+        app.MapSessionEndpoints();
         app.MapUserEndpoints();
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();

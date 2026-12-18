@@ -71,6 +71,9 @@ internal static class AuthEndpoints
             .RequireSignedIn();
     }
 
+    /// <summary>The browser's User-Agent, forwarded by the frontend's sign-in route: the label of the new session.</summary>
+    public static string? DeviceOf(HttpRequest http) => http.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null;
+
     public static string UserIdOf(ClaimsPrincipal principal) =>
         principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
@@ -104,7 +107,7 @@ internal static class AuthEndpoints
         }
 
         throttle.RecordSuccess(username);
-        return Results.Ok(new { token = sessions.Create(user), user.MustChangePassword });
+        return Results.Ok(new { token = sessions.Create(user, DeviceOf(http)), user.MustChangePassword });
     }
 
     /// <summary>Internal so a test can land a credential change between the session check and this handler.</summary>

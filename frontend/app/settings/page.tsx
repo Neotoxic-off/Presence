@@ -8,6 +8,7 @@ import { AuditPanel } from "@/components/audit-panel";
 import { BackupPanel } from "@/components/backup-panel";
 import { ErrorBanner } from "@/components/error-banner";
 import { IntegrationsPanel } from "@/components/integrations-panel";
+import { SessionsPanel } from "@/components/sessions-panel";
 import { useCan, useMe } from "@/components/session-gate";
 import { UsersPanel } from "@/components/users-panel";
 
@@ -32,6 +33,7 @@ export default function SettingsPage(): React.JSX.Element {
 
         {isAdmin && <UsersPanel />}
         {isAdmin && <AuditPanel />}
+        <SessionsPanel />
         <ApiTokensPanel />
         {isAdmin && <IntegrationsPanel />}
         {isAdmin && <BackupPanel onError={setError} />}

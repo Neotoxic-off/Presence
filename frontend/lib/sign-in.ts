@@ -33,6 +33,8 @@ export async function signInThrough(
       headers: {
         "Content-Type": "application/json",
         "X-Presence-Client-Ip": clientAddressOf(request.headers),
+        // The new session's label in Settings → Signed in.
+        ...userAgentOf(request.headers),
       },
       body: JSON.stringify(credentials),
       cache: "no-store",
@@ -92,4 +94,9 @@ export async function fieldsOf(
     fields[name] = value;
   }
   return fields;
+}
+
+function userAgentOf(headers: Headers): Record<string, string> {
+  const agent = headers.get("user-agent");
+  return agent ? { "User-Agent": agent } : {};
 }

@@ -262,6 +262,35 @@ public sealed class AuthEndpointsTests : ApiTest
         }
     }
 
+    [Fact]
+    public async Task Sessions_ListTheDeviceOfEachSignInAndEndOneById()
+    {
+        string phone = await TokenAsync("Phone/1.0");
+        HttpClient desk = Host.SignedIn(await TokenAsync("Desk/2.0"));
+
+        using HttpResponseMessage list = await desk.GetAsync(new Uri("/api/auth/sessions", UriKind.Relative));
+        string phoneId = (await JsonOf(list)).EnumerateArray()
+            .Single(session => session.GetProperty("device").GetString() == "Phone/1.0")
+            .GetProperty("id").GetString() ?? string.Empty;
+        using HttpResponseMessage revoked = await desk.DeleteAsync(new Uri($"/api/auth/sessions/{phoneId}", UriKind.Relative));
+        using HttpResponseMessage phoneAfter = await Host.SignedIn(phone).GetAsync(new Uri("/api/accounts", UriKind.Relative));
+
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.Unauthorized), (revoked.StatusCode, phoneAfter.StatusCode));
+    }
+
+    /// <summary>Signs Admin-1 in from a browser that sends <paramref name="userAgent"/>.</summary>
+    private async Task<string> TokenAsync(string userAgent)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { username = "Admin-1", password = ApiHost.Password }),
+        };
+        request.Headers.Add(AuthEndpoints.ClientAddressHeader, ClientA);
+        request.Headers.UserAgent.ParseAdd(userAgent);
+        using HttpResponseMessage response = await Host.Anonymous().SendAsync(request);
+        return (await JsonOf(response)).GetProperty("token").GetString() ?? string.Empty;
+    }
+
     private async Task<HttpResponseMessage> LoginAsync(string username, string password, string clientAddress)
     {
         using HttpRequestMessage request = new(HttpMethod.Post, "/api/auth/login")
