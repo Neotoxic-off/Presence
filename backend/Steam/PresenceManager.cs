@@ -136,7 +136,7 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
         _notifier = notifier;
         string dataDir = Path.GetDirectoryName(options.StatsPath) ?? "/data";
         _gameNames = new GameNameResolver(
-            Path.Combine(dataDir, "gamenames.json"), httpClientFactory.CreateClient(), logger);
+            Path.Combine(dataDir, "gamenames.json"), httpClientFactory.CreateClient(), clock, logger);
         _events = new EventLog(Path.Combine(dataDir, "events.json"), clock, logger);
         ClaimSessionFactory = CreateClaimSession;
     }

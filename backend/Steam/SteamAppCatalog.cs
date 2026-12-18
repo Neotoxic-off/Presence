@@ -337,8 +337,7 @@ internal sealed class SteamAppCatalog(
                 Directory.CreateDirectory(directory);
             }
 
-            using FileStream stream = File.Create(cachePath);
-            JsonSerializer.Serialize(stream, cache, JsonOptions);
+            AtomicFile.Write(cachePath, JsonSerializer.SerializeToUtf8Bytes(cache, JsonOptions));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

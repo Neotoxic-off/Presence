@@ -202,9 +202,9 @@ internal sealed class JsonFileAccountRepository : IAccountRepository
                 Directory.CreateDirectory(directory);
             }
 
-            string json = JsonSerializer.Serialize(
+            byte[] json = JsonSerializer.SerializeToUtf8Bytes(
                 _accounts.Values.OrderBy(account => account.Username), AccountStoreFile.JsonOptions);
-            File.WriteAllText(_path, json);
+            AtomicFile.Write(_path, json);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
