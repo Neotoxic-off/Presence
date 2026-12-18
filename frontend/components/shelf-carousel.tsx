@@ -47,7 +47,12 @@ export function ShelfCarousel({ label, children }: ShelfCarouselProps): React.JS
 
   return (
     <div className="group/carousel relative">
-      <ul id={listId} ref={listRef} aria-label={label} className="shelf-row items-start">
+      <ul
+        id={listId}
+        ref={listRef}
+        aria-label={label}
+        className="shelf-row shelf-row-paged items-start"
+      >
         {children}
       </ul>
       <CarouselArrow
