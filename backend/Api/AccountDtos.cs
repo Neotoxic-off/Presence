@@ -1,3 +1,4 @@
+using System.Globalization;
 using Presence.Accounts;
 using Presence.Steam;
 using Presence.Steam.Insights;
@@ -37,7 +38,9 @@ internal sealed record AccountDto(
     bool IncludeMessageText,
     // "Label: detail" of each account check to fix; the account page shows the whole checklist.
     // Sensitive like the checklist's details: a Visitor-scoped account list should leave it out.
-    IReadOnlyList<string> ChecklistToFix)
+    IReadOnlyList<string> ChecklistToFix,
+    // App id → end of its refund window (bought in the last 14 days): idling it past 2 h ends the refund.
+    IReadOnlyDictionary<string, DateTimeOffset> RefundableUntil)
 {
     public static AccountDto From(AccountRecord account, AccountSnapshot snapshot) => new(
         account.Username,
@@ -70,7 +73,9 @@ internal sealed record AccountDto(
         snapshot.CardDrops,
         account.OnlineStatus,
         account.IncludeMessageText,
-        AccountChecklist.ToFix(snapshot.Health));
+        AccountChecklist.ToFix(snapshot.Health),
+        (snapshot.RefundableUntil ?? new Dictionary<uint, DateTimeOffset>())
+            .ToDictionary(app => app.Key.ToString(CultureInfo.InvariantCulture), app => app.Value));
 }
 
 /// <summary>Pins the achievement to chase, or clears it when the name is empty.</summary>

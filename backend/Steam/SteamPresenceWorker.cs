@@ -167,6 +167,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
             wait => Task.Delay(wait),
             logger);
         _library = new AccountLibrary(ReadOwnedAppsAsync);
+        _purchases = new RecentPurchases(clock);
         _store = new LiveStoreSession(_client, _library, logger);
         _licenseClaimer = new VerifiedLicenseClaimer(_library, ClaimOneAsync, wait => Task.Delay(wait));
         _farmer = new CardFarmer(this, _appsGate, (wait, token) => Task.Delay(wait, token), logger);
@@ -1661,6 +1662,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
 
     /// <summary>Keys, pending items, card-drop and message pings; null in a claim-only session.</summary>
     private readonly AccountActivity? _activity;
+    private readonly RecentPurchases _purchases;
 
     /// <summary>Null until logged on, like <see cref="Live"/>.</summary>
     public IAccountActivity? Activity => Live is null ? null : _activity;
@@ -1712,6 +1714,12 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
         uint[] packages = [.. callback.LicenseList.Select(license => license.PackageID)];
         _storeClaimer.SetOwnedPackages(packages);
         _library.SetOwnedPackages(packages);
+
+        PaidLicense[] paid = [.. callback.LicenseList
+            .Where(license => RecentPurchases.IsPaid(license.PaymentMethod))
+            .Select(license => new PaidLicense(license.PackageID, new DateTimeOffset(DateTime.SpecifyKind(license.TimeCreated, DateTimeKind.Utc))))];
+        // Off the callback thread: the PICS request awaits a Steam job this thread completes.
+        Task.Run(() => _purchases.UpdateAsync(paid, _store)).LogFailure(_logger, "Reading recent purchases failed");
 
         if (!_firstLicenseListSeen && FirstLogon is { } firstLogon)
         {
@@ -1769,6 +1777,9 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
 
     /// <summary>Games still dropping cards at the last badges read; null until read.</summary>
     public IReadOnlyList<CardDropGame>? CardDrops => _farmer.CardDrops;
+
+    /// <summary>App id → end of its refund window, for games bought in the last 14 days.</summary>
+    public IReadOnlyDictionary<uint, DateTimeOffset> RefundableUntil => _purchases.RefundableUntil;
 
     bool ICardFarmSession.KeepFarming => _account.FarmCards && _running;
 

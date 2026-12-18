@@ -167,6 +167,8 @@ export interface Account {
   includeMessageText: boolean;
   /** "Label: detail" of each account check to fix; the account page has the whole checklist. */
   checklistToFix: string[];
+  /** App id → ISO end of its refund window, for games bought in the last 14 days. */
+  refundableUntil: Record<string, string>;
 }
 
 /** Each field stays null until Steam has sent it this run. */
@@ -474,6 +476,7 @@ const isAccount = objectOf<Account>({
   ),
   includeMessageText: isBoolean,
   checklistToFix: arrayOf(isString),
+  refundableUntil: recordOf(isString),
 });
 
 /**

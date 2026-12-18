@@ -78,7 +78,9 @@ internal sealed record AccountSnapshot(
     TokenHealth Token,
     AccountHealth? Health,
     // Games still dropping trading cards; null until card farming read the badges.
-    IReadOnlyList<CardDropGame>? CardDrops = null);
+    IReadOnlyList<CardDropGame>? CardDrops = null,
+    // App id → end of its refund window; empty without a live session.
+    IReadOnlyDictionary<uint, DateTimeOffset>? RefundableUntil = null);
 
 /// <summary>
 /// Starts, stops and tracks one <see cref="SteamPresenceWorker"/> per account.
@@ -431,7 +433,8 @@ internal sealed class PresenceManager : IDisposable, IFreeLicenseClaimer, IAvata
             BuildAchievementProgress(worker, account.PinnedAchievement),
             GetTokenHealth(username),
             worker?.Health,
-            worker?.CardDrops);
+            worker?.CardDrops,
+            worker?.RefundableUntil);
     }
 
     /// <summary>
