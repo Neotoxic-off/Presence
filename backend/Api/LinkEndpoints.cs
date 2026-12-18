@@ -16,7 +16,9 @@ internal static class LinkEndpoints
     public static void MapLinkEndpoints(this WebApplication app)
     {
         // Not under /api/accounts: an account named "link" would lose its own routes.
-        RouteGroupBuilder group = app.MapGroup("/api/links").RequireRole(Role.Admin);
+        RouteGroupBuilder group = app.MapGroup("/api/links")
+            .RequireRole(Role.Admin)
+            .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
         // Role: Admin: adds an account, or with a username re-links it (same SteamID only).
         group.MapPost("/", async (LinkRequest? request, HttpContext http, QrLinkSessions links) =>

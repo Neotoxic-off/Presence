@@ -328,9 +328,9 @@ curl -H "Authorization: Bearer prs_..." http://<host>:1010/api/accounts
 
 A token acts with the lower of its role and its owner's current role. It stops
 working when it expires, is revoked, or its owner changes or resets their
-password, changes role or is deleted. A token cannot manage tokens, users or
-backups, nor change a password: those need a browser session. Visitors get no
-tokens.
+password, changes role or is deleted. A token cannot manage tokens, users,
+backups or integrations, link or delete an account, nor change a password:
+those need a browser session. Visitors get no tokens.
 
 ![API tokens on the Settings page](docs/screenshots/api-tokens.png)
 

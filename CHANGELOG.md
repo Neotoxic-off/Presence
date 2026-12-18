@@ -10,6 +10,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Next.js 16.5.3, with the December 2026 security release (Image
   Optimization denial of service, among others).
+- API tokens can no longer manage integrations (webhooks), link an account
+  by QR code or delete an account: those need a browser session. A leaked
+  Admin token could otherwise add a webhook that outlives it and sends Steam
+  chat text out. **Breaking** for scripts that used a token for these.
 
 ### Fixed
 
