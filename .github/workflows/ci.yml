@@ -31,6 +31,8 @@ jobs:
             echo "::error file=CHANGELOG.md::no '## [$version] - <date>' section for VERSION $version"
             exit 1
           fi
+      - name: Restore (locked)
+        run: dotnet restore backend/tests/Presence.Tests --locked-mode
       - name: Format
         run: |
           dotnet format backend/Presence.csproj --verify-no-changes
@@ -51,8 +53,25 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run lint
       - run: npm test
+
+  # A pull request builds the image without pushing it: a broken Dockerfile or
+  # restore shows up before the merge, not on dev.
+  image-check:
+    needs: [backend, frontend]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha
 
   # Publishes ghcr.io/neotoxic-off/presence: `latest` plus the VERSION file as
   # `1.2.3`, `1.2` and `1` from master, `dev` from dev, and `sha-<commit>` for each push.

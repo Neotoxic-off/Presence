@@ -12,6 +12,8 @@
     <!-- Shown in the app; the Docker build overrides it with the VERSION file. -->
     <InformationalVersion>dev</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- packages.lock.json pins every transitive package; CI and the image restore in locked mode. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>
