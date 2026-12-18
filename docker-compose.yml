@@ -23,10 +23,13 @@ services:
       - STATS_PATH
       - CATALOG_PATH
       - FREE_GAMES_PATH
+      - BACKUP_DIR
     ports:
       - "${PRESENCE_PORT:-1010}:1010"
     volumes:
       - presence-data:/data
+      # Daily backups on another disk (set BACKUP_DIR=/backups):
+      # - /mnt/nas/presence:/backups
     logging: *logging
 
 volumes:

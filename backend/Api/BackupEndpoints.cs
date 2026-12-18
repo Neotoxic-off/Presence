@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Mvc;
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Backups;
 using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
@@ -54,6 +55,31 @@ internal static class BackupEndpoints
         };
     }
 
+    /// <summary>Zips the known files and the refresh tokens into <paramref name="destination"/>, left open.</summary>
+    internal static void WriteArchive(Stream destination, PresenceOptions options)
+    {
+        using ZipArchive archive = new(destination, ZipArchiveMode.Create, leaveOpen: true);
+
+        foreach ((string name, string path) in FileMap(options))
+        {
+            if (File.Exists(path))
+            {
+                archive.CreateEntryFromFile(path, name);
+            }
+        }
+
+        if (Directory.Exists(options.TokenDirectory))
+        {
+            foreach (string path in Directory.GetFiles(options.TokenDirectory, "*.token"))
+            {
+                archive.CreateEntryFromFile(path, TokensEntryPrefix + Path.GetFileName(path));
+            }
+        }
+    }
+
+    /// <summary>Why a restore would refuse <paramref name="zip"/>, or null when it would accept it.</summary>
+    internal static string? ArchiveProblem(Stream zip, PresenceOptions options) => Plan(zip, options).Error;
+
     public static void MapBackupEndpoints(this WebApplication app)
     {
         app.MapGet("/api/backup", (PresenceOptions options, PresenceManager manager) =>
@@ -62,32 +88,22 @@ internal static class BackupEndpoints
             manager.FlushStats();
 
             MemoryStream buffer = new();
-
-            using (ZipArchive archive = new(buffer, ZipArchiveMode.Create, leaveOpen: true))
-            {
-                foreach ((string name, string path) in FileMap(options))
-                {
-                    if (File.Exists(path))
-                    {
-                        archive.CreateEntryFromFile(path, name);
-                    }
-                }
-
-                if (Directory.Exists(options.TokenDirectory))
-                {
-                    foreach (string path in Directory.GetFiles(options.TokenDirectory, "*.token"))
-                    {
-                        archive.CreateEntryFromFile(
-                            path, TokensEntryPrefix + Path.GetFileName(path));
-                    }
-                }
-            }
-
+            WriteArchive(buffer, options);
             buffer.Position = 0;
             string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm");
 
             return Results.File(buffer, "application/zip", $"presence-backup-{stamp}.zip");
         })
+        .RequireRole(Role.Admin)
+        .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
+
+        // Role: Admin. The daily backups kept on the server, newest first.
+        app.MapGet("/api/backup/scheduled", (PresenceOptions options, ScheduledBackups backups) => Results.Ok(new
+        {
+            directory = options.BackupDirectory,
+            kept = ScheduledBackups.Kept,
+            backups = backups.List(),
+        }))
         .RequireRole(Role.Admin)
         .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 

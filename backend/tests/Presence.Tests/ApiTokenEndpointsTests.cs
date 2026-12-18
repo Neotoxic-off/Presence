@@ -110,6 +110,7 @@ public sealed class ApiTokenEndpointsTests : ApiTest
     [InlineData("POST", "/api/users/some-id/reset-password")]
     [InlineData("DELETE", "/api/users/some-id")]
     [InlineData("GET", "/api/backup")]
+    [InlineData("GET", "/api/backup/scheduled")]
     [InlineData("POST", "/api/restore")]
     [InlineData("GET", "/api/settings/webhooks")]
     [InlineData("POST", "/api/settings/webhooks")]

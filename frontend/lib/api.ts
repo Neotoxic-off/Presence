@@ -284,6 +284,20 @@ export interface RestoreResult {
   restored: number;
 }
 
+/** One daily backup kept on the server; mirrors BackupFile in backend/Backups/ScheduledBackups.cs. */
+export interface ScheduledBackup {
+  name: string;
+  createdAt: string;
+  bytes: number;
+}
+
+export interface ScheduledBackups {
+  directory: string;
+  kept: number;
+  /** Newest first. */
+  backups: ScheduledBackup[];
+}
+
 /** Mirrors WebhookKind in backend/Notifications/WebhookKind.cs. */
 export const INTEGRATION_KINDS = [
   "discord",
@@ -570,6 +584,14 @@ const isFreeGamesResponse = objectOf<FreeGamesResponse>({
 
 const isRestoreResult = objectOf<RestoreResult>({ restored: isNumber });
 
+const isScheduledBackups = objectOf<ScheduledBackups>({
+  directory: isString,
+  kept: isNumber,
+  backups: arrayOf(
+    objectOf<ScheduledBackup>({ name: isString, createdAt: isString, bytes: isNumber }),
+  ),
+});
+
 const isWebhook = objectOf<Webhook>({
   id: isString,
   kind: oneOf(INTEGRATION_KINDS),
@@ -836,6 +858,12 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     }),
   );
   return readJson(response, isRestoreResult);
+}
+
+/** The daily backups kept on the server, newest first. */
+export async function getScheduledBackups(): Promise<ScheduledBackups> {
+  const response = await ensureOk(await fetch("/api/backup/scheduled", { cache: "no-store" }));
+  return readJson(response, isScheduledBackups);
 }
 
 export async function listWebhooks(): Promise<Webhook[]> {

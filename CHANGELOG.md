@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Daily backups on the server: the same archive as the Backup button, once a
+  day, the newest 7 kept, in `BACKUP_DIR` (default `/data/backups`; mount
+  another disk there to survive losing the volume). Readable by the owner
+  only, never with the secrets key, and one that would not restore is not
+  kept. Settings → Backup shows the last one.
+
 ### Security
 
 - Next.js 16.5.3, with the December 2026 security release (Image
