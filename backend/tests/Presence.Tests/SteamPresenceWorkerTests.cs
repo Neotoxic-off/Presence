@@ -55,7 +55,7 @@ public sealed class SteamPresenceWorkerTests : IDisposable
             _announcer,
             _stats,
             webhook is null ? TestNotifier.Silent(_directory) : TestNotifier.Create(_directory, _http, _clock, webhook),
-            new GameNameResolver(Path.Combine(_directory, "gamenames.json"), _http.CreateClient(string.Empty), Logger.None),
+            new GameNameResolver(Path.Combine(_directory, "gamenames.json"), _http.CreateClient(string.Empty), _clock, Logger.None),
             _events,
             new AchievementRates(_http, _clock, Logger.None),
             _clock,

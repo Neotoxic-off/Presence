@@ -1,3 +1,4 @@
+using System.Text;
 using Presence.Security;
 using Serilog;
 
@@ -54,7 +55,7 @@ internal sealed class FileTokenStore : ITokenStore
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_path, _cipher.Protect(token));
+            AtomicFile.Write(_path, Encoding.UTF8.GetBytes(_cipher.Protect(token)));
             _logger.Information("Refresh token stored at {Path}", _path);
             return true;
         }

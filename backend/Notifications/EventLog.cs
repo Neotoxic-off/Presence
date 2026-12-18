@@ -103,7 +103,7 @@ internal sealed class EventLog
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_path, JsonSerializer.Serialize(_events));
+            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(_events));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

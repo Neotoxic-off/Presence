@@ -135,14 +135,30 @@ internal static class BackupEndpoints
                 return Results.BadRequest(new { error });
             }
 
-            // Workers hold the files being replaced, and a restored account list
-            // must not race a running session.
-            await manager.StopAllAsync().ConfigureAwait(false);
+            List<(string Staged, string Path)> staged = [];
 
-            foreach ((string path, byte[] content) in plan.Files)
+            try
             {
-                new FileInfo(path).Directory?.Create();
-                await File.WriteAllBytesAsync(path, content, CancellationToken.None).ConfigureAwait(false);
+                // Written next to their targets first: a full disk fails here,
+                // before any worker stops or any file changes.
+                await StageAsync(plan.Files, staged).ConfigureAwait(false);
+
+                // Workers hold the files being replaced, and a restored account list
+                // must not race a running session.
+                await manager.StopAllAsync().ConfigureAwait(false);
+
+                foreach ((string stagedPath, string path) in staged)
+                {
+                    File.Move(stagedPath, path, overwrite: true);
+                }
+            }
+            finally
+            {
+                // Only what a failure left behind: moved files are already gone.
+                foreach ((string stagedPath, _) in staged)
+                {
+                    File.Delete(stagedPath);
+                }
             }
 
             // A backup from before the webhook list holds them per account: keep
@@ -170,6 +186,18 @@ internal static class BackupEndpoints
         .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes))
         .RequireRole(Role.Admin)
         .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
+    }
+
+    private static async Task StageAsync(
+        IReadOnlyList<(string Path, byte[] Content)> files, List<(string Staged, string Path)> staged)
+    {
+        foreach ((string path, byte[] content) in files)
+        {
+            new FileInfo(path).Directory?.Create();
+            string stagedPath = $"{path}.{Guid.NewGuid():N}.restore";
+            staged.Add((stagedPath, path));
+            await File.WriteAllBytesAsync(stagedPath, content, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     private static bool IsZip(string? contentType) =>

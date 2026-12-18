@@ -530,9 +530,9 @@ internal sealed partial class FreeGamesWatcher(
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_settingsPath)) ?? ".");
-            File.WriteAllText(
+            AtomicFile.Write(
                 _settingsPath,
-                JsonSerializer.Serialize(new WatcherSettings(autoClaim), JsonOptions));
+                JsonSerializer.SerializeToUtf8Bytes(new WatcherSettings(autoClaim), JsonOptions));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -571,7 +571,7 @@ internal sealed partial class FreeGamesWatcher(
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(cachePath)) ?? ".");
-            File.WriteAllText(cachePath, JsonSerializer.Serialize(games, JsonOptions));
+            AtomicFile.Write(cachePath, JsonSerializer.SerializeToUtf8Bytes(games, JsonOptions));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
