@@ -16,6 +16,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Start all and Stop all on the Accounts page. Start all starts every stopped
   account that has a game, a few seconds apart like at start-up, since Steam
   limits logons from one address.
+
+- A game bought in the last 14 days shows a Refundable warning in Hour
+  goals: Steam refunds a game played under 2 hours, so idling it past that
+  ends the refund. Presence warns and keeps idling it.
 - A notification, in the bell or as a push, opens the account on the tab
   where its fix or its detail is (Health for a failed logon, Security for a
   new sign-in, and so on), not on its overview.

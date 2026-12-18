@@ -210,6 +210,16 @@ function daysToGoal(remainingMinutes: number, hoursPerDay: readonly number[]): n
   return hoursPerDay.length - 1 + Math.ceil(left / meanMinutes);
 }
 
+/**
+ * The warning on a game still inside Steam's refund window, null outside it:
+ * Steam refunds a game played under 2 h, so idling it past that ends the refund.
+ */
+export function refundNote(until: string | undefined, now: Date): string | null {
+  if (until === undefined || new Date(until) <= now) return null;
+  const day = new Date(until).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `Refundable until ${day} if played under 2 h: idling it past 2 h ends the refund.`;
+}
+
 /** Asks Steam to rename the profile; the new name shows once Steam confirms it. */
 export async function renamePersona(username: string, name: string): Promise<void> {
   await ensureOk(

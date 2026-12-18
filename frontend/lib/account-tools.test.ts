@@ -280,3 +280,22 @@ describe("goalEta", () => {
     });
   }
 });
+
+describe("refundNote", () => {
+  const NOW = new Date("2026-12-18T12:00:00Z");
+  const cases: [string, string | undefined, string | null][] = [
+    [
+      "warns inside the window",
+      "2026-12-24T18:00:00Z",
+      "Refundable until Dec 24 if played under 2 h: idling it past 2 h ends the refund.",
+    ],
+    ["says nothing once the window closed", "2026-12-18T12:00:00Z", null],
+    ["says nothing for a game not bought lately", undefined, null],
+  ];
+
+  for (const [name, until, expected] of cases) {
+    it(name, () => {
+      assert.equal(tools.refundNote(until, NOW), expected);
+    });
+  }
+});

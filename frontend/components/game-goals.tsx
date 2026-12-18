@@ -3,11 +3,13 @@
 import { useState } from "react";
 
 import { updateAccount, type Account } from "@/lib/api";
-import { goalEta } from "@/lib/account-tools";
+import { goalEta, refundNote } from "@/lib/account-tools";
 import { formatHours } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
+import { Pill } from "@/components/ui/pill";
+import { InfoTip } from "@/components/ui/info-tip";
 import { useScheduleWeek } from "@/components/schedule-week";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -97,6 +99,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
             const percent = goal > 0 ? Math.min(100, (minutes / (goal * 60)) * 100) : 0;
             const done = goal > 0 && percent >= 100;
             const eta = goal > 0 && !done ? goalEta(goal * 60 - minutes, hoursPerDay) : null;
+            const refund = refundNote(account.refundableUntil[String(appId)], new Date());
 
             return (
               <div key={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -107,6 +110,14 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
                       {nameOf(appId)}
                       {appId === account.appId && (
                         <span className="ml-1.5 text-[13px] text-muted-foreground">main</span>
+                      )}
+                      {refund && (
+                        <>
+                          <Pill tone="warning" className="ml-1.5">
+                            Refundable
+                          </Pill>
+                          <InfoTip label="About the refund">{refund}</InfoTip>
+                        </>
                       )}
                     </p>
                     <p className="shrink-0 text-[13px] text-muted-foreground tabular-nums">

@@ -125,6 +125,7 @@ export function demoAccount(): Account {
     cardDrops: null,
     includeMessageText: false,
     checklistToFix: [],
+    refundableUntil: {},
   };
 }
 
