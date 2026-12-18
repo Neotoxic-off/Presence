@@ -44,6 +44,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
     private static readonly Dictionary<string, string> Matrix = new()
     {
         ["POST /api/auth/login"] = Anonymous,
+        ["GET /api/health"] = Anonymous,
         ["GET /api/users/bootstrap"] = Anonymous,
         ["POST /api/users/bootstrap"] = Anonymous,
         ["POST /api/auth/logout"] = RoleAuthorization.SignedInPolicy,

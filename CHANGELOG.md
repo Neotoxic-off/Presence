@@ -38,6 +38,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The container runs as the unprivileged `app` user (uid 1654) instead of
+  root. On start it hands `/data` and `BACKUP_DIR` to that user once, so an
+  existing volume keeps working. A `BACKUP_DIR` on a share that refuses
+  `chown` must be writable by uid 1654.
+- The healthcheck asks the backend (`/api/health`, through the frontend), so a
+  hung backend turns the container unhealthy instead of staying green.
 - SteamKit2 3.5.0, which fixes a crash or disconnect when several requests
   are sent at once on an encrypted connection, as Presence does on every
   logon. Serilog.AspNetCore 10.0.0.
