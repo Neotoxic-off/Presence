@@ -87,7 +87,7 @@ function NeedsAction({ report, nowMs }: { report: FleetReport; nowMs: number }):
       </h2>
       {actions.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">
-          Every account is online and its token has more than 7 days left.
+          No account is in error, and every token has more than 7 days left.
         </p>
       ) : (
         <ul className="max-w-[760px] rounded-lg border border-border bg-card shadow-surface">

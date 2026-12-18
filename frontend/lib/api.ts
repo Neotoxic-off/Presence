@@ -369,6 +369,8 @@ export interface AppNotification {
   title: string;
   detail: string;
   level: NotificationLevel;
+  /** The account page tab it opens, e.g. "health"; read with sectionFromQuery. */
+  section: string;
 }
 
 export interface NotificationPage {
@@ -614,6 +616,7 @@ const isNotificationPage = objectOf<NotificationPage>({
       title: isString,
       detail: isString,
       level: oneOf(NOTIFICATION_LEVELS),
+      section: isString,
     }),
   ),
   unread: isNumber,

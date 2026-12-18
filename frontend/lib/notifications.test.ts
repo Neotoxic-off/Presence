@@ -2,14 +2,45 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { type AppNotification } from "./api.ts";
-import { displayTitle, groupByDay, unreadBadge } from "./notifications.ts";
+import { displayTitle, groupByDay, notificationHref, unreadBadge } from "./notifications.ts";
 
 // Local times: the test runner pins TZ to America/Los_Angeles.
 const NOW = new Date(2026, 11, 12, 9, 30);
 
 function item(id: number, at: string): AppNotification {
-  return { id, at, username: null, title: `n${id}`, detail: "", level: "info" };
+  return {
+    id,
+    at,
+    username: null,
+    title: `n${id}`,
+    detail: "",
+    level: "info",
+    section: "overview",
+  };
 }
+
+describe("notificationHref", () => {
+  const cases: [string, Pick<AppNotification, "username" | "section">, string | null][] = [
+    [
+      "opens the account on its tab",
+      { username: "al ice", section: "health" },
+      "/accounts/al%20ice?tab=health",
+    ],
+    ["opens the overview without a tab", { username: "bob", section: "overview" }, "/accounts/bob"],
+    [
+      "falls back to the overview on an unknown tab",
+      { username: "bob", section: "nope" },
+      "/accounts/bob",
+    ],
+    ["links nowhere for an app-wide item", { username: null, section: "health" }, null],
+  ];
+
+  for (const [name, notification, expected] of cases) {
+    it(name, () => {
+      assert.equal(notificationHref(notification), expected);
+    });
+  }
+});
 
 function local(day: number, hour: number): string {
   return new Date(2026, 11, day, hour).toISOString();

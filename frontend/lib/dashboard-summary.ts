@@ -1,12 +1,28 @@
-import type { Account, AccountStatus } from "@/lib/api";
+import type { Account, AccountHealth, AccountStatus } from "@/lib/api";
 
-/** True when the account needs a human: dead token, no way to log on, or Family View locking it. */
-export function needsAttention(
-  account: Pick<Account, "status" | "tokenState" | "health">,
-): boolean {
+/** What the "needs you" rule reads; the Fleet metrics carry no Family View. */
+export type AttentionFields = Pick<Account, "status" | "tokenState"> & {
+  health?: Pick<AccountHealth, "familyView"> | null;
+};
+
+/**
+ * True when the account needs a human: dead or dying token, a worker in error,
+ * or Family View locking it. A stopped, paused or reconnecting account does not:
+ * Presence retries on its own. Home and Fleet both count with this rule.
+ */
+export function needsAttention(account: AttentionFields): boolean {
   return (
     account.status === "Error" || account.tokenState !== "ok" || account.health?.familyView === true
   );
+}
+
+/** The button an attention row offers: re-link a bad token, start a worker left in error, else open Health. */
+export type AttentionFix = "relink" | "restart" | "health";
+
+export function attentionFix(account: AttentionFields): AttentionFix {
+  if (account.tokenState !== "ok") return "relink";
+  if (account.status === "Error") return "restart";
+  return "health";
 }
 
 /** The headline's call to action, e.g. "1 needs you", "3 need you". */

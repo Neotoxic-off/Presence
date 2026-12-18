@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { type Account } from "@/lib/api";
+import { type Account, startAccount } from "@/lib/api";
 import { todayMinutes } from "@/lib/account-summary";
 import { formatHours } from "@/lib/format";
 import { needYouLabel, needsAttention, statusSummary } from "@/lib/dashboard-summary";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { useFailingIntegrations } from "@/lib/use-failing-integrations";
@@ -184,9 +185,19 @@ export default function Dashboard(): React.JSX.Element {
   return can(me.role, "viewFleet") ? <FleetDashboard /> : <VisitorDashboard />;
 }
 
+/** Starts a worker left in error; the stream shows it come back, a toast says why it did not. */
+function restart(account: Account): void {
+  startAccount(account.username).catch((err: unknown) => {
+    toast(
+      `Could not start ${account.personaName ?? account.username}: ${err instanceof Error ? err.message : "request failed"}.`,
+    );
+  });
+}
+
 function FleetDashboard(): React.JSX.Element {
   const router = useRouter();
   const canLink = useCan("linkAccounts");
+  const canRun = useCan("runAccounts");
   const { accounts, error } = useAccountsStream();
   // Integrations are admin-only, like Settings.
   const canSeeIntegrations = useCan("manageSettings");
@@ -215,13 +226,14 @@ function FleetDashboard(): React.JSX.Element {
             <AttentionList
               accounts={accounts}
               integrations={failingIntegrations}
-              onRelink={
-                canLink
+              fixes={{
+                onRelink: canLink
                   ? (account): void => {
                       setLinkTarget({ username: account.username });
                     }
-                  : null
-              }
+                  : null,
+                onRestart: canRun ? restart : null,
+              }}
             />
           </div>
         )}
