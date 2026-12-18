@@ -1,11 +1,11 @@
-import { BellRing, Smartphone, Webhook, type LucideIcon } from "lucide-react";
+import { BellRing, HeartPulse, Smartphone, Webhook, type LucideIcon } from "lucide-react";
 
 import type { IntegrationKind } from "@/lib/api";
 
 /**
  * Brand marks from simple-icons 16.40.0 (CC0), monochrome, only to tell the
- * services apart. Gotify and Pushover are not in simple-icons, so they and the
- * generic webhook use lucide icons.
+ * services apart. Gotify and Pushover are not in simple-icons, so they, the
+ * generic webhook and the heartbeat use lucide icons.
  */
 const ICONS: Readonly<Record<IntegrationKind, string | LucideIcon>> = {
   discord:
@@ -20,6 +20,7 @@ const ICONS: Readonly<Record<IntegrationKind, string | LucideIcon>> = {
   gotify: BellRing,
   pushover: Smartphone,
   generic: Webhook,
+  heartbeat: HeartPulse,
 };
 
 interface IntegrationIconProps {

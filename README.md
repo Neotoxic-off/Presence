@@ -252,9 +252,13 @@ service never holds back the others.
 | Gotify | Server and app token | Markdown push with click link and image |
 | Pushover | API token and user key | HTML push |
 | Webhook | Any URL; signing optional | JSON POST, see [Generic webhook](#generic-webhook) |
+| Heartbeat | Ping URL of an uptime monitor (Healthchecks.io, Uptime Kuma push monitor, Better Stack) | No notification: an empty POST every 5 minutes |
 
-Discord, Slack, Teams, Telegram and Pushover need https; ntfy, Gotify and the
-generic webhook also accept http, for a server on your LAN. Long messages are
+A heartbeat tells you when Presence itself is down, which no notification can:
+set the monitor's period to 5 minutes and it alerts you when the pings stop.
+
+Discord, Slack, Teams, Telegram and Pushover need https; ntfy, Gotify, the
+generic webhook and the heartbeat also accept http, for a server on your LAN. Long messages are
 shortened to each service's limits.
 
 ### Phone

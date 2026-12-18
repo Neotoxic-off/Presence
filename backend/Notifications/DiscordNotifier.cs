@@ -30,6 +30,9 @@ internal sealed class DiscordNotifier(
     /// <summary>Longest in-app detail line; the full text stays on the integrations.</summary>
     public const int MaxDetailLength = 200;
 
+    /// <summary>How often a heartbeat integration is pinged; set its monitor's period to match.</summary>
+    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(5);
+
     /// <summary>
     /// One notification, in Discord's embed shape and markdown (<c>**bold**</c>,
     /// <c>[text](url)</c>, <c>&lt;t:unix:R&gt;</c>), which each integration
@@ -86,6 +89,30 @@ internal sealed class DiscordNotifier(
         await PostToAllAsync(embeds, drafts).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Pings every enabled heartbeat now, then every <see cref="HeartbeatInterval"/>
+    /// until <paramref name="cancellationToken"/> stops the app.
+    /// </summary>
+    public async Task RunHeartbeatsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await PingHeartbeatsAsync().ConfigureAwait(false);
+                await Task.Delay(HeartbeatInterval, clock, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopping
+        }
+    }
+
+    /// <summary>One ping to each enabled heartbeat, its outcome kept as the integration's status.</summary>
+    public Task PingHeartbeatsAsync() =>
+        Task.WhenAll(webhooks.Targets().Where(IsHeartbeat).Select(target => DeliverAsync(target, [])));
+
     /// <summary>Posts a short test message to <paramref name="target"/> only, enabled or not.</summary>
     public Task<DeliveryStatus> SendTestAsync(WebhookTarget target) =>
         DeliverAsync(target, [new Embed("Test notification", $"Presence notifications reach **{target.Name}**.", Green)]);
@@ -104,7 +131,9 @@ internal sealed class DiscordNotifier(
             return;
         }
 
-        IEnumerable<Task> posts = webhooks.Targets().Select(target => DeliverAsync(target, embeds));
+        IEnumerable<Task> posts = webhooks.Targets()
+            .Where(target => !IsHeartbeat(target))
+            .Select(target => DeliverAsync(target, embeds));
         await Task.WhenAll(Push is null ? posts : posts.Append(Push.SendAsync(drafts))).ConfigureAwait(false);
     }
 
@@ -154,6 +183,8 @@ internal sealed class DiscordNotifier(
             return exception is TaskCanceledException ? "timed out" : "network error";
         }
     }
+
+    private static bool IsHeartbeat(WebhookTarget target) => target.Kind == WebhookKind.Heartbeat;
 
     private static NotificationDraft ToDraft(Embed embed) =>
         new(embed.Username, embed.Title, DetailOf(embed), MessageText.Level(embed.Color));
