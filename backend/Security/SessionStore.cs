@@ -8,6 +8,13 @@ using Serilog;
 namespace Presence.Security;
 
 /// <summary>
+/// One live session as its user sees it. <paramref name="Id"/> names it
+/// without being its token; <paramref name="Device"/> is the browser's
+/// User-Agent at sign-in, null when it sent none.
+/// </summary>
+internal sealed record SessionView(string Id, string? Device, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, bool Current);
+
+/// <summary>
 /// Login sessions. The browser holds a random token; the disk keeps only its
 /// SHA-256 hash, the user it belongs to and that user's security stamp at
 /// sign-in. A new password or role renews the stamp, and a deleted user has
@@ -25,6 +32,10 @@ internal sealed class SessionStore
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(5);
 
     private const int TokenBytes = 32;
+    private const int IdBytes = 8;
+
+    /// <summary>A longer User-Agent is cut: it is only a label.</summary>
+    public const int MaxDeviceLength = 200;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly string _path;
@@ -47,15 +58,16 @@ internal sealed class SessionStore
     }
 
     /// <summary>Starts a session for <paramref name="user"/> and returns its token, which is never stored.</summary>
-    public string Create(UserRecord user)
+    public string Create(UserRecord user, string? device = null)
     {
         string token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(TokenBytes));
         DateTimeOffset now = _time.GetUtcNow();
+        string? label = string.IsNullOrWhiteSpace(device) ? null : device[..Math.Min(device.Length, MaxDeviceLength)];
 
         lock (_gate)
         {
             _sessions.RemoveAll(session => !IsLive(session, now));
-            _sessions.Add(new StoredSession(Hash(token), user.Id, user.SecurityStamp, now, now));
+            _sessions.Add(new StoredSession(Hash(token), user.Id, user.SecurityStamp, now, now, label));
             Save();
         }
 
@@ -100,6 +112,53 @@ internal sealed class SessionStore
             }
 
             return _users.FindById(session.UserId);
+        }
+    }
+
+    /// <summary>The live sessions of <paramref name="userId"/>, most recently used first; <paramref name="token"/>'s is marked current.</summary>
+    public IReadOnlyList<SessionView> ListFor(string userId, string token)
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        byte[] current = Hash(token);
+
+        lock (_gate)
+        {
+            return [.. _sessions
+                .Where(session => session.UserId == userId && IsLive(session, now))
+                .OrderByDescending(session => session.LastSeenAt)
+                .Select(session => new SessionView(
+                    IdOf(session),
+                    session.Device,
+                    session.CreatedAt,
+                    session.LastSeenAt,
+                    CryptographicOperations.FixedTimeEquals(session.TokenHash, current)))];
+        }
+    }
+
+    /// <summary>Ends the session <paramref name="id"/> of <paramref name="userId"/>; false when they have none by that id.</summary>
+    public bool RevokeById(string userId, string id)
+    {
+        lock (_gate)
+        {
+            int removed = _sessions.RemoveAll(session => session.UserId == userId && IdOf(session) == id);
+            if (removed > 0)
+            {
+                Save();
+            }
+
+            return removed > 0;
+        }
+    }
+
+    /// <summary>Ends every session of <paramref name="userId"/> but <paramref name="token"/>'s: "sign out everywhere else".</summary>
+    public void RevokeOthersOf(string userId, string token)
+    {
+        byte[] current = Hash(token);
+
+        lock (_gate)
+        {
+            _sessions.RemoveAll(session => session.UserId == userId && !CryptographicOperations.FixedTimeEquals(session.TokenHash, current));
+            Save();
         }
     }
 
@@ -151,6 +210,9 @@ internal sealed class SessionStore
     }
 
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
+
+    /// <summary>The start of the token's hash: names the session, and cannot be turned back into the token.</summary>
+    private static string IdOf(StoredSession session) => Convert.ToHexStringLower(session.TokenHash.AsSpan(0, IdBytes));
 
     private bool IsLive(StoredSession session, DateTimeOffset now) =>
         now < session.CreatedAt + AbsoluteLifetime
@@ -215,5 +277,5 @@ internal sealed class SessionStore
     private sealed record SessionFile(IReadOnlyList<StoredSession?>? Sessions);
 
     private sealed record StoredSession(
-        byte[] TokenHash, string UserId, string Stamp, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt);
+        byte[] TokenHash, string UserId, string Stamp, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, string? Device = null);
 }

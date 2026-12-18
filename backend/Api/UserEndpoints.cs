@@ -205,7 +205,7 @@ internal static class UserEndpoints
         }
 
         code.Invalidate();
-        return Results.Ok(new { token = sessions.Create(admin) });
+        return Results.Ok(new { token = sessions.Create(admin, AuthEndpoints.DeviceOf(http)) });
     }
 
     private sealed record RoleAndAccounts(Role Role, IReadOnlyList<string> Accounts);

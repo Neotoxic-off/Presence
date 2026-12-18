@@ -362,7 +362,9 @@ All data lives in the `presence-data` volume.
 - **Passwords and sessions.** Passwords are 15 to 128 characters, hashed with
   PBKDF2-SHA-512 and a per-user salt. Login uses a random session token in an
   `httpOnly`, `SameSite=Strict` cookie, with idle and absolute expiry; a
-  password or role change signs that user out everywhere. Failed sign-ins slow
+  password or role change signs that user out everywhere, and Settings →
+  Signed in lists each browser (from its User-Agent) to sign one or every
+  other out. Failed sign-ins slow
   down further tries, per username and per client (an IPv6 client by its
   /64), with a wait that doubles up to one minute, never a lockout; each is
   logged with the name and address. Writes are CSRF-checked. Every API route

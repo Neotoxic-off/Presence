@@ -23,6 +23,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Heartbeat integration: Presence posts to an uptime monitor's ping URL
   (Healthchecks.io, Uptime Kuma, Better Stack) every 5 minutes, so you hear
   when Presence itself stops. It gets no notification.
+- Settings → Signed in lists the browsers signed in as you (browser, system,
+  when signed in and last seen) and signs one or every other out. API tokens
+  cannot do it.
 
 ### Security
 

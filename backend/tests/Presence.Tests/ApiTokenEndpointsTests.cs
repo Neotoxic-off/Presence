@@ -104,6 +104,9 @@ public sealed class ApiTokenEndpointsTests : ApiTest
     }
 
     [Theory]
+    [InlineData("GET", "/api/auth/sessions")]
+    [InlineData("DELETE", "/api/auth/sessions/0011223344556677")]
+    [InlineData("POST", "/api/auth/sessions/revoke-others")]
     [InlineData("GET", "/api/users")]
     [InlineData("POST", "/api/users")]
     [InlineData("PUT", "/api/users/some-id")]
