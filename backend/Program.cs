@@ -45,6 +45,10 @@ internal static class Program
                 ? SecretsKeyFile.LoadOrCreate(options.SecretsKeyPath, Log.ForContext<SecretCipher>())
                 : options.SecretsKey;
             SecretCipher cipher = new(secretsKey, Log.ForContext<SecretCipher>());
+            if (!string.IsNullOrWhiteSpace(options.SecretsKey) && SecretCipher.WeakKeyProblem(options.SecretsKey) is { } weakKey)
+            {
+                Log.Warning("{Problem}", weakKey);
+            }
 
             builder.Services.AddPresenceServices(options, cipher);
 

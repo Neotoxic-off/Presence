@@ -36,6 +36,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- A `PRESENCE_SECRETS_KEY` shorter than 32 characters logs a warning at
+  start: a stolen backup could be decrypted by guessing it. It still starts.
 - Next.js 16.5.3, with the December 2026 security release (Image
   Optimization denial of service, among others).
 - API tokens can no longer manage integrations (webhooks), link an account
