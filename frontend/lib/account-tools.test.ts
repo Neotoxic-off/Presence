@@ -261,3 +261,41 @@ describe("tokenExpiryText", () => {
     );
   });
 });
+
+describe("goalEta", () => {
+  const WEEK = [2, 2, 2, 2, 2, 2, 2];
+  const cases: [string, number, number[], string | null][] = [
+    ["is today when today's hours cover it", 120, WEEK, "done today"],
+    ["is tomorrow one minute past today", 121, WEEK, "done tomorrow"],
+    ["counts days within the week", 7 * 60, WEEK, "done in ~3 d"],
+    ["goes past the week at its mean", 16 * 60, WEEK, "done in ~7 d"],
+    ["skips days without play", 60, [0, 0, 1], "done in ~2 d"],
+    ["is unknown when the week holds no play", 60, [0, 0, 0], null],
+    ["is unknown before the week loads", 60, [], null],
+  ];
+
+  for (const [name, remaining, hours, expected] of cases) {
+    it(name, () => {
+      assert.equal(tools.goalEta(remaining, hours), expected);
+    });
+  }
+});
+
+describe("refundNote", () => {
+  const NOW = new Date("2026-12-18T12:00:00Z");
+  const cases: [string, string | undefined, string | null][] = [
+    [
+      "warns inside the window",
+      "2026-12-24T18:00:00Z",
+      "Refundable until Dec 24 if played under 2 h: idling it past 2 h ends the refund.",
+    ],
+    ["says nothing once the window closed", "2026-12-18T12:00:00Z", null],
+    ["says nothing for a game not bought lately", undefined, null],
+  ];
+
+  for (const [name, until, expected] of cases) {
+    it(name, () => {
+      assert.equal(tools.refundNote(until, NOW), expected);
+    });
+  }
+});

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Mvc;
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Backups;
 using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
@@ -54,6 +55,31 @@ internal static class BackupEndpoints
         };
     }
 
+    /// <summary>Zips the known files and the refresh tokens into <paramref name="destination"/>, left open.</summary>
+    internal static void WriteArchive(Stream destination, PresenceOptions options)
+    {
+        using ZipArchive archive = new(destination, ZipArchiveMode.Create, leaveOpen: true);
+
+        foreach ((string name, string path) in FileMap(options))
+        {
+            if (File.Exists(path))
+            {
+                archive.CreateEntryFromFile(path, name);
+            }
+        }
+
+        if (Directory.Exists(options.TokenDirectory))
+        {
+            foreach (string path in Directory.GetFiles(options.TokenDirectory, "*.token"))
+            {
+                archive.CreateEntryFromFile(path, TokensEntryPrefix + Path.GetFileName(path));
+            }
+        }
+    }
+
+    /// <summary>Why a restore would refuse <paramref name="zip"/>, or null when it would accept it.</summary>
+    internal static string? ArchiveProblem(Stream zip, PresenceOptions options) => Plan(zip, options).Error;
+
     public static void MapBackupEndpoints(this WebApplication app)
     {
         app.MapGet("/api/backup", (PresenceOptions options, PresenceManager manager) =>
@@ -62,32 +88,22 @@ internal static class BackupEndpoints
             manager.FlushStats();
 
             MemoryStream buffer = new();
-
-            using (ZipArchive archive = new(buffer, ZipArchiveMode.Create, leaveOpen: true))
-            {
-                foreach ((string name, string path) in FileMap(options))
-                {
-                    if (File.Exists(path))
-                    {
-                        archive.CreateEntryFromFile(path, name);
-                    }
-                }
-
-                if (Directory.Exists(options.TokenDirectory))
-                {
-                    foreach (string path in Directory.GetFiles(options.TokenDirectory, "*.token"))
-                    {
-                        archive.CreateEntryFromFile(
-                            path, TokensEntryPrefix + Path.GetFileName(path));
-                    }
-                }
-            }
-
+            WriteArchive(buffer, options);
             buffer.Position = 0;
             string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm");
 
             return Results.File(buffer, "application/zip", $"presence-backup-{stamp}.zip");
         })
+        .RequireRole(Role.Admin)
+        .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
+
+        // Role: Admin. The daily backups kept on the server, newest first.
+        app.MapGet("/api/backup/scheduled", (PresenceOptions options, ScheduledBackups backups) => Results.Ok(new
+        {
+            directory = options.BackupDirectory,
+            kept = ScheduledBackups.Kept,
+            backups = backups.List(),
+        }))
         .RequireRole(Role.Admin)
         .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
@@ -135,14 +151,30 @@ internal static class BackupEndpoints
                 return Results.BadRequest(new { error });
             }
 
-            // Workers hold the files being replaced, and a restored account list
-            // must not race a running session.
-            await manager.StopAllAsync().ConfigureAwait(false);
+            List<(string Staged, string Path)> staged = [];
 
-            foreach ((string path, byte[] content) in plan.Files)
+            try
             {
-                new FileInfo(path).Directory?.Create();
-                await File.WriteAllBytesAsync(path, content, CancellationToken.None).ConfigureAwait(false);
+                // Written next to their targets first: a full disk fails here,
+                // before any worker stops or any file changes.
+                await StageAsync(plan.Files, staged).ConfigureAwait(false);
+
+                // Workers hold the files being replaced, and a restored account list
+                // must not race a running session.
+                await manager.StopAllAsync().ConfigureAwait(false);
+
+                foreach ((string stagedPath, string path) in staged)
+                {
+                    File.Move(stagedPath, path, overwrite: true);
+                }
+            }
+            finally
+            {
+                // Only what a failure left behind: moved files are already gone.
+                foreach ((string stagedPath, _) in staged)
+                {
+                    File.Delete(stagedPath);
+                }
             }
 
             // A backup from before the webhook list holds them per account: keep
@@ -170,6 +202,18 @@ internal static class BackupEndpoints
         .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes))
         .RequireRole(Role.Admin)
         .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
+    }
+
+    private static async Task StageAsync(
+        IReadOnlyList<(string Path, byte[] Content)> files, List<(string Staged, string Path)> staged)
+    {
+        foreach ((string path, byte[] content) in files)
+        {
+            new FileInfo(path).Directory?.Create();
+            string stagedPath = $"{path}.{Guid.NewGuid():N}.restore";
+            staged.Add((stagedPath, path));
+            await File.WriteAllBytesAsync(stagedPath, content, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     private static bool IsZip(string? contentType) =>

@@ -44,10 +44,16 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
     private static readonly Dictionary<string, string> Matrix = new()
     {
         ["POST /api/auth/login"] = Anonymous,
+        ["GET /api/health"] = Anonymous,
         ["GET /api/users/bootstrap"] = Anonymous,
         ["POST /api/users/bootstrap"] = Anonymous,
         ["POST /api/auth/logout"] = RoleAuthorization.SignedInPolicy,
         ["GET /api/auth/me"] = RoleAuthorization.SignedInPolicy,
+        ["GET /api/auth/sessions/"] = RoleAuthorization.SignedInPolicy,
+        ["DELETE /api/auth/sessions/{id}"] = RoleAuthorization.SignedInPolicy,
+        ["POST /api/auth/sessions/revoke-others"] = RoleAuthorization.SignedInPolicy,
+        ["POST /api/accounts/start-all"] = nameof(Role.Operator),
+        ["POST /api/accounts/stop-all"] = nameof(Role.Operator),
         ["POST /api/auth/password"] = RoleAuthorization.SignedInPolicy,
 
         ["GET /api/accounts/stream"] = nameof(Role.Visitor),
@@ -60,7 +66,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["GET /api/free-games"] = nameof(Role.Visitor),
         ["GET /api/notifications/"] = nameof(Role.Visitor),
         ["POST /api/notifications/read"] = nameof(Role.Visitor),
-        ["GET /api/setup/"] = nameof(Role.Visitor),
+        ["GET /api/setup/"] = RoleAuthorization.SignedInPolicy,
 
         ["PUT /api/accounts/{username}"] = nameof(Role.Operator),
         ["POST /api/accounts/{username}/start"] = nameof(Role.Operator),
@@ -86,6 +92,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["GET /api/links/{id}"] = nameof(Role.Admin),
         ["DELETE /api/links/{id}"] = nameof(Role.Admin),
         ["GET /api/backup"] = nameof(Role.Admin),
+        ["GET /api/backup/scheduled"] = nameof(Role.Admin),
         ["POST /api/restore"] = nameof(Role.Admin),
         ["POST /api/setup/disclaimer"] = nameof(Role.Admin),
         ["POST /api/setup/complete"] = nameof(Role.Admin),

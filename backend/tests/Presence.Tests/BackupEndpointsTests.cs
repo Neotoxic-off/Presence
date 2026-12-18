@@ -182,6 +182,25 @@ public sealed class BackupEndpointsTests : ApiTest
     }
 
     [Fact]
+    public async Task Restore_WhenAFileCannotBeWritten_Returns500AndTouchesNothing()
+    {
+        Host.Accounts.Upsert(new AccountRecord { Username = "alice", AutoStart = false });
+        string storedAccounts = await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "accounts.json"));
+        // A file where the token folder goes: the token fails after accounts.json was written.
+        Directory.CreateDirectory(TokenDirectory);
+        Directory.Delete(TokenDirectory, recursive: true);
+        await File.WriteAllTextAsync(TokenDirectory, string.Empty);
+        byte[] zip = ZipWithContent(("accounts.json", """[{"username":"bob"}]"""), ("tokens/bob.token", "refresh"));
+
+        using HttpResponseMessage response = await RestoreAsync(zip);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(storedAccounts, await File.ReadAllTextAsync(Path.Combine(Host.DataDirectory, "accounts.json")));
+        Assert.Empty(Directory.GetFiles(Host.DataDirectory, "*.restore"));
+        Assert.Equal("alice", Assert.Single(Host.Accounts.GetAll()).Username);
+    }
+
+    [Fact]
     public async Task Restore_OfAnAccountListWithAByteOrderMark_IsAccepted()
     {
         byte[] zip = ZipWithContent(("accounts.json", "\uFEFF[{\"username\":\"bob\"}]"));

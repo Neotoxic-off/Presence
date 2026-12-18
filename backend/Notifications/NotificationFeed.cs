@@ -5,7 +5,11 @@ namespace Presence.Notifications;
 
 /// <summary>One in-app notification. <paramref name="Level"/> is one of the <see cref="NotificationFeed"/> levels.</summary>
 internal sealed record AppNotification(
-    long Id, DateTimeOffset At, string? Username, string Title, string Detail, string Level);
+    long Id, DateTimeOffset At, string? Username, string Title, string Detail, string Level)
+{
+    /// <summary>The account page tab it opens; derived from the title, so older items get one too.</summary>
+    public string Section => NotificationSections.Of(Title);
+}
 
 /// <summary>A notification before the feed numbers and dates it.</summary>
 internal sealed record NotificationDraft(string? Username, string Title, string Detail, string Level);

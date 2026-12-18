@@ -183,6 +183,43 @@ export function weekdayOf(date: string): string {
   });
 }
 
+/**
+ * When a goal `remainingMinutes` away is reached, from the in-game hours of the
+ * next days (today first), then their mean past the last one: "done today",
+ * "done tomorrow", "done in ~9 d". Null when those days hold no playtime.
+ */
+export function goalEta(remainingMinutes: number, hoursPerDay: readonly number[]): string | null {
+  const days = daysToGoal(remainingMinutes, hoursPerDay);
+  if (days === null) return null;
+  if (days === 0) return "done today";
+  if (days === 1) return "done tomorrow";
+  return `done in ~${String(days)} d`;
+}
+
+/** 0 = today. */
+function daysToGoal(remainingMinutes: number, hoursPerDay: readonly number[]): number | null {
+  let left = remainingMinutes;
+  for (const [index, hours] of hoursPerDay.entries()) {
+    left -= hours * 60;
+    if (left <= 0) return index;
+  }
+  const meanMinutes =
+    (hoursPerDay.reduce((sum, hours) => sum + hours, 0) / hoursPerDay.length) * 60;
+  // Also false for an empty week, whose mean is NaN.
+  if (!(meanMinutes > 0)) return null;
+  return hoursPerDay.length - 1 + Math.ceil(left / meanMinutes);
+}
+
+/**
+ * The warning on a game still inside Steam's refund window, null outside it:
+ * Steam refunds a game played under 2 h, so idling it past that ends the refund.
+ */
+export function refundNote(until: string | undefined, now: Date): string | null {
+  if (until === undefined || new Date(until) <= now) return null;
+  const day = new Date(until).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `Refundable until ${day} if played under 2 h: idling it past 2 h ends the refund.`;
+}
+
 /** Asks Steam to rename the profile; the new name shows once Steam confirms it. */
 export async function renamePersona(username: string, name: string): Promise<void> {
   await ensureOk(

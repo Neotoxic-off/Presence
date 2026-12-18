@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Account, AccountStatus } from "./api.ts";
-import { needYouLabel, needsAttention, statusSummary } from "./dashboard-summary.ts";
+import {
+  type AttentionFix,
+  attentionFix,
+  needYouLabel,
+  needsAttention,
+  statusSummary,
+} from "./dashboard-summary.ts";
 
 type AttentionInput = Pick<Account, "status" | "tokenState" | "health">;
 
@@ -48,6 +54,25 @@ describe("needsAttention", () => {
   for (const [name, account, expected] of cases) {
     it(name, () => {
       assert.equal(needsAttention(account), expected);
+    });
+  }
+});
+
+describe("attentionFix", () => {
+  const cases: [string, AttentionInput, AttentionFix][] = [
+    ["re-links an expired token", { ...HEALTHY, tokenState: "expired" }, "relink"],
+    [
+      "re-links a dying token even in error",
+      { status: "Error", tokenState: "expiring", health: null },
+      "relink",
+    ],
+    ["restarts a worker in error", { ...HEALTHY, status: "Error" }, "restart"],
+    ["opens Health for anything else", HEALTHY, "health"],
+  ];
+
+  for (const [name, account, expected] of cases) {
+    it(name, () => {
+      assert.equal(attentionFix(account), expected);
     });
   }
 });

@@ -113,4 +113,11 @@ public sealed class SecretCipherTests
     {
         Assert.Null(_cipher.Unprotect(stored));
     }
+
+    [Theory]
+    [InlineData(31, true)]
+    [InlineData(32, false)]
+    [InlineData(44, false)]
+    public void WeakKeyProblem_FlagsAKeyShorterThan32Characters(int length, bool weak) =>
+        Assert.Equal(weak, SecretCipher.WeakKeyProblem(new string('k', length)) is not null);
 }

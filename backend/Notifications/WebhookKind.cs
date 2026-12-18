@@ -15,6 +15,7 @@ internal enum WebhookKind
     Gotify,
     Pushover,
     Generic,
+    Heartbeat,
 }
 
 /// <summary>Names only: a number would map to a kind nobody chose.</summary>
@@ -77,6 +78,7 @@ internal static class WebhookServices
         [WebhookKind.Gotify] = new GotifyWebhook(),
         [WebhookKind.Pushover] = new PushoverWebhook(),
         [WebhookKind.Generic] = new GenericWebhook(),
+        [WebhookKind.Heartbeat] = new HeartbeatWebhook(),
     };
 
     public static IWebhookService Of(WebhookKind kind) => All[kind];

@@ -252,9 +252,13 @@ service never holds back the others.
 | Gotify | Server and app token | Markdown push with click link and image |
 | Pushover | API token and user key | HTML push |
 | Webhook | Any URL; signing optional | JSON POST, see [Generic webhook](#generic-webhook) |
+| Heartbeat | Ping URL of an uptime monitor (Healthchecks.io, Uptime Kuma push monitor, Better Stack) | No notification: an empty POST every 5 minutes |
 
-Discord, Slack, Teams, Telegram and Pushover need https; ntfy, Gotify and the
-generic webhook also accept http, for a server on your LAN. Long messages are
+A heartbeat tells you when Presence itself is down, which no notification can:
+set the monitor's period to 5 minutes and it alerts you when the pings stop.
+
+Discord, Slack, Teams, Telegram and Pushover need https; ntfy, Gotify, the
+generic webhook and the heartbeat also accept http, for a server on your LAN. Long messages are
 shortened to each service's limits.
 
 ### Phone
@@ -328,9 +332,9 @@ curl -H "Authorization: Bearer prs_..." http://<host>:1010/api/accounts
 
 A token acts with the lower of its role and its owner's current role. It stops
 working when it expires, is revoked, or its owner changes or resets their
-password, changes role or is deleted. A token cannot manage tokens, users or
-backups, nor change a password: those need a browser session. Visitors get no
-tokens.
+password, changes role or is deleted. A token cannot manage tokens, users,
+backups or integrations, link or delete an account, nor change a password:
+those need a browser session. Visitors get no tokens.
 
 ![API tokens on the Settings page](docs/screenshots/api-tokens.png)
 
@@ -343,7 +347,8 @@ tokens.
 | `PRESENCE_PORT` | `1010` | Port of the web UI when built from source (with the image, edit `ports:`) |
 | `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" Discord integration, on the first start of a version with the Settings page; ignored after that |
 | `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games and DLC on from the start (free Points Shop items are always claimed) |
-| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens and integration secrets |
+| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens and integration secrets; at least 32 random characters (`openssl rand -base64 32`), a shorter one logs a warning |
+| `BACKUP_DIR` | `/data/backups` | Where the daily backups go (the newest 7 are kept). Mount another disk there, e.g. `- /mnt/nas/presence:/backups` with `BACKUP_DIR=/backups`, to survive losing the data volume |
 | `TRUSTED_PROXIES` | unset (trust none) | Comma-separated addresses or CIDR subnets of your reverse proxies; their `X-Forwarded-For` names the client for the sign-in throttle |
 
 All data lives in the `presence-data` volume.
@@ -357,7 +362,9 @@ All data lives in the `presence-data` volume.
 - **Passwords and sessions.** Passwords are 15 to 128 characters, hashed with
   PBKDF2-SHA-512 and a per-user salt. Login uses a random session token in an
   `httpOnly`, `SameSite=Strict` cookie, with idle and absolute expiry; a
-  password or role change signs that user out everywhere. Failed sign-ins slow
+  password or role change signs that user out everywhere, and Settings →
+  Signed in lists each browser (from its User-Agent) to sign one or every
+  other out. Failed sign-ins slow
   down further tries, per username and per client (an IPv6 client by its
   /64), with a wait that doubles up to one minute, never a lockout; each is
   logged with the name and address. Writes are CSRF-checked. Every API route
@@ -369,6 +376,8 @@ All data lives in the `presence-data` volume.
 - **Push.** Push subscriptions and the push signing key are encrypted at rest.
   Pushes go only to the browser push services (Google, Mozilla, Microsoft,
   Apple) and carry the title and account name only.
+- **No root.** The container runs as the unprivileged `app` user (uid 1654);
+  it starts as root only to hand `/data` and `BACKUP_DIR` to that user.
 - **QR only.** Accounts are added only by QR code, approved in the owner's
   Steam mobile app: a leaked password cannot put an account into Presence.
 - **Secrets at rest.** Refresh tokens and integration secrets (webhook URLs,
@@ -376,6 +385,10 @@ All data lives in the `presence-data` volume.
   (AES-256-GCM). They are never shown again once saved, nor written to the
   logs; posts follow no redirect. Backups carry the integrations (older
   backups still restore) and need the same secrets key to restore elsewhere.
+- **Daily backups.** The same archive as the Backup button, written once a day
+  to `BACKUP_DIR`, readable by the owner only (mode 600), never with the
+  secrets key. One that would not restore is not kept, so a broken store
+  cannot push the good copies out. Keep the key somewhere else too.
 
 ## Disclaimer
 

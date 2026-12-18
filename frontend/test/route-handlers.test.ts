@@ -449,6 +449,14 @@ for (const [routeName, post, path, body] of signInRoutes) {
       );
     });
 
+    it("forwards the browser's User-Agent, the label of the new session", async () => {
+      reply = jsonReply(200, { token: "tok-1" });
+
+      await signIn({ "user-agent": "Firefox/140 (Windows)" });
+
+      assert.equal(received[0]?.headers["user-agent"], "Firefox/140 (Windows)");
+    });
+
     const protocols: [string, Record<string, string>, boolean][] = [
       ["behind HTTPS", { "x-forwarded-proto": "https" }, true],
       ["behind plain HTTP", { "x-forwarded-proto": "http" }, false],

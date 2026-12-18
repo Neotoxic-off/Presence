@@ -7,21 +7,27 @@ namespace Presence.Steam;
 /// <summary>
 /// Resolves app ids to game names via the Steam store, with a disk cache in
 /// the data volume. Lookups are non-blocking: unknown ids return null and are
-/// fetched in the background; failures are negative-cached to avoid hammering.
+/// fetched in the background. An app the store has no name for is cached as
+/// empty; a failed lookup is retried after <see cref="RetryDelay"/>, and only
+/// in memory, so a rate limit never blanks a name on disk.
 /// </summary>
 internal sealed class GameNameResolver
 {
+    public static readonly TimeSpan RetryDelay = TimeSpan.FromHours(1);
 
     private readonly string _path;
     private readonly HttpClient _http;
+    private readonly TimeProvider _clock;
     private readonly ILogger _logger;
     private ConcurrentDictionary<string, string> _names;
     private readonly ConcurrentDictionary<uint, byte> _pending = new();
+    private readonly ConcurrentDictionary<uint, DateTimeOffset> _retryAt = new();
 
-    public GameNameResolver(string path, HttpClient http, ILogger logger)
+    public GameNameResolver(string path, HttpClient http, TimeProvider clock, ILogger logger)
     {
         _path = path;
         _http = http;
+        _clock = clock;
         _logger = logger;
         _names = Load();
     }
@@ -36,6 +42,11 @@ internal sealed class GameNameResolver
             return string.IsNullOrEmpty(name) ? null : name;
         }
 
+        if (_retryAt.TryGetValue(appId, out DateTimeOffset retryAt) && _clock.GetUtcNow() < retryAt)
+        {
+            return null;
+        }
+
         if (_pending.TryAdd(appId, 0))
         {
             _ = FetchAsync(appId);
@@ -44,7 +55,7 @@ internal sealed class GameNameResolver
         return null;
     }
 
-    /// <summary>Looks the name up on the store and caches the answer, an empty one on failure.</summary>
+    /// <summary>Looks the name up on the store and caches the answer, an empty one when the store has none.</summary>
     public async Task FetchAsync(uint appId)
     {
         try
@@ -64,13 +75,14 @@ internal sealed class GameNameResolver
             }
 
             _names[appId.ToString()] = resolved; // empty = negative cache
+            _retryAt.TryRemove(appId, out _);
             Save();
         }
         catch (Exception exception)
             when (exception is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             _logger.Debug(exception, "Game name lookup failed for {AppId}", appId);
-            _names[appId.ToString()] = "";
+            _retryAt[appId] = _clock.GetUtcNow() + RetryDelay;
         }
         finally
         {
@@ -111,7 +123,7 @@ internal sealed class GameNameResolver
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_path, JsonSerializer.Serialize(_names));
+            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(_names));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

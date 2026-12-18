@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Play, Plus, Square } from "lucide-react";
 
-import { type Account } from "@/lib/api";
+import { type Account, startAllAccounts, stopAllAccounts } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useAccountsStream } from "@/lib/use-accounts-stream";
 import { PAGE_CONTAINER, SiteHeader } from "@/components/site-header";
 import { AccountList } from "@/components/account-list";
@@ -63,6 +64,29 @@ export default function ManagePage(): React.JSX.Element {
   const { accounts, error, setError } = useAccountsStream();
   const [linkTarget, setLinkTarget] = useState<LinkTarget | null>(null);
   const canLink = useCan("linkAccounts");
+  const canRun = useCan("runAccounts");
+  const [bulk, setBulk] = useState<"start" | "stop" | null>(null);
+
+  async function runBulk(action: "start" | "stop"): Promise<void> {
+    setBulk(action);
+    try {
+      if (action === "start") {
+        const starting = await startAllAccounts();
+        toast(
+          starting.length === 0
+            ? "Every account with a game already runs."
+            : `Starting ${String(starting.length)}, a few seconds apart.`,
+        );
+      } else {
+        await stopAllAccounts();
+        toast("Stopped every account.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setBulk(null);
+    }
+  }
   // Frozen copy, so live pushes don't reset the fields being edited.
   const [settingsTarget, setSettingsTarget] = useState<Account | null>(null);
   const [catalogTarget, setCatalogTarget] = useState<CatalogTarget | null>(null);
@@ -85,16 +109,38 @@ export default function ManagePage(): React.JSX.Element {
           <h1 className="text-[40px] leading-[1.05] font-extrabold tracking-[-0.02em] sm:text-[56px]">
             Accounts
           </h1>
-          {canLink && (
-            <Button
-              variant="primary"
-              onClick={() => {
-                setLinkTarget({ username: null });
-              }}
-            >
-              <Plus /> Add account
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {canRun && (
+              <>
+                <Button
+                  variant="outline"
+                  pending={bulk === "start"}
+                  disabled={bulk !== null}
+                  onClick={() => void runBulk("start")}
+                >
+                  <Play /> Start all
+                </Button>
+                <Button
+                  variant="outline"
+                  pending={bulk === "stop"}
+                  disabled={bulk !== null}
+                  onClick={() => void runBulk("stop")}
+                >
+                  <Square /> Stop all
+                </Button>
+              </>
+            )}
+            {canLink && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setLinkTarget({ username: null });
+                }}
+              >
+                <Plus /> Add account
+              </Button>
+            )}
+          </div>
         </div>
 
         <ErrorBanner message={error} />

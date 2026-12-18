@@ -98,6 +98,18 @@ const LINK_START: api.LinkStart = {
   expiresAt: "2026-12-12T10:00:00Z",
 };
 
+const SCHEDULED_BACKUPS: api.ScheduledBackups = {
+  directory: "/data/backups",
+  kept: 7,
+  backups: [
+    {
+      name: "presence-backup-20261201-120000.zip",
+      createdAt: "2026-12-01T12:00:00+00:00",
+      bytes: 2048,
+    },
+  ],
+};
+
 const WEBHOOK: api.Webhook = {
   id: "w1",
   kind: "discord",
@@ -164,8 +176,17 @@ const NOTIFICATIONS: api.NotificationPage = {
       title: "New sign-in",
       detail: "Pixel 9",
       level: "warning",
+      section: "security",
     },
-    { id: 1, at: "2026-12-12T09:00:00Z", username: null, title: "Free", detail: "", level: "info" },
+    {
+      id: 1,
+      at: "2026-12-12T09:00:00Z",
+      username: null,
+      title: "Free",
+      detail: "",
+      level: "info",
+      section: "overview",
+    },
   ],
   unread: 1,
 };
@@ -199,6 +220,15 @@ describe("endpoints", () => {
       body: null,
       reply: [ACCOUNT],
       expected: [ACCOUNT],
+    },
+    {
+      name: "getScheduledBackups reads the daily backups kept on the server",
+      call: () => api.getScheduledBackups(),
+      method: "GET",
+      url: "/api/backup/scheduled",
+      body: null,
+      reply: SCHEDULED_BACKUPS,
+      expected: SCHEDULED_BACKUPS,
     },
     {
       name: "listWebhooks reads the webhook list",
@@ -499,6 +529,24 @@ describe("endpoints", () => {
       call: () => api.stopAccount("alice"),
       method: "POST",
       url: "/api/accounts/alice/stop",
+      body: null,
+      reply: null,
+      expected: undefined,
+    },
+    {
+      name: "startAllAccounts starts every stopped account and names them",
+      call: () => api.startAllAccounts(),
+      method: "POST",
+      url: "/api/accounts/start-all",
+      body: null,
+      reply: { starting: ["alice", "bob"] },
+      expected: ["alice", "bob"],
+    },
+    {
+      name: "stopAllAccounts stops every account",
+      call: () => api.stopAllAccounts(),
+      method: "POST",
+      url: "/api/accounts/stop-all",
       body: null,
       reply: null,
       expected: undefined,

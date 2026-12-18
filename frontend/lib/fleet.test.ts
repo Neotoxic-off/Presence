@@ -90,7 +90,7 @@ describe("getFleetMetrics", () => {
 });
 
 describe("accountsNeedingAction", () => {
-  it("lists dead tokens, then offline, then retrying, then dying tokens, each by name", () => {
+  it("lists dead or missing tokens, then errors, then dying tokens, each by name", () => {
     const accounts = [
       account({ username: "healthy" }),
       account({
@@ -98,19 +98,29 @@ describe("accountsNeedingAction", () => {
         tokenState: "expiring",
         tokenExpiresAt: NOW / 1000 + 3 * DAY_S,
       }),
-      account({ username: "retrying", connection: "BackingOff" }),
-      account({ username: "zed", connection: "Disconnected" }),
-      account({ username: "bob", connection: "Disconnected" }),
+      account({ username: "zed", status: "Error" }),
+      account({ username: "bob", status: "Error" }),
+      account({ username: "none", tokenState: "missing" }),
       account({ username: "dead", tokenState: "expired", connection: "Disconnected" }),
     ];
 
     assert.deepEqual(fleet.accountsNeedingAction(accounts, NOW), [
       { username: "dead", reason: "Token expired", rank: 0, tone: "failed" },
-      { username: "bob", reason: "Offline", rank: 1, tone: "failed" },
-      { username: "zed", reason: "Offline", rank: 1, tone: "failed" },
-      { username: "retrying", reason: "Retrying the connection", rank: 2, tone: "action" },
-      { username: "dying", reason: "Token expires in 3 d", rank: 3, tone: "action" },
+      { username: "none", reason: "No token", rank: 0, tone: "failed" },
+      { username: "bob", reason: "In error", rank: 1, tone: "failed" },
+      { username: "zed", reason: "In error", rank: 1, tone: "failed" },
+      { username: "dying", reason: "Token expires in 3 d", rank: 2, tone: "action" },
     ]);
+  });
+
+  it("leaves out accounts stopped on purpose, paused or reconnecting, as Home does", () => {
+    const accounts = [
+      account({ username: "stopped", status: "Stopped", connection: "Disconnected" }),
+      account({ username: "paused", status: "Paused", connection: "Disconnected" }),
+      account({ username: "retrying", status: "Connecting", connection: "BackingOff" }),
+    ];
+
+    assert.deepEqual(fleet.accountsNeedingAction(accounts, NOW), []);
   });
 
   it("is empty when every account runs fine", () => {

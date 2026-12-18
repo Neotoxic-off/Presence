@@ -6,10 +6,81 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Daily backups on the server: the same archive as the Backup button, once a
+  day, the newest 7 kept, in `BACKUP_DIR` (default `/data/backups`; mount
+  another disk there to survive losing the volume). Readable by the owner
+  only, never with the secrets key, and one that would not restore is not
+  kept. Settings → Backup shows the last one.
+- Start all and Stop all on the Accounts page. Start all starts every stopped
+  account that has a game, a few seconds apart like at start-up, since Steam
+  limits logons from one address.
+
+- A game bought in the last 14 days shows a Refundable warning in Hour
+  goals: Steam refunds a game played under 2 hours, so idling it past that
+  ends the refund. Presence warns and keeps idling it.
+- A notification, in the bell or as a push, opens the account on the tab
+  where its fix or its detail is (Health for a failed logon, Security for a
+  new sign-in, and so on), not on its overview.
+- Hour goals show when they should be reached ("done in ~4 d"), from the
+  in-game hours the account's behavior profile gives over the next days.
+- Every row under "needs you" on Home has a button: Re-link for a bad token,
+  Start again for a worker in error, else Health.
+- Heartbeat integration: Presence posts to an uptime monitor's ping URL
+  (Healthchecks.io, Uptime Kuma, Better Stack) every 5 minutes, so you hear
+  when Presence itself stops. It gets no notification.
+- Settings → Signed in lists the browsers signed in as you (browser, system,
+  when signed in and last seen) and signs one or every other out. API tokens
+  cannot do it.
+
 ### Security
 
+- A `PRESENCE_SECRETS_KEY` shorter than 32 characters logs a warning at
+  start: a stolen backup could be decrypted by guessing it. It still starts.
 - Next.js 16.5.3, with the December 2026 security release (Image
   Optimization denial of service, among others).
+- API tokens can no longer manage integrations (webhooks), link an account
+  by QR code or delete an account: those need a browser session. A leaked
+  Admin token could otherwise add a webhook that outlives it and sends Steam
+  chat text out. **Breaking** for scripts that used a token for these.
+
+### Fixed
+
+- A user with a temporary password (new user, admin reset) could not change
+  it: sign-in sent them to the setup page, where every call answered "change
+  your password first". Sign-in now finds the dashboard, and the setup page
+  asks for the new password itself.
+- A notification an integration rate-limits (HTTP 429, as Discord does past
+  5 posts in 2 seconds to one webhook) is sent again after the wait the
+  service asks for, up to 3 times, instead of being lost. A wait over a
+  minute still fails the post.
+- A crash or a full disk while saving can no longer wipe the account list,
+  a refresh token or the playtime stats: every file is written whole or not
+  at all, and a failed restore leaves the data folder as it was.
+- A game whose name lookup failed once (rate limit, timeout) no longer shows
+  no name for good; the lookup is retried an hour later.
+- When Steam limits logons from this address (`RateLimitExceeded`,
+  `AccountLoginDeniedThrottle`), an account waits 30 to 60 minutes before
+  trying again instead of retrying every few minutes, which only extended the
+  limit, and sends one orange "Logons limited" alert per episode instead of a
+  red "Logon failed" on every retry.
+
+### Changed
+
+- Home and Fleet count "needs you" with one rule: a bad or dying token, a
+  worker in error, or Family View. Fleet no longer lists an account stopped on
+  purpose, paused or reconnecting as Offline, and now lists missing tokens and
+  workers in error.
+- The container runs as the unprivileged `app` user (uid 1654) instead of
+  root. On start it hands `/data` and `BACKUP_DIR` to that user once, so an
+  existing volume keeps working. A `BACKUP_DIR` on a share that refuses
+  `chown` must be writable by uid 1654.
+- The healthcheck asks the backend (`/api/health`, through the frontend), so a
+  hung backend turns the container unhealthy instead of staying green.
+- SteamKit2 3.5.0, which fixes a crash or disconnect when several requests
+  are sent at once on an encrypted connection, as Presence does on every
+  logon. Serilog.AspNetCore 10.0.0.
 
 ## [1.0.0] - 2026-12-13
 

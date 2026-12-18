@@ -311,7 +311,7 @@ internal sealed class PlaytimeStatsStore : IDisposable
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_path, JsonSerializer.Serialize(_data));
+            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(_data));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

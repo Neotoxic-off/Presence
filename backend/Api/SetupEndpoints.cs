@@ -11,7 +11,9 @@ internal static class SetupEndpoints
     public static void MapSetupEndpoints(this WebApplication app)
     {
         // Every role reads it: the login route sends anyone to the wizard until it is done.
-        app.MapGet("/api/setup/", (SetupStore setup) => Results.Ok(setup.Get())).RequireRole(Role.Visitor);
+        // Signed in is enough, a pending password change included: sign-in reads it to pick
+        // the first page, and a 403 there sent such a user to the wizard, where they were stuck.
+        app.MapGet("/api/setup/", (SetupStore setup) => Results.Ok(setup.Get())).RequireSignedIn();
 
         RouteGroupBuilder group = app.MapGroup("/api/setup").RequireRole(Role.Admin);
 

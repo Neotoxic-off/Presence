@@ -5,13 +5,14 @@ using Xunit;
 
 namespace Presence.Tests;
 
-/// <summary>App id to store name, cached on disk, with failures negative-cached so Steam is not hammered.</summary>
+/// <summary>App id to store name, cached on disk; a failed lookup waits an hour before the next, and never reaches the disk.</summary>
 public sealed class GameNameResolverTests : IDisposable
 {
     private const string PortalDetails = """{"400":{"success":true,"data":{"name":"Portal"}}}""";
 
     private readonly string _directory = Directory.CreateTempSubdirectory("presence-names-").FullName;
     private readonly StubHttp _store = new(_ => StubHttp.Json(PortalDetails));
+    private readonly ManualClock _clock = new();
 
     private string CachePath => Path.Combine(_directory, "data", "gamenames.json");
 
@@ -36,7 +37,7 @@ public sealed class GameNameResolverTests : IDisposable
         await Open().FetchAsync(400);
         StubHttp silent = new();
 
-        string? name = new GameNameResolver(CachePath, silent.CreateClient(string.Empty), Logger.None).GetName(400);
+        string? name = new GameNameResolver(CachePath, silent.CreateClient(string.Empty), _clock, Logger.None).GetName(400);
 
         Assert.Equal("Portal", name);
         Assert.Empty(silent.Requests);
@@ -46,7 +47,7 @@ public sealed class GameNameResolverTests : IDisposable
     public async Task Reload_AfterTheFileWasReplaced_ServesTheNewNames()
     {
         StubHttp silent = new();
-        GameNameResolver resolver = new(CachePath, silent.CreateClient(string.Empty), Logger.None);
+        GameNameResolver resolver = new(CachePath, silent.CreateClient(string.Empty), _clock, Logger.None);
         await Open().FetchAsync(400);
 
         resolver.Reload();
@@ -76,7 +77,7 @@ public sealed class GameNameResolverTests : IDisposable
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError, "{}")]
     [InlineData(HttpStatusCode.OK, "<html>not json</html>")]
-    public async Task FetchAsync_WhenTheStoreFails_CachesTheMiss(HttpStatusCode status, string body)
+    public async Task FetchAsync_WhenTheStoreFails_WaitsBeforeAskingAgain(HttpStatusCode status, string body)
     {
         _store.Respond = _ => StubHttp.Json(body, status);
         GameNameResolver resolver = Open();
@@ -85,6 +86,38 @@ public sealed class GameNameResolverTests : IDisposable
 
         Assert.Null(resolver.GetName(400));
         Assert.Single(_store.Requests);
+    }
+
+    [Fact]
+    public async Task FetchAsync_AfterAFailedLookup_DoesNotSaveTheMiss()
+    {
+        GameNameResolver resolver = Open();
+        _store.Respond = _ => throw new HttpRequestException("rate limited");
+        await resolver.FetchAsync(400);
+        _store.Respond = _ => StubHttp.Json("""{"620":{"success":true,"data":{"name":"Portal 2"}}}""");
+
+        await resolver.FetchAsync(620);
+
+        Assert.DoesNotContain("\"400\"", await File.ReadAllTextAsync(CachePath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetName_AnHourAfterAFailedLookup_LooksItUpAgain()
+    {
+        GameNameResolver resolver = Open();
+        _store.Respond = _ => throw new HttpRequestException("rate limited");
+        await resolver.FetchAsync(400);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.Respond = _ =>
+        {
+            asked.TrySetResult();
+            throw new HttpRequestException("still offline");
+        };
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        Assert.Null(resolver.GetName(400));
+
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -126,5 +159,5 @@ public sealed class GameNameResolverTests : IDisposable
         Assert.Equal("Portal", resolver.GetName(400));
     }
 
-    private GameNameResolver Open() => new(CachePath, _store.CreateClient(string.Empty), Logger.None);
+    private GameNameResolver Open() => new(CachePath, _store.CreateClient(string.Empty), _clock, Logger.None);
 }

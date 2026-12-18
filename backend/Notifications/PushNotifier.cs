@@ -86,7 +86,7 @@ internal sealed class PushNotifier(
         NotificationDraft first = wanted[0];
         string account = first.Username ?? AppName;
         string body = wanted.Count == 1 ? account : $"{account} · +{wanted.Count - 1} more";
-        string url = first.Username is null ? "/" : $"/accounts/{Uri.EscapeDataString(first.Username)}";
+        string url = first.Username is null ? "/" : NotificationSections.AccountUrl(first.Username, first.Title);
 
         return new PushPayload(first.Title, body, url);
     }

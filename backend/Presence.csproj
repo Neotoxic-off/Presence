@@ -12,12 +12,14 @@
     <!-- Shown in the app; the Docker build overrides it with the VERSION file. -->
     <InformationalVersion>dev</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- packages.lock.json pins every transitive package; CI and the image restore in locked mode. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.9.0" />
-    <PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
-    <PackageReference Include="SteamKit2" Version="3.0.0" />
+    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+    <PackageReference Include="SteamKit2" Version="3.5.0" />
     <InternalsVisibleTo Include="Presence.Tests" />
   </ItemGroup>
 

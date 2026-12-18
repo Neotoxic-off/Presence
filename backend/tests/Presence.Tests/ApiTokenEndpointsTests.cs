@@ -104,14 +104,27 @@ public sealed class ApiTokenEndpointsTests : ApiTest
     }
 
     [Theory]
+    [InlineData("GET", "/api/auth/sessions")]
+    [InlineData("DELETE", "/api/auth/sessions/0011223344556677")]
+    [InlineData("POST", "/api/auth/sessions/revoke-others")]
     [InlineData("GET", "/api/users")]
     [InlineData("POST", "/api/users")]
     [InlineData("PUT", "/api/users/some-id")]
     [InlineData("POST", "/api/users/some-id/reset-password")]
     [InlineData("DELETE", "/api/users/some-id")]
     [InlineData("GET", "/api/backup")]
+    [InlineData("GET", "/api/backup/scheduled")]
     [InlineData("POST", "/api/restore")]
-    public async Task UsersAndBackup_WithAnAdminToken_Return403(string method, string path)
+    [InlineData("GET", "/api/settings/webhooks")]
+    [InlineData("POST", "/api/settings/webhooks")]
+    [InlineData("PUT", "/api/settings/webhooks/some-id")]
+    [InlineData("DELETE", "/api/settings/webhooks/some-id")]
+    [InlineData("POST", "/api/settings/webhooks/some-id/test")]
+    [InlineData("POST", "/api/links")]
+    [InlineData("GET", "/api/links/some-id")]
+    [InlineData("DELETE", "/api/links/some-id")]
+    [InlineData("DELETE", "/api/accounts/someone")]
+    public async Task BrowserOnlyRoutes_WithAnAdminToken_Return403(string method, string path)
     {
         HttpClient token = TokenClient(await SecretAsync(Host.Client, "Admin"));
         using HttpRequestMessage request = new(new HttpMethod(method), path) { Content = JsonContent.Create(new { username = "intruder", role = "Admin" }) };

@@ -176,6 +176,19 @@ export const SERVICES: readonly IntegrationService[] = [
       ),
     ],
   },
+  {
+    kind: "heartbeat",
+    label: "Heartbeat",
+    tagline: "Ping an uptime monitor every 5 min",
+    canSign: false,
+    fields: [
+      urlField(
+        "https://hc-ping.com/…",
+        "A ping URL from Healthchecks.io, an Uptime Kuma push monitor or Better Stack. It hears from Presence every 5 minutes and alerts you when that stops; set its period to 5 minutes. No notification goes there.",
+        "Ping URL",
+      ),
+    ],
+  },
 ];
 
 export function serviceOf(kind: IntegrationKind): IntegrationService {

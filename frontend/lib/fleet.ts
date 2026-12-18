@@ -9,6 +9,7 @@ import {
   type TokenState,
 } from "@/lib/api";
 import { tokenLabel } from "@/lib/account-row";
+import { needsAttention } from "@/lib/dashboard-summary";
 import { CONNECTION_STATES, type ConnectionState } from "@/lib/insights-plus";
 import {
   arrayOf,
@@ -116,19 +117,18 @@ export interface FleetAction {
   tone: Tone;
 }
 
-/** The one thing to fix on the account, worst first; null when it runs fine. */
+/** The one thing to fix on the account, worst first; null when it needs nobody, as on Home. */
 function actionOf(account: AccountMetrics, nowMs: number): Omit<FleetAction, "username"> | null {
+  if (!needsAttention(account)) return null;
   const token = tokenLabel(account.tokenState, account.tokenExpiresAt, nowMs);
-  if (account.tokenState === "expired") return { reason: token, rank: 0, tone: "failed" };
-  if (account.connection === "Disconnected") return { reason: "Offline", rank: 1, tone: "failed" };
-  if (account.connection === "BackingOff") {
-    return { reason: "Retrying the connection", rank: 2, tone: "action" };
+  if (account.tokenState === "expired" || account.tokenState === "missing") {
+    return { reason: token, rank: 0, tone: "failed" };
   }
-  if (account.tokenState === "expiring") return { reason: token, rank: 3, tone: "action" };
-  return null;
+  if (account.status === "Error") return { reason: "In error", rank: 1, tone: "failed" };
+  return { reason: token, rank: 2, tone: "action" };
 }
 
-/** Accounts with a dead or dying refresh token, offline or retrying: most urgent first, then by name. */
+/** Accounts with a dead, missing or dying refresh token or in error: most urgent first, then by name. */
 export function accountsNeedingAction(
   accounts: readonly AccountMetrics[],
   nowMs: number,

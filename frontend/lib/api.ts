@@ -167,6 +167,8 @@ export interface Account {
   includeMessageText: boolean;
   /** "Label: detail" of each account check to fix; the account page has the whole checklist. */
   checklistToFix: string[];
+  /** App id → ISO end of its refund window, for games bought in the last 14 days. */
+  refundableUntil: Record<string, string>;
 }
 
 /** Each field stays null until Steam has sent it this run. */
@@ -284,6 +286,20 @@ export interface RestoreResult {
   restored: number;
 }
 
+/** One daily backup kept on the server; mirrors BackupFile in backend/Backups/ScheduledBackups.cs. */
+export interface ScheduledBackup {
+  name: string;
+  createdAt: string;
+  bytes: number;
+}
+
+export interface ScheduledBackups {
+  directory: string;
+  kept: number;
+  /** Newest first. */
+  backups: ScheduledBackup[];
+}
+
 /** Mirrors WebhookKind in backend/Notifications/WebhookKind.cs. */
 export const INTEGRATION_KINDS = [
   "discord",
@@ -294,6 +310,7 @@ export const INTEGRATION_KINDS = [
   "gotify",
   "pushover",
   "generic",
+  "heartbeat",
 ] as const;
 
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
@@ -355,6 +372,8 @@ export interface AppNotification {
   title: string;
   detail: string;
   level: NotificationLevel;
+  /** The account page tab it opens, e.g. "health"; read with sectionFromQuery. */
+  section: string;
 }
 
 export interface NotificationPage {
@@ -457,6 +476,7 @@ const isAccount = objectOf<Account>({
   ),
   includeMessageText: isBoolean,
   checklistToFix: arrayOf(isString),
+  refundableUntil: recordOf(isString),
 });
 
 /**
@@ -570,6 +590,14 @@ const isFreeGamesResponse = objectOf<FreeGamesResponse>({
 
 const isRestoreResult = objectOf<RestoreResult>({ restored: isNumber });
 
+const isScheduledBackups = objectOf<ScheduledBackups>({
+  directory: isString,
+  kept: isNumber,
+  backups: arrayOf(
+    objectOf<ScheduledBackup>({ name: isString, createdAt: isString, bytes: isNumber }),
+  ),
+});
+
 const isWebhook = objectOf<Webhook>({
   id: isString,
   kind: oneOf(INTEGRATION_KINDS),
@@ -592,6 +620,7 @@ const isNotificationPage = objectOf<NotificationPage>({
       title: isString,
       detail: isString,
       level: oneOf(NOTIFICATION_LEVELS),
+      section: isString,
     }),
   ),
   unread: isNumber,
@@ -732,6 +761,18 @@ export async function stopAccount(username: string): Promise<void> {
   );
 }
 
+const isStarting: Guard<{ starting: string[] }> = objectOf({ starting: arrayOf(isString) });
+
+/** Starts every stopped account that has a game, spaced out like at start-up; returns their names. */
+export async function startAllAccounts(): Promise<string[]> {
+  const response = await ensureOk(await fetch(`${BASE}/start-all`, { method: "POST" }));
+  return (await readJson(response, isStarting)).starting;
+}
+
+export async function stopAllAccounts(): Promise<void> {
+  await ensureOk(await fetch(`${BASE}/stop-all`, { method: "POST" }));
+}
+
 export async function pauseAccount(username: string): Promise<void> {
   await ensureOk(
     await fetch(`${BASE}/${encodeURIComponent(username)}/pause`, {
@@ -836,6 +877,12 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     }),
   );
   return readJson(response, isRestoreResult);
+}
+
+/** The daily backups kept on the server, newest first. */
+export async function getScheduledBackups(): Promise<ScheduledBackups> {
+  const response = await ensureOk(await fetch("/api/backup/scheduled", { cache: "no-store" }));
+  return readJson(response, isScheduledBackups);
 }
 
 export async function listWebhooks(): Promise<Webhook[]> {

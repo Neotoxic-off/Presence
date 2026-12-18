@@ -298,6 +298,34 @@ public sealed class PresenceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task StartAll_StartsTheStoppedAccountWithAGameAndNamesIt()
+    {
+        AddAccount();
+        AddAccount("bob", appId: 0);
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session, idleWorkers: true);
+
+        IReadOnlyList<string> starting = manager.StartAll(CancellationToken.None);
+
+        Assert.Equal((Alice, Alice), (string.Join(",", starting), string.Join(",", manager.RunningUsernames)));
+    }
+
+    [Fact]
+    public async Task StopAllWorkersAsync_StopsEveryRunningAccount()
+    {
+        AddAccount();
+        AddAccount("bob");
+        await using FakeClaimSession session = LoggedOn();
+        using PresenceManager manager = NewManager(session, idleWorkers: true);
+        manager.Start(Alice);
+        manager.Start("bob");
+
+        await manager.StopAllWorkersAsync();
+
+        Assert.Empty(manager.RunningUsernames);
+    }
+
+    [Fact]
     public async Task DeleteAsync_RemovesTheTokenAndTheStats()
     {
         WriteStats();

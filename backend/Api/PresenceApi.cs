@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.HostFiltering;
 using Presence.Accounts;
 using Presence.Authentication;
+using Presence.Backups;
 using Presence.Configuration;
 using Presence.Notifications;
 using Presence.Security;
@@ -46,6 +47,8 @@ internal static class PresenceApi
             });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(options);
+        services.AddSingleton(serviceProvider => new ScheduledBackups(
+            options, serviceProvider.GetRequiredService<TimeProvider>(), Log.ForContext<ScheduledBackups>()));
         services.AddSingleton(cipher);
 
         UserStore users = new(options.UsersPath, TimeProvider.System, Log.ForContext<UserStore>());
@@ -188,6 +191,7 @@ internal static class PresenceApi
         app.UseAuthorization();
 
         app.MapAuthEndpoints();
+        app.MapSessionEndpoints();
         app.MapUserEndpoints();
         app.MapAccountEndpoints();
         app.MapInsightsEndpoints();
@@ -209,5 +213,9 @@ internal static class PresenceApi
         app.MapApiTokenEndpoints();
         app.MapAuditEndpoints();
         app.MapMetricsEndpoints();
+
+        // Anonymous, for the container healthcheck: says only that the backend
+        // answers, never the version, which would let a scanner match advisories.
+        app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
     }
 }
