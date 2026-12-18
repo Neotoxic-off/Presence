@@ -176,8 +176,17 @@ const NOTIFICATIONS: api.NotificationPage = {
       title: "New sign-in",
       detail: "Pixel 9",
       level: "warning",
+      section: "security",
     },
-    { id: 1, at: "2026-12-12T09:00:00Z", username: null, title: "Free", detail: "", level: "info" },
+    {
+      id: 1,
+      at: "2026-12-12T09:00:00Z",
+      username: null,
+      title: "Free",
+      detail: "",
+      level: "info",
+      section: "overview",
+    },
   ],
   unread: 1,
 };

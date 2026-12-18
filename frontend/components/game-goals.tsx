@@ -3,10 +3,12 @@
 import { useState } from "react";
 
 import { updateAccount, type Account } from "@/lib/api";
+import { goalEta } from "@/lib/account-tools";
 import { formatHours } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { GameCapsule } from "@/components/game-capsule";
+import { useScheduleWeek } from "@/components/schedule-week";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -33,6 +35,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
     ),
   );
   const [saving, setSaving] = useState(false);
+  const hoursPerDay = useScheduleWeek(account.username).map((day) => day.hours[account.profile]);
 
   const dirty = announced.some((appId) => {
     const stored = account.goalHoursByApp[String(appId)] ?? 0;
@@ -93,6 +96,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
             const minutes = minutesOf(appId);
             const percent = goal > 0 ? Math.min(100, (minutes / (goal * 60)) * 100) : 0;
             const done = goal > 0 && percent >= 100;
+            const eta = goal > 0 && !done ? goalEta(goal * 60 - minutes, hoursPerDay) : null;
 
             return (
               <div key={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -110,6 +114,7 @@ export function GameGoals({ account, onError }: GameGoalsProps): React.JSX.Eleme
                         {formatHours(minutes)}
                       </span>
                       {goal > 0 && ` / ${goal} h`}
+                      {eta && ` · ${eta}`}
                     </p>
                   </div>
                   <div className="mt-1 h-1 rounded-sm bg-secondary">

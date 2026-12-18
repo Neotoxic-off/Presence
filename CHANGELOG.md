@@ -13,6 +13,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
   another disk there to survive losing the volume). Readable by the owner
   only, never with the secrets key, and one that would not restore is not
   kept. Settings → Backup shows the last one.
+- A notification, in the bell or as a push, opens the account on the tab
+  where its fix or its detail is (Health for a failed logon, Security for a
+  new sign-in, and so on), not on its overview.
+- Hour goals show when they should be reached ("done in ~4 d"), from the
+  in-game hours the account's behavior profile gives over the next days.
+- Every row under "needs you" on Home has a button: Re-link for a bad token,
+  Start again for a worker in error, else Health.
 
 ### Security
 
@@ -38,6 +45,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Home and Fleet count "needs you" with one rule: a bad or dying token, a
+  worker in error, or Family View. Fleet no longer lists an account stopped on
+  purpose, paused or reconnecting as Offline, and now lists missing tokens and
+  workers in error.
 - The container runs as the unprivileged `app` user (uid 1654) instead of
   root. On start it hands `/data` and `BACKUP_DIR` to that user once, so an
   existing volume keeps working. A `BACKUP_DIR` on a share that refuses

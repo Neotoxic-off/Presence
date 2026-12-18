@@ -1,4 +1,15 @@
+import { sectionFromQuery } from "@/lib/account-sections";
 import { type AppNotification } from "@/lib/api";
+
+/** The account page a notification opens, on its tab; null for an app-wide one. */
+export function notificationHref(
+  item: Pick<AppNotification, "username" | "section">,
+): string | null {
+  if (item.username === null) return null;
+  const page = `/accounts/${encodeURIComponent(item.username)}`;
+  const section = sectionFromQuery(item.section);
+  return section === "overview" ? page : `${page}?tab=${section}`;
+}
 
 /** The notifications of one local calendar day, newest first. */
 export interface NotificationDay {

@@ -12,7 +12,7 @@ import {
   markNotificationsRead,
 } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/format";
-import { displayTitle, groupByDay, unreadBadge } from "@/lib/notifications";
+import { displayTitle, groupByDay, notificationHref, unreadBadge } from "@/lib/notifications";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -99,33 +99,55 @@ function NotificationList({ page, now, onPick }: NotificationListProps): React.J
           <ul>
             {day.items.map((item, index) => (
               <li key={item.id} className="animate-rise" style={{ "--i": index }}>
-                {item.username ? (
-                  <Link
-                    href={`/accounts/${encodeURIComponent(item.username)}`}
-                    className={ROW_CLASS}
-                    onClick={() => {
-                      onPick(false);
-                    }}
-                  >
-                    <NotificationRow item={item} unread={unreadIds.has(item.id)} now={now} />
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className={ROW_CLASS}
-                    onClick={() => {
-                      onPick(true);
-                    }}
-                  >
-                    <NotificationRow item={item} unread={unreadIds.has(item.id)} now={now} />
-                  </button>
-                )}
+                <NotificationLink
+                  item={item}
+                  unread={unreadIds.has(item.id)}
+                  now={now}
+                  onPick={onPick}
+                />
               </li>
             ))}
           </ul>
         </section>
       ))}
     </>
+  );
+}
+
+/** The account's tab for an account item; for an app-wide one, a button that only closes the panel. */
+function NotificationLink({
+  item,
+  unread,
+  now,
+  onPick,
+}: {
+  item: AppNotification;
+  unread: boolean;
+  now: Date;
+  onPick: (focusBell: boolean) => void;
+}): React.JSX.Element {
+  const href = notificationHref(item);
+
+  return href !== null ? (
+    <Link
+      href={href}
+      className={ROW_CLASS}
+      onClick={() => {
+        onPick(false);
+      }}
+    >
+      <NotificationRow item={item} unread={unread} now={now} />
+    </Link>
+  ) : (
+    <button
+      type="button"
+      className={ROW_CLASS}
+      onClick={() => {
+        onPick(true);
+      }}
+    >
+      <NotificationRow item={item} unread={unread} now={now} />
+    </button>
   );
 }
 

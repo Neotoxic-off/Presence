@@ -80,7 +80,7 @@ public sealed class PushNotifierTests : IDisposable
         await _notifier.SendAsync([BobLoggedOff, AliceNewSignIn, AliceLoggedOff]);
 
         PushPayload payload = Assert.Single(PayloadsTo(VisitorEndpoint));
-        Assert.Equal(new PushPayload("Logged off", "alice", "/accounts/alice"), payload);
+        Assert.Equal(new PushPayload("Logged off", "alice", "/accounts/alice?tab=health"), payload);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class PushNotifierTests : IDisposable
 
         RecordedPush push = Assert.Single(_recorder.Sent);
         string json = Decrypt(push);
-        Assert.Equal(new PushPayload("Achievement unlocked", "alice · +2 more", "/accounts/alice"), Parse(json));
+        Assert.Equal(new PushPayload("Achievement unlocked", "alice · +2 more", "/accounts/alice?tab=achievements"), Parse(json));
         Assert.DoesNotContain("ABCD", json, StringComparison.Ordinal);
     }
 
@@ -181,7 +181,7 @@ public sealed class PushNotifierTests : IDisposable
 
         await discord.SendAsync([new DiscordNotifier.Embed("Logged off", "Steam ended the session.", DiscordNotifier.Orange, Username: "alice")]);
 
-        Assert.Equal(new PushPayload("Logged off", "alice", "/accounts/alice"), Assert.Single(PayloadsTo(AdminEndpoint)));
+        Assert.Equal(new PushPayload("Logged off", "alice", "/accounts/alice?tab=health"), Assert.Single(PayloadsTo(AdminEndpoint)));
     }
 
     [Fact]
