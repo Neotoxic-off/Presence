@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using Serilog;
 
@@ -32,6 +33,12 @@ internal sealed class DiscordNotifier(
 
     /// <summary>How often a heartbeat integration is pinged; set its monitor's period to match.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>A post the service rate-limits is sent again at most this many times.</summary>
+    public const int MaxRateLimitRetries = 3;
+
+    /// <summary>A longer wait asked by a 429 is not waited out: the post fails instead of holding notifications back.</summary>
+    public static readonly TimeSpan MaxRetryWait = TimeSpan.FromMinutes(1);
 
     /// <summary>
     /// One notification, in Discord's embed shape and markdown (<c>**bold**</c>,
@@ -152,8 +159,44 @@ internal sealed class DiscordNotifier(
         return status;
     }
 
-    /// <summary>Null when accepted, else a short reason. Never logs the URL nor a header: they hold credentials.</summary>
+    /// <summary>
+    /// The wait a 429 asks for in its Retry-After header (seconds or a date),
+    /// or null when the response is not a 429, gives no wait, or asks more than
+    /// <see cref="MaxRetryWait"/>.
+    /// </summary>
+    internal static TimeSpan? RetryAfterOf(HttpResponseMessage response, DateTimeOffset now)
+    {
+        if (response.StatusCode != HttpStatusCode.TooManyRequests || response.Headers.RetryAfter is not { } retryAfter)
+        {
+            return null;
+        }
+
+        TimeSpan? wait = retryAfter.Delta ?? retryAfter.Date - now;
+        return wait > MaxRetryWait ? null : TimeSpan.FromTicks(Math.Max(0, wait?.Ticks ?? 0));
+    }
+
+    /// <summary>
+    /// Null when accepted, else a short reason. A 429 (Discord allows 5 posts
+    /// in 2 seconds per webhook) is sent again after the wait it asks for.
+    /// </summary>
     private async Task<string?> PostAsync(WebhookTarget target, OutboundRequest outbound)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            (string? failure, TimeSpan? retryAfter) = await PostOnceAsync(target, outbound).ConfigureAwait(false);
+
+            if (retryAfter is not { } wait || attempt >= MaxRateLimitRetries)
+            {
+                return failure;
+            }
+
+            logger.Debug("{Kind} integration {Name} is rate limited, retrying in {Wait}", target.Kind, target.Name, wait);
+            await Task.Delay(wait, clock).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Never logs the URL nor a header: they hold credentials.</summary>
+    private async Task<(string? Failure, TimeSpan? RetryAfter)> PostOnceAsync(WebhookTarget target, OutboundRequest outbound)
     {
         using HttpRequestMessage request = new(HttpMethod.Post, outbound.Url)
         {
@@ -171,16 +214,16 @@ internal sealed class DiscordNotifier(
 
             if (response.IsSuccessStatusCode)
             {
-                return null;
+                return (null, null);
             }
 
             logger.Debug("{Kind} integration {Name} answered {Status}", target.Kind, target.Name, (int)response.StatusCode);
-            return $"HTTP {(int)response.StatusCode}";
+            return ($"HTTP {(int)response.StatusCode}", RetryAfterOf(response, clock.GetUtcNow()));
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             logger.Debug(exception, "{Kind} integration {Name} failed", target.Kind, target.Name);
-            return exception is TaskCanceledException ? "timed out" : "network error";
+            return (exception is TaskCanceledException ? "timed out" : "network error", null);
         }
     }
 
