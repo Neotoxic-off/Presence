@@ -52,7 +52,13 @@ const TILE =
   "game-tile group/tile flex shrink-0 flex-col gap-2 rounded-tile transition-[filter] duration-base ease-out-expo in-[.shelf-row:has(.game-tile:is(:hover,:focus-visible))]:[&:not(:hover,:focus-visible)]:brightness-60";
 
 const ART_BOX =
-  "relative block w-full rounded-tile transition-transform duration-[240ms] ease-out-expo motion-safe:group-hover/tile:-translate-y-1 motion-safe:group-hover/tile:scale-105 motion-safe:group-focus-visible/tile:-translate-y-1 motion-safe:group-focus-visible/tile:scale-105";
+  "relative block w-full rounded-tile transition-transform duration-[240ms] ease-out-expo motion-safe:group-hover/tile:-translate-y-1 motion-safe:group-focus-visible/tile:-translate-y-1";
+
+/* A fill tile can span the whole row: scaled, it would outgrow the row's padding and make it scroll. */
+const ART_ZOOM: Record<TileSize, string> = {
+  fill: "",
+  small: "motion-safe:group-hover/tile:scale-105 motion-safe:group-focus-visible/tile:scale-105",
+};
 
 /* The glow sits on a pseudo-element whose opacity animates, not on box-shadow itself. */
 const LIVE_GLOW =
@@ -76,7 +82,7 @@ export function GameTile({
   transitionName,
 }: GameTileProps): React.JSX.Element {
   const artBox = (
-    <span className={cn(ART_BOX, ART_HEIGHTS[size], live && LIVE_GLOW)}>
+    <span className={cn(ART_BOX, ART_ZOOM[size], ART_HEIGHTS[size], live && LIVE_GLOW)}>
       <span className="absolute inset-0 overflow-hidden rounded-tile bg-secondary">
         <span className={ART}>{art}</span>
         {chip && <span aria-hidden className="tile-scrim absolute inset-0" />}
