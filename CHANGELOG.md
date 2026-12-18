@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- Next.js 16.5.3, with the December 2026 security release (Image
+  Optimization denial of service, among others).
+
 ## [1.0.0] - 2026-12-13
 
 First numbered version.
