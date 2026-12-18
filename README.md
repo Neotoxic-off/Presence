@@ -347,7 +347,7 @@ those need a browser session. Visitors get no tokens.
 | `PRESENCE_PORT` | `1010` | Port of the web UI when built from source (with the image, edit `ports:`) |
 | `DISCORD_WEBHOOK_URL` | unset | Legacy: imported once, as the "Default" Discord integration, on the first start of a version with the Settings page; ignored after that |
 | `AUTO_CLAIM_FREE_GAMES` | `false` | Turn auto-add of free games and DLC on from the start (free Points Shop items are always claimed) |
-| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens and integration secrets |
+| `PRESENCE_SECRETS_KEY` | generated in `/data/secrets.key` | Encrypts the stored Steam refresh tokens and integration secrets; at least 32 random characters (`openssl rand -base64 32`), a shorter one logs a warning |
 | `BACKUP_DIR` | `/data/backups` | Where the daily backups go (the newest 7 are kept). Mount another disk there, e.g. `- /mnt/nas/presence:/backups` with `BACKUP_DIR=/backups`, to survive losing the data volume |
 | `TRUSTED_PROXIES` | unset (trust none) | Comma-separated addresses or CIDR subnets of your reverse proxies; their `X-Forwarded-For` names the client for the sign-in throttle |
 

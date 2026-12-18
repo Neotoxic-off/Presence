@@ -18,6 +18,9 @@ internal sealed class SecretCipher
     private const int NonceSize = 12;
     private const int TagSize = 16;
 
+    /// <summary>Shorter key material can be guessed offline from a stolen backup: SHA-256 stretches nothing.</summary>
+    public const int MinKeyLength = 32;
+
     private readonly byte[]? _key;
     private readonly ILogger _logger;
 
@@ -36,6 +39,17 @@ internal sealed class SecretCipher
     }
 
     public bool CanEncrypt => _key is not null;
+
+    /// <summary>
+    /// Why a PRESENCE_SECRETS_KEY is too weak, or null. A warning only: an
+    /// install that set a short one keeps starting and reading its secrets.
+    /// </summary>
+    public static string? WeakKeyProblem(string keyMaterial) =>
+        keyMaterial.Length < MinKeyLength
+            ? $"PRESENCE_SECRETS_KEY is shorter than {MinKeyLength} characters: a stolen backup could be decrypted by guessing it. "
+                + "Use a random one (openssl rand -base64 32) or unset it for the generated /data/secrets.key; "
+                + "after a change, re-link the accounts and re-add the integrations, which the old key encrypted."
+            : null;
 
     /// <summary>True when the stored value is an encrypted blob (vs legacy plaintext).</summary>
     public static bool IsProtected(string? stored) =>
