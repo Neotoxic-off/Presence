@@ -17,6 +17,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   "Temporary password" (the one your admin gave you), not the "Current
   password". Password managers save the new password under your username,
   and every password field has a show/hide button to check what you typed.
+- Copy on a temporary password or a new API token works over plain HTTP on
+  the LAN, and says "Copied" on the button: the confirmation used to sit
+  behind the dialog, so Copy looked dead.
 
 ## [1.1.0] - 2026-12-18
 

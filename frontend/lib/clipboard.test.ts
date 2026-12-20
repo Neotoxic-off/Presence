@@ -8,6 +8,10 @@ function clipboardThat(write: (text: string) => Promise<void>): Clipboard {
   return written as Clipboard;
 }
 
+function refusingClipboard(): Clipboard {
+  return clipboardThat(() => Promise.reject(new DOMException("denied", "NotAllowedError")));
+}
+
 describe("copyText", () => {
   it("copies through the clipboard when the browser has one", async () => {
     const copied: string[] = [];
@@ -16,18 +20,40 @@ describe("copyText", () => {
       return Promise.resolve();
     });
 
-    assert.deepEqual([await copyText("prs_abc", clipboard), copied], [true, ["prs_abc"]]);
-  });
-
-  it("answers false outside a secure context, where there is no clipboard", async () => {
-    assert.equal(await copyText("prs_abc", undefined), false);
-  });
-
-  it("answers false when the browser refuses the write", async () => {
-    const clipboard = clipboardThat(() =>
-      Promise.reject(new DOMException("denied", "NotAllowedError")),
+    assert.deepEqual(
+      [await copyText("prs_abc", clipboard, () => false), copied],
+      [true, ["prs_abc"]],
     );
+  });
 
-    assert.equal(await copyText("prs_abc", clipboard), false);
+  it("copies the selection outside a secure context, before any await", () => {
+    let selectionCopied = false;
+
+    void copyText("prs_abc", undefined, () => {
+      selectionCopied = true;
+      return true;
+    });
+
+    assert.equal(selectionCopied, true);
+  });
+
+  it("answers the fallback's result outside a secure context", async () => {
+    assert.deepEqual(
+      [
+        await copyText("prs_abc", undefined, () => true),
+        await copyText("prs_abc", undefined, () => false),
+      ],
+      [true, false],
+    );
+  });
+
+  it("falls back to the selection when the browser refuses the write", async () => {
+    assert.deepEqual(
+      [
+        await copyText("prs_abc", refusingClipboard(), () => true),
+        await copyText("prs_abc", refusingClipboard(), () => false),
+      ],
+      [true, false],
+    );
   });
 });
