@@ -162,10 +162,31 @@ public sealed class SessionStoreTests : IDisposable
         string mine = store.Create(_user);
         string other = store.Create(_user);
 
-        _users.SetPassword(_user.Id, ApiHost.PasswordHash, mustChangePassword: false);
-        store.Rebind(mine, _users.FindById(_user.Id) ?? _user);
+        (UserChange change, _) = store.Rebind(mine, () => _users.ChangeOwnPassword(_user.Id, _user.SecurityStamp, ApiHost.PasswordHash));
 
-        Assert.Equal((true, false), (store.Resolve(mine) is not null, store.Resolve(other) is not null));
+        Assert.Equal((UserChange.Done, true, false), (change, store.Resolve(mine) is not null, store.Resolve(other) is not null));
+    }
+
+    [Fact]
+    public void Rebind_WithARequestOfThisSessionRightAfterTheCommit_KeepsTheSession()
+    {
+        SessionStore store = Open();
+        string mine = store.Create(_user);
+        UserRecord? seenMeanwhile = null;
+        Thread request = new(() => seenMeanwhile = store.Resolve(mine));
+
+        store.Rebind(mine, () =>
+        {
+            (UserChange, UserRecord?) changed = _users.ChangeOwnPassword(_user.Id, _user.SecurityStamp, ApiHost.PasswordHash);
+            // The SSE stream rechecks the session every second: here it lands after the commit, before the
+            // rebind. It must wait for the rebind, so this wait is expected to time out.
+            request.Start();
+            request.Join(TimeSpan.FromMilliseconds(200));
+            return changed;
+        });
+        request.Join();
+
+        Assert.Equal((true, true), (seenMeanwhile is not null, store.Resolve(mine) is not null));
     }
 
     [Theory]
