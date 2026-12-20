@@ -220,6 +220,46 @@ public sealed class PushSubscriptionStoreTests : IDisposable
         Assert.Equal("session-b", again.SessionId);
     }
 
+    [Fact]
+    public void Rebind_MovesTheDeviceToTheNewSessionAndKeepsItsPreset()
+    {
+        PushSubscriptionStore store = NewStore();
+        PushSubscription added = Added(store, "user-1", Endpoint, "session-a");
+        store.SetPreset("user-1", added.Id, PushPreset.Everything);
+
+        PushChange change = store.Rebind("user-1", Endpoint, "session-b");
+
+        Assert.Equal(PushChange.Done, change);
+        Assert.Equal([added with { Preset = PushPreset.Everything, SessionId = "session-b" }], NewStore().GetAll());
+    }
+
+    [Theory]
+    [InlineData("user-1", "https://fcm.googleapis.com/fcm/send/unknown")]
+    [InlineData("user-2", Endpoint)]
+    public void Rebind_AnEndpointTheUserHasNot_IsNotFoundAndAddsNothing(string userId, string endpoint)
+    {
+        PushSubscriptionStore store = NewStore();
+        PushSubscription added = Added(store, "user-1", Endpoint, "session-a");
+
+        PushChange change = store.Rebind(userId, endpoint, "session-b");
+
+        Assert.Equal(PushChange.NotFound, change);
+        Assert.Equal([added], store.GetAll());
+    }
+
+    [Fact]
+    public void RemoveSession_DropsOnlyThatSessionOfThatUser()
+    {
+        PushSubscriptionStore store = NewStore();
+        Added(store, "user-1", $"{Endpoint}-gone", "session-a");
+        PushSubscription otherSession = Added(store, "user-1", $"{Endpoint}-kept", "session-b");
+        PushSubscription otherUser = Added(store, "user-2", $"{Endpoint}-2", "session-a");
+
+        store.RemoveSession("user-1", "session-a");
+
+        Assert.Equal([otherSession, otherUser], NewStore().GetAll());
+    }
+
     private static PushSubscription Added(PushSubscriptionStore store, string userId, string endpoint, string? sessionId = null)
     {
         (string p256dh, string auth) = NewKeys();

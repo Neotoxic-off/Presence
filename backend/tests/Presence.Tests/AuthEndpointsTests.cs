@@ -348,6 +348,50 @@ public sealed class AuthEndpointsTests : ApiTest
         Assert.Equal([PhoneEndpoint, DeskEndpoint], PushedEndpoints());
     }
 
+    [Fact]
+    public async Task RevokeOthers_AfterSigningInAgainOnTheSameBrowser_KeepsItsPushesAndPreset()
+    {
+        HttpClient before = Host.SignedIn(await TokenAsync("Phone/1.0"));
+        await SubscribeAsync(before, PhoneEndpoint);
+        PushSubscriptionStore phones = Host.Services.GetRequiredService<PushSubscriptionStore>();
+        phones.SetPreset(Host.Admin.Id, phones.Of(Host.Admin.Id).Single().Id, PushPreset.Everything);
+        HttpClient again = Host.SignedIn(await TokenAsync("Phone/1.0"));
+
+        using HttpResponseMessage rebound = await again.PostAsJsonAsync(
+            new Uri("/api/push/rebind", UriKind.Relative), new { endpoint = PhoneEndpoint });
+        using HttpResponseMessage revoked = await again.PostAsync(new Uri("/api/auth/sessions/revoke-others", UriKind.Relative), null);
+
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (rebound.StatusCode, revoked.StatusCode));
+        Assert.Equal(PushPreset.Everything, Assert.Single(phones.Of(Host.Admin.Id)).Preset);
+    }
+
+    [Fact]
+    public async Task Rebind_ForADeviceTheServerDoesNotHave_Returns404AndAddsNothing()
+    {
+        HttpClient desk = Host.SignedIn(await TokenAsync("Desk/2.0"));
+
+        using HttpResponseMessage rebound = await desk.PostAsJsonAsync(
+            new Uri("/api/push/rebind", UriKind.Relative), new { endpoint = DeskEndpoint });
+
+        Assert.Equal(HttpStatusCode.NotFound, rebound.StatusCode);
+        Assert.Empty(PushedEndpoints());
+    }
+
+    [Fact]
+    public async Task RevokeOneSession_StopsThePushesOfThatBrowser()
+    {
+        HttpClient desk = await PhoneAndDeskSubscribedAsync();
+        using HttpResponseMessage list = await desk.GetAsync(new Uri("/api/auth/sessions", UriKind.Relative));
+        string phoneId = (await JsonOf(list)).EnumerateArray()
+            .Single(session => session.GetProperty("device").GetString() == "Phone/1.0")
+            .GetProperty("id").GetString() ?? string.Empty;
+
+        using HttpResponseMessage revoked = await desk.DeleteAsync(new Uri($"/api/auth/sessions/{phoneId}", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+        Assert.Equal([DeskEndpoint], PushedEndpoints());
+    }
+
     /// <summary>Admin-1 signed in on a phone and a desk, each with notifications on; returns the desk.</summary>
     private async Task<HttpClient> PhoneAndDeskSubscribedAsync()
     {

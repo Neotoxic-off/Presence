@@ -21,6 +21,8 @@ internal sealed record PushKeysRequest(string? P256dh, string? Auth);
 
 internal sealed record PushPresetRequest(PushPreset? Preset);
 
+internal sealed record PushRebindRequest(string? Endpoint);
+
 internal sealed record PushTestRequest(string? Id);
 
 /// <summary>Phone notifications: every role may turn them on, for their own devices only.</summary>
@@ -74,6 +76,17 @@ internal static class PushEndpoints
                 _ => NotSaved(),
             };
         });
+
+        // Sent on every app load: ties this browser's device to the session it now runs in.
+        group.MapPost("/rebind", (PushRebindRequest request, HttpRequest http, PushSubscriptionStore store, ClaimsPrincipal user) =>
+            request.Endpoint is not { Length: > 0 and <= PushSubscriptionRules.MaxEndpointLength } endpoint
+                ? Error("endpoint is required")
+                : store.Rebind(AuthEndpoints.UserIdOf(user), endpoint, SessionEndpoints.SessionIdOf(http)) switch
+                {
+                    PushChange.Done => Results.NoContent(),
+                    PushChange.NotFound => Results.NotFound(),
+                    _ => NotSaved(),
+                });
 
         group.MapPut("/subscriptions/{id}", (string id, PushPresetRequest request, PushSubscriptionStore store, ClaimsPrincipal user) =>
             request.Preset is not { } preset

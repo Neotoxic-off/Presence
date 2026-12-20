@@ -19,8 +19,17 @@ internal static class SessionEndpoints
         group.MapGet("/", (ClaimsPrincipal user, HttpRequest http, SessionStore sessions) =>
             Results.Ok(sessions.ListFor(AuthEndpoints.UserIdOf(user), TokenOf(http))));
 
-        group.MapDelete("/{id}", (string id, ClaimsPrincipal user, SessionStore sessions) =>
-            sessions.RevokeById(AuthEndpoints.UserIdOf(user), id) ? Results.NoContent() : Results.NotFound());
+        group.MapDelete("/{id}", (string id, ClaimsPrincipal user, SessionStore sessions, PushSubscriptionStore phones) =>
+        {
+            string userId = AuthEndpoints.UserIdOf(user);
+            if (!sessions.RevokeById(userId, id))
+            {
+                return Results.NotFound();
+            }
+
+            phones.RemoveSession(userId, id);
+            return Results.NoContent();
+        });
 
         group.MapPost("/revoke-others", (ClaimsPrincipal user, HttpRequest http, SessionStore sessions, PushSubscriptionStore phones) =>
         {

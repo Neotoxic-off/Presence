@@ -210,6 +210,34 @@ internal sealed class PushSubscriptionStore
         }
     }
 
+    /// <summary>
+    /// Ties the user's stored subscription for <paramref name="endpoint"/> to
+    /// <paramref name="sessionId"/>, keeping its preset. Never adds one: a device removed stays removed.
+    /// </summary>
+    public PushChange Rebind(string userId, string endpoint, string? sessionId)
+    {
+        lock (_gate)
+        {
+            if (_subscriptions.FirstOrDefault(subscription => subscription.Endpoint == endpoint && subscription.UserId == userId) is not { } own)
+            {
+                return PushChange.NotFound;
+            }
+
+            return Commit([.. _subscriptions.Select(subscription => subscription.Id == own.Id ? own with { SessionId = sessionId } : subscription)])
+                ? PushChange.Done
+                : PushChange.NotSaved;
+        }
+    }
+
+    /// <summary>The session <paramref name="sessionId"/> was signed out: its browser stops getting pushes.</summary>
+    public void RemoveSession(string userId, string sessionId)
+    {
+        lock (_gate)
+        {
+            Commit([.. _subscriptions.Where(subscription => subscription.UserId != userId || subscription.SessionId != sessionId)]);
+        }
+    }
+
     public void RemoveUser(string userId)
     {
         lock (_gate)
