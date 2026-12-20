@@ -148,7 +148,8 @@ function TemporaryPasswordDialog({
         <SecretField
           label="Invite message"
           value={invite}
-          rows={invite.split("\n").length}
+          // One spare row: the address line can wrap in a narrow dialog.
+          rows={invite.split("\n").length + 1}
           copyLabel="Copy invite"
         />
       </div>

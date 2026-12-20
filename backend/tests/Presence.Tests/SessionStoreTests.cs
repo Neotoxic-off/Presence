@@ -285,6 +285,19 @@ public sealed class SessionStoreTests : IDisposable
         Assert.Equal(ManualClock.Start, Open().LastSignInOf(_user.Id));
     }
 
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(1, 1)]
+    public void Open_WithASavedTimeAndASession_KeepsTheLaterOne(int savedDaysFromSession, int expectedDaysFromSession)
+    {
+        Open().Create(_user);
+        JsonObject file = JsonNode.Parse(File.ReadAllText(StorePath))?.AsObject() ?? throw new InvalidOperationException("no session file");
+        file["lastSignIns"] = new JsonObject { [_user.Id] = ManualClock.Start.AddDays(savedDaysFromSession) };
+        File.WriteAllText(StorePath, file.ToJsonString());
+
+        Assert.Equal(ManualClock.Start.AddDays(expectedDaysFromSession), Open().LastSignInOf(_user.Id));
+    }
+
     [Fact]
     public void Open_AfterTheUserIsDeleted_ForgetsTheirSignIn()
     {

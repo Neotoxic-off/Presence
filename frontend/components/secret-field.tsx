@@ -64,7 +64,7 @@ export function SecretField({
             value={value}
             rows={rows}
             spellCheck={false}
-            className="min-w-0 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 font-mono text-sm text-foreground"
+            className="min-w-0 flex-1 resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-sm text-foreground"
             onFocus={(event) => {
               event.target.select();
             }}
