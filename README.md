@@ -203,7 +203,9 @@ To build from source instead: clone the repository, copy `.env.example` to
 | **Visitor** | Read-only view of the Steam accounts linked to them (status, games, hours, achievements), without devices, wallet, tokens or security. |
 
 An admin creates users from **Settings → Users**; each gets a temporary
-password, shown once, and picks their own at the first sign-in. Admins read
+password, shown once, and picks their own at the first sign-in. A temporary
+password (new user or reset) signs in for 72 hours only; after that Settings →
+Users shows it expired, and a reset issues a new one. Admins read
 the audit log on **Settings → Audit**, filtered by user or account; each
 account page also lists its own entries.
 

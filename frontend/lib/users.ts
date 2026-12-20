@@ -33,6 +33,8 @@ export interface Me {
 export interface User extends Omit<Me, "version"> {
   createdAt: string;
   updatedAt: string;
+  /** The temporary password is past its 72 hours: it no longer signs in, a reset issues a new one. */
+  temporaryPasswordExpired: boolean;
 }
 
 /** A created or reset user, with the temporary password the backend shows this once. */
@@ -58,6 +60,7 @@ export const isUser = objectOf<User>({
   mustChangePassword: isBoolean,
   createdAt: isString,
   updatedAt: isString,
+  temporaryPasswordExpired: isBoolean,
 });
 
 export const isUserList: Guard<User[]> = arrayOf(isUser);

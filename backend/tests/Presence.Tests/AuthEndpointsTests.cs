@@ -225,6 +225,29 @@ public sealed class AuthEndpointsTests : ApiTest
         Assert.Equal(ApiHost.PasswordHash, Host.Users.FindById(user.Id)?.PasswordHash);
     }
 
+    [Theory]
+    [InlineData(0, HttpStatusCode.Unauthorized)]
+    [InlineData(72, HttpStatusCode.OK)]
+    public async Task Login_WithATemporaryPassword_WorksOnlyUntilItExpires(int hoursLeft, HttpStatusCode expected)
+    {
+        Host.Users.Add(
+            "newcomer", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: true, TimeSpan.FromHours(hoursLeft));
+
+        using HttpResponseMessage response = await LoginAsync("newcomer", ApiHost.Password, ClientA);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WithAnExpiredTemporaryPassword_AnswersTheWrongPasswordError()
+    {
+        Host.Users.Add("newcomer", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: true, TimeSpan.Zero);
+
+        using HttpResponseMessage response = await LoginAsync("newcomer", ApiHost.Password, ClientA);
+
+        Assert.Equal(AuthEndpoints.WrongCredentials, await ErrorOf(response));
+    }
+
     [Fact]
     public async Task MustChangePassword_StillReadsTheSetupState()
     {

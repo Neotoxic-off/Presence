@@ -7,6 +7,7 @@ import {
   canOpen,
   isLastAdmin,
   isMe,
+  isUser,
   passwordProblem,
   passwordStrength,
   ROLES,
@@ -24,6 +25,7 @@ function user(id: string, role: Role): User {
     mustChangePassword: false,
     createdAt: "2026-12-12T10:00:00Z",
     updatedAt: "2026-12-12T10:00:00Z",
+    temporaryPasswordExpired: false,
   };
 }
 
@@ -152,6 +154,17 @@ describe("isLastAdmin", () => {
     const users = [user("a", "Admin"), user("b", "Visitor")];
 
     assert.equal(isLastAdmin(users, users[1] ?? user("x", "Admin")), false);
+  });
+});
+
+describe("isUser", () => {
+  it("needs to know whether the temporary password expired", () => {
+    const listed = user("1", "Visitor");
+
+    assert.deepEqual(
+      [isUser(listed), isUser({ ...listed, temporaryPasswordExpired: undefined })],
+      [true, false],
+    );
   });
 });
 

@@ -100,7 +100,8 @@ internal static class AuthEndpoints
             ? PasswordHasher.VerifyDecoy(password)
             : PasswordHasher.Verify(password, user.PasswordHash);
 
-        if (!verified || user is null)
+        // An expired temporary password answers like a wrong one, after the same hashing work.
+        if (!verified || user is null || users.HasExpiredPassword(user))
         {
             throttle.RecordFailure(username, client);
             return Results.Json(new { error = WrongCredentials }, statusCode: StatusCodes.Status401Unauthorized);

@@ -15,6 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   longer guess a response's type: every page and API answer carries
   `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`
   and `X-Content-Type-Options: nosniff`.
+- A temporary password from Settings → Users (new user or reset) signs in
+  for 72 hours only: a forgotten one can no longer be used weeks later.
+  After that, sign-in answers like a wrong password and Settings → Users
+  shows it expired; a reset issues a new one. `RESET_ADMIN_PASSWORD` does not
+  expire, and existing users load unchanged.
 
 ## [1.1.0] - 2026-12-18
 
