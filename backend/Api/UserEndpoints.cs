@@ -7,7 +7,7 @@ using Presence.Users;
 
 namespace Presence.Api;
 
-/// <summary>A user as the Settings page sees it: never the hash or the stamp.</summary>
+/// <summary>A user as the Settings page sees it: never the hash, the stamp or a session token.</summary>
 internal sealed record UserDto(
     string Id,
     string Username,
@@ -15,10 +15,12 @@ internal sealed record UserDto(
     IReadOnlyList<string> Accounts,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    bool MustChangePassword)
+    bool MustChangePassword,
+    DateTimeOffset? LastSignInAt)
 {
-    public static UserDto From(UserRecord user) =>
-        new(user.Id, user.Username, user.Role.ToString(), user.Accounts, user.CreatedAt, user.UpdatedAt, user.MustChangePassword);
+    public static UserDto From(UserRecord user, SessionStore sessions) =>
+        new(user.Id, user.Username, user.Role.ToString(), user.Accounts, user.CreatedAt, user.UpdatedAt, user.MustChangePassword,
+            sessions.LastSignInOf(user.Id));
 }
 
 internal sealed record NewUserRequest(string? Username, string? Role, string[]? Accounts);
@@ -58,9 +60,10 @@ internal static class UserEndpoints
             .RequireRole(Role.Admin)
             .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
-        group.MapGet("/", (UserStore users) => Results.Ok(users.GetAll().Select(UserDto.From)));
+        group.MapGet("/", (UserStore users, SessionStore sessions) =>
+            Results.Ok(users.GetAll().Select(user => UserDto.From(user, sessions))));
 
-        group.MapPost("/", (NewUserRequest request, HttpContext http, UserStore users, IAccountRepository accounts) =>
+        group.MapPost("/", (NewUserRequest request, HttpContext http, UserStore users, SessionStore sessions, IAccountRepository accounts) =>
         {
             if (!UserRules.IsValidUsername(request.Username))
             {
@@ -81,13 +84,14 @@ internal static class UserEndpoints
             return change switch
             {
                 UserChange.Done when user is not null => Results.Created(
-                    $"/api/users/{user.Id}", new TemporaryPasswordDto(UserDto.From(user), temporary)),
+                    $"/api/users/{user.Id}", new TemporaryPasswordDto(UserDto.From(user, sessions), temporary)),
                 UserChange.UsernameTaken => Results.Conflict(new { error = "that username is taken" }),
                 _ => NotSaved(),
             };
         });
 
-        group.MapPut("/{id}", (string id, UpdateUserRequest request, HttpContext http, UserStore users, IAccountRepository accounts) =>
+        group.MapPut("/{id}", (
+            string id, UpdateUserRequest request, HttpContext http, UserStore users, SessionStore sessions, IAccountRepository accounts) =>
         {
             NameTarget(http, users, id);
 
@@ -102,11 +106,12 @@ internal static class UserEndpoints
             }
 
             return Outcome(users.Update(id, valid.Role, valid.Accounts), () => users.FindById(id) is { } user
-                ? Results.Ok(UserDto.From(user))
+                ? Results.Ok(UserDto.From(user, sessions))
                 : Results.NotFound());
         });
 
-        group.MapPost("/{id}/reset-password", (string id, HttpContext http, UserStore users, PushSubscriptionStore phones) =>
+        group.MapPost("/{id}/reset-password", (
+            string id, HttpContext http, UserStore users, SessionStore sessions, PushSubscriptionStore phones) =>
         {
             NameTarget(http, users, id);
 
@@ -122,7 +127,7 @@ internal static class UserEndpoints
             {
                 phones.RemoveUser(id);
                 return users.FindById(id) is { } user
-                    ? Results.Ok(new TemporaryPasswordDto(UserDto.From(user), temporary))
+                    ? Results.Ok(new TemporaryPasswordDto(UserDto.From(user, sessions), temporary))
                     : Results.NotFound();
             });
         });

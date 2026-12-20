@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Copy invite in the temporary password dialog: one ready-to-send message
+  with the sign-in address, the username, the temporary password and a line
+  saying they choose their own password at the first sign-in. Works over
+  plain HTTP too.
+- Settings → Users shows when each user last signed in, or Never. The time
+  stays after they sign out. After the update, a user with no session left
+  shows Never until their next sign-in.
+
 ### Fixed
 
 - Copy on a temporary password or a new API token works over plain HTTP on

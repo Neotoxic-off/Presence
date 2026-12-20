@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Presence.Security;
 using Presence.Users;
 using Serilog.Core;
@@ -254,6 +255,45 @@ public sealed class SessionStoreTests : IDisposable
         _clock.Advance(SessionStore.IdleTimeout);
 
         Assert.Equal(0, store.ActiveCount());
+    }
+
+    [Fact]
+    public void LastSignInOf_IsKeptAfterTheSessionEndsAndAcrossAReopen()
+    {
+        SessionStore store = Open();
+        store.Revoke(store.Create(_user));
+
+        _clock.Advance(SessionStore.AbsoluteLifetime);
+
+        Assert.Equal(ManualClock.Start, Open().LastSignInOf(_user.Id));
+    }
+
+    [Fact]
+    public void LastSignInOf_AUserWhoNeverSignedIn_IsNull()
+    {
+        Assert.Null(Open().LastSignInOf(_user.Id));
+    }
+
+    [Fact]
+    public void Open_WithAFileFromBeforeSignInTimes_DatesThemFromItsSessions()
+    {
+        Open().Create(_user);
+        JsonObject file = JsonNode.Parse(File.ReadAllText(StorePath))?.AsObject() ?? throw new InvalidOperationException("no session file");
+        file.Remove("lastSignIns");
+        File.WriteAllText(StorePath, file.ToJsonString());
+
+        Assert.Equal(ManualClock.Start, Open().LastSignInOf(_user.Id));
+    }
+
+    [Fact]
+    public void Open_AfterTheUserIsDeleted_ForgetsTheirSignIn()
+    {
+        _users.Add("keeper", ApiHost.PasswordHash, Role.Admin, [], mustChangePassword: false);
+        Open().Create(_user);
+
+        _users.Delete(_user.Id);
+
+        Assert.Null(Open().LastSignInOf(_user.Id));
     }
 
     private SessionStore Open() => new(StorePath, _users, _clock, Logger.None);
