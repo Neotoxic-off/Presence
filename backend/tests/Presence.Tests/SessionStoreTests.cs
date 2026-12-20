@@ -173,6 +173,7 @@ public sealed class SessionStoreTests : IDisposable
         SessionStore store = Open();
         string mine = store.Create(_user);
         UserRecord? seenMeanwhile = null;
+        bool finishedBeforeTheRebind = true;
         Thread request = new(() => seenMeanwhile = store.Resolve(mine));
 
         store.Rebind(mine, () =>
@@ -181,12 +182,27 @@ public sealed class SessionStoreTests : IDisposable
             // The SSE stream rechecks the session every second: here it lands after the commit, before the
             // rebind. It must wait for the rebind, so this wait is expected to time out.
             request.Start();
-            request.Join(TimeSpan.FromMilliseconds(200));
+            finishedBeforeTheRebind = request.Join(TimeSpan.FromMilliseconds(200));
             return changed;
         });
         request.Join();
 
-        Assert.Equal((true, true), (seenMeanwhile is not null, store.Resolve(mine) is not null));
+        Assert.Equal((false, true, true), (finishedBeforeTheRebind, seenMeanwhile is not null, store.Resolve(mine) is not null));
+    }
+
+    [Theory]
+    [InlineData("NotFound")]
+    [InlineData("NotSaved")]
+    public void Rebind_WhenTheChangeFails_LeavesTheSessionOnItsStamp(string outcome)
+    {
+        UserChange failure = Enum.Parse<UserChange>(outcome);
+        SessionStore store = Open();
+        string mine = store.Create(_user);
+        UserRecord renewed = _user with { SecurityStamp = "a-stamp-never-stored" };
+
+        (UserChange change, _) = store.Rebind(mine, () => (failure, renewed));
+
+        Assert.Equal((failure, true), (change, store.Resolve(mine) is not null));
     }
 
     [Theory]
