@@ -228,8 +228,9 @@ hours and achievements; the header stays on one line and every control is a
 
 **Lost the admin password?** Set `RESET_ADMIN_PASSWORD` (15+ characters, and
 `RESET_ADMIN_USER` to pick an admin other than the oldest), restart, sign in
-with it and choose a new one, then remove the variable. A value is applied
-once: restarting with the same one does not reset again.
+with it within 72 hours and choose a new one, then remove the variable. A value
+is applied once: restarting with the same one does not reset again; once it
+has expired, restart with a new value.
 
 **Upgrading from a version with `ADMIN_KEY`:** the variable is now ignored. On
 the first start no user exists, so the wizard asks for the setup code from the

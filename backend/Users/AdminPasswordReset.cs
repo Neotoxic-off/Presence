@@ -17,7 +17,8 @@ internal enum ResetOutcome
 
 /// <summary>
 /// RESET_ADMIN_PASSWORD, the way back in for a locked-out owner: at start-up
-/// it sets that admin's password, forces a change at next sign-in and signs
+/// it sets that admin's password as a temporary one (it expires like any other),
+/// forces a change at next sign-in and signs
 /// out their sessions. A keyed fingerprint of the applied value is kept, so a
 /// restart with the variable still set does not reset again.
 /// </summary>
@@ -58,7 +59,9 @@ internal static class AdminPasswordReset
             return ResetOutcome.NoSuchAdmin;
         }
 
-        if (users.SetPassword(admin.Id, PasswordHasher.Hash(password), mustChangePassword: true, fingerprint) != UserChange.Done)
+        UserChange change = users.SetPassword(
+            admin.Id, PasswordHasher.Hash(password), mustChangePassword: true, fingerprint, UserRules.TemporaryPasswordLifetime);
+        if (change != UserChange.Done)
         {
             return ResetOutcome.NotSaved;
         }
