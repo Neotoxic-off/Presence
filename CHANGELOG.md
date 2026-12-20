@@ -11,6 +11,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A huge request can no longer exhaust the frontend's memory and take the
   container down: API calls stream to the backend, whose size limits apply,
   and sign-in and first-admin bodies over 8 KiB get a 413 before any read.
+- No other site can show Presence in a frame (clickjacking), and browsers no
+  longer guess a response's type: every page and API answer carries
+  `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`
+  and `X-Content-Type-Options: nosniff`.
 
 ## [1.1.0] - 2026-12-18
 
