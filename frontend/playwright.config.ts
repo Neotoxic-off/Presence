@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
 
-// Not the app's 1010/1011, so a running dev instance does not collide.
-const FRONTEND_PORT = 1020;
-const BACKEND_PORT = 1021;
+// Above 1024 (unprivileged on Linux runners) and not the app's 1010/1011, so a dev instance does not collide.
+const FRONTEND_PORT = 4010;
+const BACKEND_PORT = 4011;
 const BASE_URL = `http://localhost:${FRONTEND_PORT}`;
 const BACKEND_URL = `http://localhost:${BACKEND_PORT}`;
 const SERVER_START_TIMEOUT_MS = 300_000;
