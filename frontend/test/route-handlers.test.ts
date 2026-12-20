@@ -4,6 +4,8 @@ import { after, beforeEach, describe, it } from "node:test";
 
 import { NextRequest } from "next/server";
 
+import { MAX_SIGN_IN_BODY_BYTES } from "@/lib/sign-in";
+
 import { startServer } from "./local-server.ts";
 
 interface ReceivedRequest {
@@ -269,6 +271,32 @@ describe("API proxy route", () => {
 
     const { headers, body } = onlyRequest();
     assert.deepEqual([headers["content-type"], body], ["application/zip", ZIP_BYTES]);
+  });
+
+  it("streams the upload to the backend instead of holding it in memory", async () => {
+    const chunks = [ZIP_BYTES, Buffer.alloc(64 * 1024, 1), ZIP_BYTES];
+    const upload = new ReadableStream<Uint8Array>({
+      start(controller): void {
+        chunks.forEach((chunk) => {
+          controller.enqueue(chunk);
+        });
+        controller.close();
+      },
+    });
+    const request = new NextRequest(`${SITE}/api/restore`, {
+      method: "POST",
+      headers: { ...SAME_ORIGIN, "content-type": "application/zip" },
+      body: upload,
+      duplex: "half",
+    });
+
+    await proxied(["restore"], request);
+
+    const { headers, body } = onlyRequest();
+    assert.deepEqual(
+      [headers["transfer-encoding"], headers["content-length"], body],
+      ["chunked", undefined, Buffer.concat(chunks)],
+    );
   });
 
   it("relays the backend's status and Cache-Control", async () => {
@@ -572,6 +600,28 @@ for (const [routeName, post, path, body] of signInRoutes) {
 
       assert.equal(response.status, 200);
     });
+
+    // The body padded with an unread field to exactly `size` bytes.
+    const paddedTo = (size: number): string =>
+      `{"pad":"${"x".repeat(size - body.length - 9)}",${body.slice(1)}`;
+    const sizes: [string, number, number, boolean][] = [
+      ["a body of exactly the limit", MAX_SIGN_IN_BODY_BYTES, 200, true],
+      ["a body one byte over the limit", MAX_SIGN_IN_BODY_BYTES + 1, 413, false],
+    ];
+
+    for (const [name, size, status, reachesBackend] of sizes) {
+      it(`answers ${String(status)} to ${name}`, async () => {
+        reply = jsonReply(200, { token: "tok-1" });
+        const sent = paddedTo(size);
+
+        const response = await signIn({}, sent);
+
+        assert.deepEqual(
+          [Buffer.byteLength(sent), response.status, received.length > 0],
+          [size, status, reachesBackend],
+        );
+      });
+    }
 
     it("rejects a request from another origin with 403 before reaching the backend", async () => {
       const response = await post(postTo(path, body, FOREIGN_ORIGIN));

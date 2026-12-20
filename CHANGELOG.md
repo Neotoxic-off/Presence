@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- A huge request can no longer exhaust the frontend's memory and take the
+  container down: API calls stream to the backend, whose size limits apply,
+  and sign-in and first-admin bodies over 8 KiB get a 413 before any read.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
