@@ -214,6 +214,9 @@ internal sealed class SessionStore
     /// <summary>The start of the token's hash: names the session, and cannot be turned back into the token.</summary>
     private static string IdOf(StoredSession session) => Convert.ToHexStringLower(session.TokenHash.AsSpan(0, IdBytes));
 
+    /// <summary>The id of <paramref name="token"/>'s session, as <see cref="ListFor"/> names it.</summary>
+    public static string IdOfToken(string token) => Convert.ToHexStringLower(Hash(token).AsSpan(0, IdBytes));
+
     private bool IsLive(StoredSession session, DateTimeOffset now) =>
         now < session.CreatedAt + AbsoluteLifetime
         && now < session.LastSeenAt + IdleTimeout

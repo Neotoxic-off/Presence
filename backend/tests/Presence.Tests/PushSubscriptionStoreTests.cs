@@ -183,10 +183,47 @@ public sealed class PushSubscriptionStoreTests : IDisposable
         return (Base64Url.EncodeToString(WebPush.PublicKeyOf(key)), Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)));
     }
 
-    private static PushSubscription Added(PushSubscriptionStore store, string userId, string endpoint)
+    [Fact]
+    public void KeepOnlySession_DropsTheUsersOtherAndUnknownSessionsOnly()
+    {
+        PushSubscriptionStore store = NewStore();
+        PushSubscription kept = Added(store, "user-1", $"{Endpoint}-this", "session-a");
+        Added(store, "user-1", $"{Endpoint}-other", "session-b");
+        Added(store, "user-1", $"{Endpoint}-legacy", sessionId: null);
+        PushSubscription otherUser = Added(store, "user-2", $"{Endpoint}-2", "session-b");
+
+        store.KeepOnlySession("user-1", "session-a");
+
+        Assert.Equal([kept, otherUser], NewStore().GetAll());
+    }
+
+    [Fact]
+    public void KeepOnlySession_WithoutASession_DropsEveryDeviceOfTheUser()
+    {
+        PushSubscriptionStore store = NewStore();
+        Added(store, "user-1", Endpoint, sessionId: null);
+
+        store.KeepOnlySession("user-1", sessionId: null);
+
+        Assert.Empty(store.GetAll());
+    }
+
+    [Fact]
+    public void Add_TheSameEndpointFromANewSession_MovesItToThatSession()
+    {
+        PushSubscriptionStore store = NewStore();
+        Added(store, "user-1", Endpoint, "session-a");
+
+        PushSubscription again = Added(store, "user-1", Endpoint, "session-b");
+
+        Assert.Equal("session-b", Assert.Single(store.GetAll()).SessionId);
+        Assert.Equal("session-b", again.SessionId);
+    }
+
+    private static PushSubscription Added(PushSubscriptionStore store, string userId, string endpoint, string? sessionId = null)
     {
         (string p256dh, string auth) = NewKeys();
-        return store.Add(userId, endpoint, p256dh, auth).Subscription
+        return store.Add(userId, endpoint, p256dh, auth, sessionId).Subscription
             ?? throw new InvalidOperationException("the subscription was not added");
     }
 

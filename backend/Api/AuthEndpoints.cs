@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
+using Presence.Notifications;
 using Presence.Security;
 using Presence.Users;
 
@@ -68,7 +69,23 @@ internal static class AuthEndpoints
                 SessionStore sessions,
                 LoginThrottle throttle) =>
                 ChangePassword(request, principal, http, users, sessions, throttle))
-            .RequireSignedIn();
+            .RequireSignedIn()
+            .AddEndpointFilter(KeepOnlyThisBrowserPushesAsync);
+    }
+
+    /// <summary>A changed password signs the user's other browsers out: they stop getting pushes too.</summary>
+    private static async ValueTask<object?> KeepOnlyThisBrowserPushesAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        object? result = await next(context).ConfigureAwait(false);
+
+        if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status204NoContent })
+        {
+            HttpContext http = context.HttpContext;
+            http.RequestServices.GetRequiredService<PushSubscriptionStore>()
+                .KeepOnlySession(UserIdOf(http.User), SessionEndpoints.SessionIdOf(http.Request));
+        }
+
+        return result;
     }
 
     /// <summary>The browser's User-Agent, forwarded by the frontend's sign-in route: the label of the new session.</summary>

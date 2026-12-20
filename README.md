@@ -377,7 +377,9 @@ All data lives in the `presence-data` volume.
   a restore revokes every token.
 - **Push.** Push subscriptions and the push signing key are encrypted at rest.
   Pushes go only to the browser push services (Google, Mozilla, Microsoft,
-  Apple) and carry the title and account name only.
+  Apple) and carry the title and account name only. Changing your password or
+  signing out every other session also stops the pushes to those other
+  browsers; the browser you did it from keeps them.
 - **No root.** The container runs as the unprivileged `app` user (uid 1654);
   it starts as root only to hand `/data` and `BACKUP_DIR` to that user.
 - **QR only.** Accounts are added only by QR code, approved in the owner's

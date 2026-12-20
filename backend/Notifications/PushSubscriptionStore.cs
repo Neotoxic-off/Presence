@@ -21,6 +21,9 @@ internal sealed class PushPresetConverter()
 /// <summary>
 /// One browser or phone a user turned notifications on in. The endpoint and
 /// keys are the device's credentials: encrypted at rest, never sent back.
+/// <paramref name="SessionId"/> is the sign-in session that sent it last (null
+/// before this was kept, or from an API token): signing that session out
+/// elsewhere stops its pushes.
 /// </summary>
 internal sealed record PushSubscription(
     string Id,
@@ -29,7 +32,8 @@ internal sealed record PushSubscription(
     string P256dh,
     string Auth,
     DateTimeOffset CreatedAt,
-    PushPreset Preset);
+    PushPreset Preset,
+    string? SessionId = null);
 
 internal enum PushChange
 {
@@ -131,9 +135,10 @@ internal sealed class PushSubscriptionStore
 
     /// <summary>
     /// Stores a checked subscription for <paramref name="userId"/>. The same
-    /// endpoint again updates its keys, and moves to whoever signed in last on that device.
+    /// endpoint again updates its keys and session, and moves to whoever signed in last on that device.
     /// </summary>
-    public (PushChange Change, PushSubscription? Subscription) Add(string userId, string endpoint, string p256dh, string auth)
+    public (PushChange Change, PushSubscription? Subscription) Add(
+        string userId, string endpoint, string p256dh, string auth, string? sessionId = null)
     {
         lock (_gate)
         {
@@ -147,8 +152,8 @@ internal sealed class PushSubscriptionStore
             }
 
             PushSubscription saved = own is null
-                ? new(Guid.NewGuid().ToString("N"), userId, endpoint, p256dh, auth, _clock.GetUtcNow(), PushPreset.Important)
-                : own with { P256dh = p256dh, Auth = auth };
+                ? new(Guid.NewGuid().ToString("N"), userId, endpoint, p256dh, auth, _clock.GetUtcNow(), PushPreset.Important, sessionId)
+                : own with { P256dh = p256dh, Auth = auth, SessionId = sessionId };
 
             return Commit([.. others, saved]) ? (PushChange.Done, saved) : (PushChange.NotSaved, null);
         }
@@ -189,6 +194,19 @@ internal sealed class PushSubscriptionStore
         lock (_gate)
         {
             Commit([.. _subscriptions.Where(subscription => subscription.Id != id)]);
+        }
+    }
+
+    /// <summary>
+    /// After "sign out other sessions" or an own password change: only the
+    /// browser that asked keeps the user's pushes, the ones just signed out stop.
+    /// </summary>
+    public void KeepOnlySession(string userId, string? sessionId)
+    {
+        lock (_gate)
+        {
+            Commit([.. _subscriptions.Where(subscription => subscription.UserId != userId
+                || (sessionId is not null && subscription.SessionId == sessionId))]);
         }
     }
 
@@ -261,7 +279,8 @@ internal sealed class PushSubscriptionStore
             _cipher.Protect(subscription.P256dh),
             _cipher.Protect(subscription.Auth),
             subscription.CreatedAt,
-            subscription.Preset);
+            subscription.Preset,
+            subscription.SessionId);
 
     private PushSubscription? Unprotect(StoredSubscription? stored)
     {
@@ -274,7 +293,7 @@ internal sealed class PushSubscriptionStore
             return null;
         }
 
-        return new PushSubscription(id, userId, endpoint, p256dh, auth, stored.CreatedAt, stored.Preset);
+        return new PushSubscription(id, userId, endpoint, p256dh, auth, stored.CreatedAt, stored.Preset, stored.SessionId);
     }
 
     private sealed record StoredSubscription(
@@ -284,5 +303,6 @@ internal sealed class PushSubscriptionStore
         string? P256dh,
         string? Auth,
         DateTimeOffset CreatedAt,
-        PushPreset Preset);
+        PushPreset Preset,
+        string? SessionId);
 }

@@ -54,7 +54,7 @@ internal static class PushEndpoints
         group.MapGet("/subscriptions", (PushSubscriptionStore store, ClaimsPrincipal user) =>
             Results.Ok(store.Of(AuthEndpoints.UserIdOf(user)).Select(PushSubscriptionDto.From)));
 
-        group.MapPost("/subscriptions", (NewPushSubscriptionRequest request, PushSubscriptionStore store, ClaimsPrincipal user) =>
+        group.MapPost("/subscriptions", (NewPushSubscriptionRequest request, HttpRequest http, PushSubscriptionStore store, ClaimsPrincipal user) =>
         {
             if (request is not { Endpoint: { } endpoint, Keys: { P256dh: { } p256dh, Auth: { } auth } })
             {
@@ -66,7 +66,7 @@ internal static class PushEndpoints
                 return Error(problem);
             }
 
-            return store.Add(AuthEndpoints.UserIdOf(user), endpoint, p256dh, auth) switch
+            return store.Add(AuthEndpoints.UserIdOf(user), endpoint, p256dh, auth, SessionEndpoints.SessionIdOf(http)) switch
             {
                 (PushChange.Done, { } added) => Results.Ok(PushSubscriptionDto.From(added)),
                 (PushChange.TooMany, _) => Results.Conflict(

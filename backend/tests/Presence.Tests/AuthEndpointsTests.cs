@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Presence.Api;
+using Presence.Notifications;
 using Presence.Security;
 using Presence.Users;
 using Serilog.Events;
@@ -18,6 +19,8 @@ public sealed class AuthEndpointsTests : ApiTest
 {
     private const string ClientA = "203.0.113.10";
     private const string ClientB = "203.0.113.20";
+    private const string PhoneEndpoint = "https://fcm.googleapis.com/fcm/send/phone";
+    private const string DeskEndpoint = "https://fcm.googleapis.com/fcm/send/desk";
 
     private readonly ManualClock _clock = new();
     private readonly LogCapture _log = new();
@@ -311,6 +314,60 @@ public sealed class AuthEndpointsTests : ApiTest
 
         Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.Unauthorized), (revoked.StatusCode, phoneAfter.StatusCode));
     }
+
+    [Fact]
+    public async Task RevokeOthers_StopsThePushesOfTheBrowsersSignedOut()
+    {
+        HttpClient desk = await PhoneAndDeskSubscribedAsync();
+
+        using HttpResponseMessage revoked = await desk.PostAsync(new Uri("/api/auth/sessions/revoke-others", UriKind.Relative), null);
+
+        Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+        Assert.Equal([DeskEndpoint], PushedEndpoints());
+    }
+
+    [Fact]
+    public async Task ChangePassword_StopsThePushesOfTheOtherBrowsers()
+    {
+        HttpClient desk = await PhoneAndDeskSubscribedAsync();
+
+        using HttpResponseMessage changed = await ChangePasswordAsync(desk, ApiHost.Password, "a-brand-new-password");
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.Equal([DeskEndpoint], PushedEndpoints());
+    }
+
+    [Fact]
+    public async Task ChangePassword_WhenRefused_KeepsEveryBrowsersPushes()
+    {
+        HttpClient desk = await PhoneAndDeskSubscribedAsync();
+
+        using HttpResponseMessage refused = await ChangePasswordAsync(desk, "wrong-password-123", "a-brand-new-password");
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal([PhoneEndpoint, DeskEndpoint], PushedEndpoints());
+    }
+
+    /// <summary>Admin-1 signed in on a phone and a desk, each with notifications on; returns the desk.</summary>
+    private async Task<HttpClient> PhoneAndDeskSubscribedAsync()
+    {
+        HttpClient phone = Host.SignedIn(await TokenAsync("Phone/1.0"));
+        HttpClient desk = Host.SignedIn(await TokenAsync("Desk/2.0"));
+        await SubscribeAsync(phone, PhoneEndpoint);
+        await SubscribeAsync(desk, DeskEndpoint);
+        return desk;
+    }
+
+    private static async Task SubscribeAsync(HttpClient client, string endpoint)
+    {
+        (string p256dh, string auth) = PushSubscriptionStoreTests.NewKeys();
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            new Uri("/api/push/subscriptions", UriKind.Relative), new { endpoint, keys = new { p256dh, auth } });
+        response.EnsureSuccessStatusCode();
+    }
+
+    private string[] PushedEndpoints() =>
+        [.. Host.Services.GetRequiredService<PushSubscriptionStore>().Of(Host.Admin.Id).Select(subscription => subscription.Endpoint)];
 
     /// <summary>Signs Admin-1 in from a browser that sends <paramref name="userAgent"/>.</summary>
     private async Task<string> TokenAsync(string userAgent)

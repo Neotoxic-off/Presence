@@ -20,6 +20,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   After that, sign-in answers like a wrong password and Settings → Users
   shows it expired; a reset issues a new one. `RESET_ADMIN_PASSWORD` does not
   expire, and existing users load unchanged.
+- Changing your own password or signing out every other session now also
+  stops the phone notifications to those other browsers: before, a signed-out
+  phone kept getting pushes. The browser you did it from keeps its own. A
+  browser that turned notifications on before this version is not yet tied
+  to a session, so it stops too; opening Phone notifications from the user
+  menu on it turns them back on.
 
 ## [1.1.0] - 2026-12-18
 
