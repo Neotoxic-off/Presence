@@ -46,6 +46,20 @@ internal static class SessionRules
     public static bool IsSessionConflict(EResult result) =>
         result is EResult.LoggedInElsewhere or EResult.LogonSessionReplaced;
 
+    /// <summary>The error shown while Steam is down.</summary>
+    public static string SteamUnavailableError(EResult result) => $"Steam unavailable: {result}, retrying";
+
+    /// <summary>The error shown after Steam ended a session; null for a session conflict, a normal state.</summary>
+    public static string? LoggedOffError(EResult result)
+    {
+        if (IsSessionConflict(result))
+        {
+            return null;
+        }
+
+        return IsSteamUnavailable(result) ? SteamUnavailableError(result) : $"Logged off: {result}";
+    }
+
     /// <summary>A stable session of 15+ minutes since the last logon starts a new conflict episode.</summary>
     public static bool StartsNewConflictEpisode(DateTimeOffset lastLogonAt, DateTimeOffset now) =>
         now - lastLogonAt > ConflictEpisodeGap;

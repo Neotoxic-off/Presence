@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Copy on a temporary password or a new API token works over plain HTTP on
+  the LAN, and says "Copied" on the button: the confirmation used to sit
+  behind the dialog, so Copy looked dead.
+- An account that Steam drops during an outage shows "Steam unavailable: ...,
+  retrying" instead of a bare "Logged off: ServiceUnavailable".
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
