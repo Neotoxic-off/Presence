@@ -161,21 +161,17 @@ internal static class AuthEndpoints
             return Results.BadRequest(new { error = "the new password must differ from the current one" });
         }
 
-        (UserChange change, UserRecord? changed) =
-            users.ChangeOwnPassword(user.Id, sessionStamp, PasswordHasher.Hash(request.NewPassword));
+        string newHash = PasswordHasher.Hash(request.NewPassword);
+        (UserChange change, UserRecord? changed) = sessions.Rebind(
+            http.Headers[SessionAuthenticationHandler.SessionHeader].ToString(),
+            () => users.ChangeOwnPassword(user.Id, sessionStamp, newHash));
 
         if (change == UserChange.NotFound)
         {
             return AccountChanged();
         }
 
-        if (change != UserChange.Done || changed is null)
-        {
-            return UserEndpoints.NotSaved();
-        }
-
-        sessions.Rebind(http.Headers[SessionAuthenticationHandler.SessionHeader].ToString(), changed);
-        return Results.NoContent();
+        return change == UserChange.Done && changed is not null ? Results.NoContent() : UserEndpoints.NotSaved();
     }
 
     private static IResult AccountChanged() =>

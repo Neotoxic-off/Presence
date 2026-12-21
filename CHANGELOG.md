@@ -13,6 +13,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   behind the dialog, so Copy looked dead.
 - An account that Steam drops during an outage shows "Steam unavailable: ...,
   retrying" instead of a bare "Logged off: ServiceUnavailable".
+- Changing your own password could sign you out right after it said
+  "Password changed": a request of the same browser landing at that moment
+  (the live account list checks the session every second) ended the
+  session. The change and the move of this session onto the new password
+  now happen in one step; your other sessions still end.
+- The first password change after a temporary password asks for the
+  "Temporary password" (the one your admin gave you), not the "Current
+  password". Password managers save the new password under your username,
+  and every password field has a show/hide button to check what you typed.
 
 ## [1.1.0] - 2026-12-18
 

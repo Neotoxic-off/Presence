@@ -104,6 +104,7 @@ export function UserMenu({ phonePages }: UserMenuProps): React.JSX.Element {
         >
           <div className="p-5">
             <ChangePasswordForm
+              username={me?.username ?? ""}
               onChanged={() => {
                 setChanging(false);
                 toast("Password changed. Your other sessions are signed out.");

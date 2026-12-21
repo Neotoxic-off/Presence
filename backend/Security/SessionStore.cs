@@ -192,20 +192,25 @@ internal sealed class SessionStore
     }
 
     /// <summary>
-    /// Moves this one session onto the user's new stamp after they changed
-    /// their own password: the person typing stays signed in, every other
-    /// session of theirs ends.
+    /// Runs <paramref name="change"/>, the user's own password change, and
+    /// moves this one session onto the new stamp: the person typing stays
+    /// signed in, every other session of theirs ends. Both happen under the
+    /// lock: a request of this session resolved in between would see the new
+    /// stamp on the old session and end it.
     /// </summary>
-    public void Rebind(string token, UserRecord user)
+    public (UserChange Change, UserRecord? User) Rebind(string token, Func<(UserChange Change, UserRecord? User)> change)
     {
         lock (_gate)
         {
+            (UserChange Change, UserRecord? User) result = change();
             int index = IndexOf(token);
-            if (index >= 0 && _sessions[index].UserId == user.Id)
+            if (result is { Change: UserChange.Done, User: { } user } && index >= 0 && _sessions[index].UserId == user.Id)
             {
                 _sessions[index] = _sessions[index] with { Stamp = user.SecurityStamp };
                 Save();
             }
+
+            return result;
         }
     }
 

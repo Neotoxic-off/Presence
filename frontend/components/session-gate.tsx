@@ -58,7 +58,7 @@ export function ForcedPasswordChange({
         </div>
         <Card className="rounded-tile">
           <CardContent className="p-7">
-            <ChangePasswordForm onChanged={onChanged} />
+            <ChangePasswordForm username={me.username} forced onChanged={onChanged} />
           </CardContent>
         </Card>
         <Button variant="ghost" className="mx-auto flex" onClick={() => void signOut()}>
