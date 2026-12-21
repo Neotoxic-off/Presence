@@ -31,6 +31,13 @@ public sealed class SessionRulesTests
         Assert.Equal(expected, SessionRules.IsSteamUnavailable(result));
 
     [Theory]
+    [InlineData(EResult.ServiceUnavailable, "Steam unavailable: ServiceUnavailable, retrying")]
+    [InlineData(EResult.LoggedInElsewhere, null)]
+    [InlineData(EResult.Revoked, "Logged off: Revoked")]
+    public void LoggedOffError_SaysWhenSteamIsDown_AndHidesConflicts(EResult result, string? expected) =>
+        Assert.Equal(expected, SessionRules.LoggedOffError(result));
+
+    [Theory]
     [InlineData(EResult.LoggedInElsewhere, true)]
     [InlineData(EResult.LogonSessionReplaced, true)]
     [InlineData(EResult.ServiceUnavailable, false)]

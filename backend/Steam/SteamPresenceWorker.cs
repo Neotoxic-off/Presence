@@ -350,7 +350,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnSteamUnavailable(EResult result)
     {
-        LastError = $"Steam unavailable: {result}, retrying";
+        LastError = SessionRules.SteamUnavailableError(result);
         _logger.Warning("Steam did not answer the logon: {Result}, retrying", result);
 
         // A healthy logon resets the attempts: 0 means the first failure of this outage.
@@ -1408,10 +1408,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
         _logger.Warning("Logged off: {Result}", callback.Result);
 
         _sessionConflict = SessionRules.IsSessionConflict(callback.Result);
-
-        // A session conflict is a normal state (the account is simply being
-        // used somewhere else), not an error.
-        LastError = _sessionConflict ? null : $"Logged off: {callback.Result}";
+        LastError = SessionRules.LoggedOffError(callback.Result);
 
         if (_sessionConflict)
         {
