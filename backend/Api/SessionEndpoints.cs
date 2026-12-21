@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Presence.Notifications;
 using Presence.Security;
 
 namespace Presence.Api;
@@ -18,15 +19,29 @@ internal static class SessionEndpoints
         group.MapGet("/", (ClaimsPrincipal user, HttpRequest http, SessionStore sessions) =>
             Results.Ok(sessions.ListFor(AuthEndpoints.UserIdOf(user), TokenOf(http))));
 
-        group.MapDelete("/{id}", (string id, ClaimsPrincipal user, SessionStore sessions) =>
-            sessions.RevokeById(AuthEndpoints.UserIdOf(user), id) ? Results.NoContent() : Results.NotFound());
-
-        group.MapPost("/revoke-others", (ClaimsPrincipal user, HttpRequest http, SessionStore sessions) =>
+        group.MapDelete("/{id}", (string id, ClaimsPrincipal user, SessionStore sessions, PushSubscriptionStore phones) =>
         {
-            sessions.RevokeOthersOf(AuthEndpoints.UserIdOf(user), TokenOf(http));
+            string userId = AuthEndpoints.UserIdOf(user);
+            if (!sessions.RevokeById(userId, id))
+            {
+                return Results.NotFound();
+            }
+
+            phones.RemoveSession(userId, id);
+            return Results.NoContent();
+        });
+
+        group.MapPost("/revoke-others", (ClaimsPrincipal user, HttpRequest http, SessionStore sessions, PushSubscriptionStore phones) =>
+        {
+            string userId = AuthEndpoints.UserIdOf(user);
+            sessions.RevokeOthersOf(userId, TokenOf(http));
+            phones.KeepOnlySession(userId, SessionIdOf(http));
             return Results.NoContent();
         });
     }
+
+    /// <summary>The id of the request's sign-in session; null for an API token, which has none.</summary>
+    public static string? SessionIdOf(HttpRequest http) => TokenOf(http) is { Length: > 0 } token ? SessionStore.IdOfToken(token) : null;
 
     private static string TokenOf(HttpRequest http) => http.Headers[SessionAuthenticationHandler.SessionHeader].ToString();
 }

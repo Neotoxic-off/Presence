@@ -43,6 +43,8 @@ export interface User extends Omit<Me, "version"> {
   updatedAt: string;
   /** When they last signed in, kept after they sign out; null if they never did. */
   lastSignInAt: string | null;
+  /** The temporary password is past its 72 hours: it no longer signs in, a reset issues a new one. */
+  temporaryPasswordExpired: boolean;
 }
 
 /** A created or reset user, with the temporary password the backend shows this once. */
@@ -69,6 +71,7 @@ export const isUser = objectOf<User>({
   createdAt: isString,
   updatedAt: isString,
   lastSignInAt: nullable(isString),
+  temporaryPasswordExpired: isBoolean,
 });
 
 export const isUserList: Guard<User[]> = arrayOf(isUser);

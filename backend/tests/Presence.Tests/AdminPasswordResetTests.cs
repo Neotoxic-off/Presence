@@ -44,6 +44,14 @@ public sealed class AdminPasswordResetTests : IDisposable
     }
 
     [Fact]
+    public void Apply_SetsATemporaryPasswordThatExpires()
+    {
+        Apply(NewPassword, null);
+
+        Assert.Equal(_clock.GetUtcNow() + UserRules.TemporaryPasswordLifetime, _users.FindById(_oldest.Id)?.TemporaryPasswordExpiresAt);
+    }
+
+    [Fact]
     public void Apply_WithANamedAdmin_ResetsThatOne()
     {
         Apply(NewPassword, "SECOND-ADMIN");

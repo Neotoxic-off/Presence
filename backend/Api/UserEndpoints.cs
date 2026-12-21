@@ -16,11 +16,20 @@ internal sealed record UserDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool MustChangePassword,
-    DateTimeOffset? LastSignInAt)
+    DateTimeOffset? LastSignInAt,
+    bool TemporaryPasswordExpired)
 {
-    public static UserDto From(UserRecord user, SessionStore sessions) =>
-        new(user.Id, user.Username, user.Role.ToString(), user.Accounts, user.CreatedAt, user.UpdatedAt, user.MustChangePassword,
-            sessions.LastSignInOf(user.Id));
+    public static UserDto From(UserRecord user, SessionStore sessions, UserStore users) =>
+        new(
+            user.Id,
+            user.Username,
+            user.Role.ToString(),
+            user.Accounts,
+            user.CreatedAt,
+            user.UpdatedAt,
+            user.MustChangePassword,
+            sessions.LastSignInOf(user.Id),
+            users.HasExpiredPassword(user));
 }
 
 internal sealed record NewUserRequest(string? Username, string? Role, string[]? Accounts);
@@ -61,7 +70,7 @@ internal static class UserEndpoints
             .AddEndpointFilter(ApiTokenEndpoints.SessionOnlyAsync);
 
         group.MapGet("/", (UserStore users, SessionStore sessions) =>
-            Results.Ok(users.GetAll().Select(user => UserDto.From(user, sessions))));
+            Results.Ok(users.GetAll().Select(user => UserDto.From(user, sessions, users))));
 
         group.MapPost("/", (NewUserRequest request, HttpContext http, UserStore users, SessionStore sessions, IAccountRepository accounts) =>
         {
@@ -79,12 +88,17 @@ internal static class UserEndpoints
 
             string temporary = TemporaryPassword();
             (UserChange change, UserRecord? user) = users.Add(
-                request.Username, PasswordHasher.Hash(temporary), valid.Role, valid.Accounts, mustChangePassword: true);
+                request.Username,
+                PasswordHasher.Hash(temporary),
+                valid.Role,
+                valid.Accounts,
+                mustChangePassword: true,
+                UserRules.TemporaryPasswordLifetime);
 
             return change switch
             {
                 UserChange.Done when user is not null => Results.Created(
-                    $"/api/users/{user.Id}", new TemporaryPasswordDto(UserDto.From(user, sessions), temporary)),
+                    $"/api/users/{user.Id}", new TemporaryPasswordDto(UserDto.From(user, sessions, users), temporary)),
                 UserChange.UsernameTaken => Results.Conflict(new { error = "that username is taken" }),
                 _ => NotSaved(),
             };
@@ -106,7 +120,7 @@ internal static class UserEndpoints
             }
 
             return Outcome(users.Update(id, valid.Role, valid.Accounts), () => users.FindById(id) is { } user
-                ? Results.Ok(UserDto.From(user, sessions))
+                ? Results.Ok(UserDto.From(user, sessions, users))
                 : Results.NotFound());
         });
 
@@ -123,11 +137,14 @@ internal static class UserEndpoints
             string temporary = TemporaryPassword();
 
             // A reset ends every session: the phones they signed in on stop getting pushes too.
-            return Outcome(users.SetPassword(id, PasswordHasher.Hash(temporary), mustChangePassword: true), () =>
+            UserChange change = users.SetPassword(
+                id, PasswordHasher.Hash(temporary), mustChangePassword: true, expiresAfter: UserRules.TemporaryPasswordLifetime);
+
+            return Outcome(change, () =>
             {
                 phones.RemoveUser(id);
                 return users.FindById(id) is { } user
-                    ? Results.Ok(new TemporaryPasswordDto(UserDto.From(user, sessions), temporary))
+                    ? Results.Ok(new TemporaryPasswordDto(UserDto.From(user, sessions, users), temporary))
                     : Results.NotFound();
             });
         });

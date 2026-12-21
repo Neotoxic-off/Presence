@@ -34,6 +34,28 @@ public sealed class UserEndpointsTests : ApiTest
     }
 
     [Fact]
+    public async Task Create_TheTemporaryPasswordExpiresAfter72Hours()
+    {
+        using HttpResponseMessage response = await CreateAsync("newcomer", "Operator");
+
+        UserRecord? created = Host.Users.FindByUsername("newcomer");
+        Assert.Equal(created?.CreatedAt + TimeSpan.FromHours(72), created?.TemporaryPasswordExpiresAt);
+    }
+
+    [Fact]
+    public async Task List_TellsWhoseTemporaryPasswordExpired()
+    {
+        Host.Users.Add("late", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: true, TimeSpan.Zero);
+
+        using HttpResponseMessage response = await Host.Client.GetAsync(new Uri("/api/users", UriKind.Relative));
+
+        var expired = (await JsonOf(response)).EnumerateArray().ToDictionary(
+            user => user.GetProperty("username").GetString() ?? string.Empty,
+            user => user.GetProperty("temporaryPasswordExpired").GetBoolean());
+        Assert.Equal((false, true), (expired[Host.Admin.Username], expired["late"]));
+    }
+
+    [Fact]
     public async Task Create_AVisitor_StoresTheAccountsAsNamedInTheStore()
     {
         using HttpResponseMessage response = await CreateAsync("viewer", "visitor", "ALICE", "alice", "bob");
@@ -90,6 +112,7 @@ public sealed class UserEndpointsTests : ApiTest
         UserRecord? changed = Host.Users.FindById(target.Id);
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
         Assert.True(changed is { MustChangePassword: true } && PasswordHasher.Verify(temporary, changed.PasswordHash));
+        Assert.Equal(changed?.UpdatedAt + TimeSpan.FromHours(72), changed?.TemporaryPasswordExpiresAt);
     }
 
     [Fact]

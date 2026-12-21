@@ -94,12 +94,18 @@ internal sealed class UserStore
         }
     }
 
+    /// <summary><paramref name="expiresAfter"/>: how long the password signs in unless changed; null for no limit.</summary>
     public (UserChange Change, UserRecord? User) Add(
-        string username, string passwordHash, Role role, IReadOnlyList<string> accounts, bool mustChangePassword)
+        string username,
+        string passwordHash,
+        Role role,
+        IReadOnlyList<string> accounts,
+        bool mustChangePassword,
+        TimeSpan? expiresAfter = null)
     {
         lock (_gate)
         {
-            return AddLocked(username, passwordHash, role, accounts, mustChangePassword);
+            return AddLocked(username, passwordHash, role, accounts, mustChangePassword, expiresAfter);
         }
     }
 
@@ -110,12 +116,13 @@ internal sealed class UserStore
         {
             return _file.Users.Count > 0
                 ? (UserChange.Closed, null)
-                : AddLocked(username, passwordHash, Role.Admin, [], mustChangePassword: false);
+                : AddLocked(username, passwordHash, Role.Admin, [], mustChangePassword: false, expiresAfter: null);
         }
     }
 
-    /// <summary>New hash and stamp: every session of the user ends.</summary>
-    public UserChange SetPassword(string id, string passwordHash, bool mustChangePassword, string? resetFingerprint = null)
+    /// <summary>New hash and stamp: every session of the user ends. <paramref name="expiresAfter"/> as in <see cref="Add"/>.</summary>
+    public UserChange SetPassword(
+        string id, string passwordHash, bool mustChangePassword, string? resetFingerprint = null, TimeSpan? expiresAfter = null)
     {
         lock (_gate)
         {
@@ -124,12 +131,14 @@ internal sealed class UserStore
                 return UserChange.NotFound;
             }
 
+            DateTimeOffset now = _clock.GetUtcNow();
             UsersFile changed = Replace(id, user => user with
             {
                 PasswordHash = passwordHash,
                 MustChangePassword = mustChangePassword,
+                TemporaryPasswordExpiresAt = now + expiresAfter,
                 SecurityStamp = NewStamp(),
-                UpdatedAt = _clock.GetUtcNow(),
+                UpdatedAt = now,
             });
 
             return Commit(resetFingerprint is null ? changed : changed with { ResetFingerprint = resetFingerprint });
@@ -153,6 +162,7 @@ internal sealed class UserStore
             {
                 PasswordHash = passwordHash,
                 MustChangePassword = false,
+                TemporaryPasswordExpiresAt = null,
                 SecurityStamp = NewStamp(),
                 UpdatedAt = _clock.GetUtcNow(),
             }));
@@ -185,6 +195,9 @@ internal sealed class UserStore
             }));
         }
     }
+
+    /// <summary>True once a temporary password with a time limit is past it: it no longer signs in.</summary>
+    public bool HasExpiredPassword(UserRecord user) => user.TemporaryPasswordExpiresAt <= _clock.GetUtcNow();
 
     public UserChange Delete(string id)
     {
@@ -285,7 +298,12 @@ internal sealed class UserStore
     private static string NewStamp() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(StampBytes));
 
     private (UserChange Change, UserRecord? User) AddLocked(
-        string username, string passwordHash, Role role, IReadOnlyList<string> accounts, bool mustChangePassword)
+        string username,
+        string passwordHash,
+        Role role,
+        IReadOnlyList<string> accounts,
+        bool mustChangePassword,
+        TimeSpan? expiresAfter)
     {
         if (_file.Users.Any(user => SameName(user.Username, username)))
         {
@@ -302,7 +320,8 @@ internal sealed class UserStore
             NewStamp(),
             now,
             now,
-            mustChangePassword);
+            mustChangePassword,
+            now + expiresAfter);
 
         UserChange change = Commit(_file with { Users = [.. _file.Users, added] });
         return (change, change == UserChange.Done ? added : null);

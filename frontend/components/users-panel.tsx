@@ -210,7 +210,9 @@ function UserRow({
             {isSelf && <span className="font-normal text-muted-foreground"> · you</span>}
           </p>
           <p className="text-xs text-muted-foreground">
-            {user.mustChangePassword ? (
+            {user.temporaryPasswordExpired ? (
+              "Temporary password expired: reset it to issue a new one"
+            ) : user.mustChangePassword ? (
               "Has not chosen a password yet"
             ) : (
               <>
