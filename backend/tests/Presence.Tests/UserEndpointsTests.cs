@@ -131,6 +131,22 @@ public sealed class UserEndpointsTests : ApiTest
         Assert.DoesNotContain(Host.Admin.SecurityStamp, json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task List_ShowsWhenEachUserLastSignedInAndNullForANewUser()
+    {
+        using HttpResponseMessage created = await CreateAsync("newcomer", "Operator");
+        using HttpResponseMessage list = await Host.Client.GetAsync(new Uri("/api/users", UriKind.Relative));
+        JsonElement users = await JsonOf(list);
+
+        Assert.Equal(
+            (JsonValueKind.String, JsonValueKind.Null),
+            (LastSignInOf(users, Host.Admin.Username), LastSignInOf(users, "newcomer")));
+    }
+
+    private static JsonValueKind LastSignInOf(JsonElement users, string username) =>
+        users.EnumerateArray().Single(user => user.GetProperty("username").GetString() == username)
+            .GetProperty("lastSignInAt").ValueKind;
+
     private Task<HttpResponseMessage> CreateAsync(string username, string role, params string[] accounts) =>
         Host.Client.PostAsJsonAsync(new Uri("/api/users", UriKind.Relative), new { username, role, accounts });
 }

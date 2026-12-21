@@ -14,6 +14,7 @@ import {
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
+  inviteMessage,
   isLastAdmin,
   ROLE_DESCRIPTIONS,
   ROLES,
@@ -131,13 +132,27 @@ function TemporaryPasswordDialog({
   result: TemporaryPassword;
   onClose: () => void;
 }): React.JSX.Element {
+  const invite = inviteMessage(
+    window.location.origin,
+    result.user.username,
+    result.temporaryPassword,
+  );
   return (
     <Dialog
       title={`Temporary password for ${result.user.username}`}
       description="Shown this once. They choose their own at the first sign-in."
       onClose={onClose}
     >
-      <SecretField label="Temporary password" value={result.temporaryPassword} />
+      <div className="divide-y divide-divider">
+        <SecretField label="Temporary password" value={result.temporaryPassword} />
+        <SecretField
+          label="Invite message"
+          value={invite}
+          // One spare row: the address line can wrap in a narrow dialog.
+          rows={invite.split("\n").length + 1}
+          copyLabel="Copy invite"
+        />
+      </div>
     </Dialog>
   );
 }
@@ -200,6 +215,14 @@ function UserRow({
             ) : (
               <>
                 Added <RelativeTime iso={user.createdAt} now={now} />
+              </>
+            )}
+            {" · "}
+            {user.lastSignInAt === null ? (
+              "Never signed in"
+            ) : (
+              <>
+                Last sign-in <RelativeTime iso={user.lastSignInAt} now={now} />
               </>
             )}
           </p>

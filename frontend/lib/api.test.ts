@@ -136,6 +136,7 @@ const USER: User = {
   mustChangePassword: true,
   createdAt: "2026-12-12T10:00:00Z",
   updatedAt: "2026-12-12T10:00:00Z",
+  lastSignInAt: null,
 };
 
 const ME: Me = {

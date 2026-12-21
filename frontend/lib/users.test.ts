@@ -5,8 +5,10 @@ import {
   can,
   type Capability,
   canOpen,
+  inviteMessage,
   isLastAdmin,
   isMe,
+  isUser,
   passwordProblem,
   passwordStrength,
   ROLES,
@@ -24,6 +26,7 @@ function user(id: string, role: Role): User {
     mustChangePassword: false,
     createdAt: "2026-12-12T10:00:00Z",
     updatedAt: "2026-12-12T10:00:00Z",
+    lastSignInAt: null,
   };
 }
 
@@ -167,6 +170,34 @@ describe("isMe", () => {
         version: "1.0.0",
       }),
       false,
+    );
+  });
+});
+
+describe("isUser", () => {
+  for (const [lastSignInAt, valid] of [
+    ["2026-12-12T10:00:00Z", true],
+    [null, true],
+    [undefined, false],
+    [42, false],
+  ] as const) {
+    it(`${valid ? "accepts" : "refuses"} a last sign-in of ${String(lastSignInAt)}`, () => {
+      assert.equal(isUser({ ...user("1", "Admin"), lastSignInAt }), valid);
+    });
+  }
+});
+
+describe("inviteMessage", () => {
+  it("gives the sign-in address, the username, the temporary password and what happens next", () => {
+    assert.equal(
+      inviteMessage("http://192.168.1.10:3000", "bob", "abcd-efgh"),
+      [
+        "Your Presence sign-in:",
+        "Address: http://192.168.1.10:3000/login",
+        "Username: bob",
+        "Temporary password: abcd-efgh",
+        "You choose your own password at the first sign-in.",
+      ].join("\n"),
     );
   });
 });
