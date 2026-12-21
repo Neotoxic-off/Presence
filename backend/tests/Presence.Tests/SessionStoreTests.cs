@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Presence.Security;
 using Presence.Users;
 using Serilog.Core;
@@ -162,10 +163,47 @@ public sealed class SessionStoreTests : IDisposable
         string mine = store.Create(_user);
         string other = store.Create(_user);
 
-        _users.SetPassword(_user.Id, ApiHost.PasswordHash, mustChangePassword: false);
-        store.Rebind(mine, _users.FindById(_user.Id) ?? _user);
+        (UserChange change, _) = store.Rebind(mine, () => _users.ChangeOwnPassword(_user.Id, _user.SecurityStamp, ApiHost.PasswordHash));
 
-        Assert.Equal((true, false), (store.Resolve(mine) is not null, store.Resolve(other) is not null));
+        Assert.Equal((UserChange.Done, true, false), (change, store.Resolve(mine) is not null, store.Resolve(other) is not null));
+    }
+
+    [Fact]
+    public void Rebind_WithARequestOfThisSessionRightAfterTheCommit_KeepsTheSession()
+    {
+        SessionStore store = Open();
+        string mine = store.Create(_user);
+        UserRecord? seenMeanwhile = null;
+        bool finishedBeforeTheRebind = true;
+        Thread request = new(() => seenMeanwhile = store.Resolve(mine));
+
+        store.Rebind(mine, () =>
+        {
+            (UserChange, UserRecord?) changed = _users.ChangeOwnPassword(_user.Id, _user.SecurityStamp, ApiHost.PasswordHash);
+            // The SSE stream rechecks the session every second: here it lands after the commit, before the
+            // rebind. It must wait for the rebind, so this wait is expected to time out.
+            request.Start();
+            finishedBeforeTheRebind = request.Join(TimeSpan.FromMilliseconds(200));
+            return changed;
+        });
+        request.Join();
+
+        Assert.Equal((false, true, true), (finishedBeforeTheRebind, seenMeanwhile is not null, store.Resolve(mine) is not null));
+    }
+
+    [Theory]
+    [InlineData("NotFound")]
+    [InlineData("NotSaved")]
+    public void Rebind_WhenTheChangeFails_LeavesTheSessionOnItsStamp(string outcome)
+    {
+        UserChange failure = Enum.Parse<UserChange>(outcome);
+        SessionStore store = Open();
+        string mine = store.Create(_user);
+        UserRecord renewed = _user with { SecurityStamp = "a-stamp-never-stored" };
+
+        (UserChange change, _) = store.Rebind(mine, () => (failure, renewed));
+
+        Assert.Equal((failure, true), (change, store.Resolve(mine) is not null));
     }
 
     [Theory]
@@ -254,6 +292,58 @@ public sealed class SessionStoreTests : IDisposable
         _clock.Advance(SessionStore.IdleTimeout);
 
         Assert.Equal(0, store.ActiveCount());
+    }
+
+    [Fact]
+    public void LastSignInOf_IsKeptAfterTheSessionEndsAndAcrossAReopen()
+    {
+        SessionStore store = Open();
+        store.Revoke(store.Create(_user));
+
+        _clock.Advance(SessionStore.AbsoluteLifetime);
+
+        Assert.Equal(ManualClock.Start, Open().LastSignInOf(_user.Id));
+    }
+
+    [Fact]
+    public void LastSignInOf_AUserWhoNeverSignedIn_IsNull()
+    {
+        Assert.Null(Open().LastSignInOf(_user.Id));
+    }
+
+    [Fact]
+    public void Open_WithAFileFromBeforeSignInTimes_DatesThemFromItsSessions()
+    {
+        Open().Create(_user);
+        JsonObject file = JsonNode.Parse(File.ReadAllText(StorePath))?.AsObject() ?? throw new InvalidOperationException("no session file");
+        file.Remove("lastSignIns");
+        File.WriteAllText(StorePath, file.ToJsonString());
+
+        Assert.Equal(ManualClock.Start, Open().LastSignInOf(_user.Id));
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(1, 1)]
+    public void Open_WithASavedTimeAndASession_KeepsTheLaterOne(int savedDaysFromSession, int expectedDaysFromSession)
+    {
+        Open().Create(_user);
+        JsonObject file = JsonNode.Parse(File.ReadAllText(StorePath))?.AsObject() ?? throw new InvalidOperationException("no session file");
+        file["lastSignIns"] = new JsonObject { [_user.Id] = ManualClock.Start.AddDays(savedDaysFromSession) };
+        File.WriteAllText(StorePath, file.ToJsonString());
+
+        Assert.Equal(ManualClock.Start.AddDays(expectedDaysFromSession), Open().LastSignInOf(_user.Id));
+    }
+
+    [Fact]
+    public void Open_AfterTheUserIsDeleted_ForgetsTheirSignIn()
+    {
+        _users.Add("keeper", ApiHost.PasswordHash, Role.Admin, [], mustChangePassword: false);
+        Open().Create(_user);
+
+        _users.Delete(_user.Id);
+
+        Assert.Null(Open().LastSignInOf(_user.Id));
     }
 
     private SessionStore Open() => new(StorePath, _users, _clock, Logger.None);

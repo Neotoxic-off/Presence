@@ -1,4 +1,12 @@
-import { arrayOf, isBoolean, isString, objectOf, oneOf, type Guard } from "@/lib/json-guards";
+import {
+  arrayOf,
+  isBoolean,
+  isString,
+  nullable,
+  objectOf,
+  oneOf,
+  type Guard,
+} from "@/lib/json-guards";
 
 /** Ordered by power, as in backend/Users/UserRecord.cs: a role can do everything the ones before it can. */
 export const ROLES = ["Visitor", "Operator", "Admin"] as const;
@@ -33,6 +41,10 @@ export interface Me {
 export interface User extends Omit<Me, "version"> {
   createdAt: string;
   updatedAt: string;
+  /** When they last signed in, kept after they sign out; null if they never did. */
+  lastSignInAt: string | null;
+  /** The temporary password is past its 72 hours: it no longer signs in, a reset issues a new one. */
+  temporaryPasswordExpired: boolean;
 }
 
 /** A created or reset user, with the temporary password the backend shows this once. */
@@ -58,6 +70,8 @@ export const isUser = objectOf<User>({
   mustChangePassword: isBoolean,
   createdAt: isString,
   updatedAt: isString,
+  lastSignInAt: nullable(isString),
+  temporaryPasswordExpired: isBoolean,
 });
 
 export const isUserList: Guard<User[]> = arrayOf(isUser);
@@ -66,6 +80,17 @@ export const isTemporaryPassword = objectOf<TemporaryPassword>({
   user: isUser,
   temporaryPassword: isString,
 });
+
+/** The ready-to-send message for a new or reset user: where to sign in, with what, and what comes next. */
+export function inviteMessage(origin: string, username: string, temporaryPassword: string): string {
+  return [
+    "Your Presence sign-in:",
+    `Address: ${origin}/login`,
+    `Username: ${username}`,
+    `Temporary password: ${temporaryPassword}`,
+    "You choose your own password at the first sign-in.",
+  ].join("\n");
+}
 
 /**
  * The lowest role the backend lets do each thing, from the role matrix in
