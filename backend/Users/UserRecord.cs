@@ -15,7 +15,9 @@ internal enum Role
 /// One person who signs in to Presence. <paramref name="Accounts"/> are the
 /// Steam accounts a visitor may see (empty for the other roles).
 /// <paramref name="SecurityStamp"/> changes with the password or role, which
-/// signs out every session issued before.
+/// signs out every session issued before. <paramref name="TemporaryPasswordExpiresAt"/>
+/// is set while a temporary password an admin issued waits to be replaced:
+/// past it, that password no longer signs in.
 /// </summary>
 internal sealed record UserRecord(
     string Id,
@@ -26,7 +28,8 @@ internal sealed record UserRecord(
     string SecurityStamp,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    bool MustChangePassword);
+    bool MustChangePassword,
+    DateTimeOffset? TemporaryPasswordExpiresAt = null);
 
 /// <summary>Input rules shared by the endpoints, the store and the reset variable.</summary>
 internal static partial class UserRules
@@ -34,6 +37,9 @@ internal static partial class UserRules
     public const int MinPasswordLength = 15;
     public const int MaxPasswordLength = 128;
     public const int MaxLinkedAccounts = 100;
+
+    /// <summary>How long a temporary password from Settings → Users signs in before it must be reset again.</summary>
+    public static readonly TimeSpan TemporaryPasswordLifetime = TimeSpan.FromHours(72);
 
     public const string UsernameError = "username must be 3 to 32 characters: letters, digits, _ . -";
 

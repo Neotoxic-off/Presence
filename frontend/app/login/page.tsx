@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/password-input";
 import { LogoMark } from "@/components/site-header";
 
 export default function LoginPage(): React.JSX.Element {
@@ -89,9 +90,8 @@ export default function LoginPage(): React.JSX.Element {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   autoComplete="current-password"
                   maxLength={MAX_PASSWORD_LENGTH}
                   value={password}

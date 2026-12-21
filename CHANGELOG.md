@@ -6,6 +6,54 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Copy invite in the temporary password dialog: one ready-to-send message
+  with the sign-in address, the username, the temporary password and a line
+  saying they choose their own password at the first sign-in. Works over
+  plain HTTP too.
+- Settings → Users shows when each user last signed in, or Never. The time
+  stays after they sign out. After the update, a user with no session left
+  shows Never until their next sign-in.
+
+### Fixed
+
+- Copy on a temporary password or a new API token works over plain HTTP on
+  the LAN, and says "Copied" on the button: the confirmation used to sit
+  behind the dialog, so Copy looked dead.
+- An account that Steam drops during an outage shows "Steam unavailable: ...,
+  retrying" instead of a bare "Logged off: ServiceUnavailable".
+- Changing your own password could sign you out right after it said
+  "Password changed": a request of the same browser landing at that moment
+  (the live account list checks the session every second) ended the
+  session. The change and the move of this session onto the new password
+  now happen in one step; your other sessions still end.
+- The first password change after a temporary password asks for the
+  "Temporary password" (the one your admin gave you), not the "Current
+  password". Password managers save the new password under your username,
+  and every password field has a show/hide button to check what you typed.
+
+### Security
+
+- A huge request can no longer exhaust the frontend's memory and take the
+  container down: API calls stream to the backend, whose size limits apply,
+  and sign-in and first-admin bodies over 8 KiB get a 413 before any read.
+- No other site can show Presence in a frame (clickjacking), and browsers no
+  longer guess a response's type: every page and API answer carries
+  `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`
+  and `X-Content-Type-Options: nosniff`.
+- A temporary password from Settings → Users (new user or reset) signs in
+  for 72 hours only: a forgotten one can no longer be used weeks later.
+  After that, sign-in answers like a wrong password and Settings → Users
+  shows it expired; a reset issues a new one. A `RESET_ADMIN_PASSWORD` value
+  expires the same way, and existing users load unchanged.
+- Changing your own password, signing out every other session or signing
+  out one session from Settings → Signed in now also stops the phone
+  notifications to the browsers signed out: before, a signed-out phone kept
+  getting pushes. The browser you did it from keeps its own, with its
+  setting: each browser ties its device to its current session when Presence
+  opens, also after signing in again.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
