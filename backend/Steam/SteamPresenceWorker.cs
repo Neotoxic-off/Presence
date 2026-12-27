@@ -73,6 +73,10 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
 
     /// <summary>Set when the session drops itself to log on again with a renewed refresh token.</summary>
     private bool _logOnAgain;
+
+    /// <summary>Set when the session drops itself because Steam left a logon hanging: it retries with backoff.</summary>
+    private volatile bool _logonOverdue;
+    private readonly LogonWatchdog _logonWatchdog;
     private bool _sessionConflict;
     private bool _logonThrottled;
     private DateTimeOffset _lastLogonAt = DateTimeOffset.MinValue;
@@ -174,11 +178,17 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
         _live = new LiveSteamAccount(_client, this, logger);
         _progress = new LiveProgressAccount(_client, _callbacks, this, _live, logger);
 
+        _logonWatchdog = new LogonWatchdog(clock, claimOnly ? OnClaimSessionLogonOverdue : OnLogonOverdue);
+
         if (claimOnly)
         {
             // Log on, claim, log off: no game shown, no reconnect, no lifecycle or health alerts.
             _callbacks.Subscribe<SteamClient.ConnectedCallback>(OnClaimSessionConnected);
-            _callbacks.Subscribe<SteamClient.DisconnectedCallback>(_ => _running = false);
+            _callbacks.Subscribe<SteamClient.DisconnectedCallback>(_ =>
+            {
+                _logonWatchdog.Stop();
+                _running = false;
+            });
             _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnClaimSessionLoggedOn);
             _callbacks.Subscribe<SteamUser.LoggedOffCallback>(
                 callback => LastError = $"Steam ended the session: {callback.Result}");
@@ -282,13 +292,39 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
     /// another machine, keeps its session.
     /// </summary>
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
-    private void LogOn(string refreshToken) =>
+    private void LogOn(string refreshToken)
+    {
+        _logonWatchdog.Start();
         _user.LogOn(new SteamUser.LogOnDetails
         {
             Username = _account.Username,
             AccessToken = refreshToken,
             ShouldRememberPassword = true,
         });
+    }
+
+    /// <summary>Steam refused or ignored the logon without hanging up: hang up, so the reconnect starts.</summary>
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnLogonOverdue()
+    {
+        _logger.Warning("No successful logon after {Timeout}, dropping the connection", LogonWatchdog.Timeout);
+
+        // A refusal already said why.
+        if (LastError is null)
+        {
+            OnSteamUnavailable(EResult.Timeout);
+        }
+
+        _logonOverdue = true;
+        _client.Disconnect();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = LiveSession)]
+    private void OnClaimSessionLogonOverdue()
+    {
+        LastError ??= "Steam did not answer the logon";
+        _client.Disconnect();
+    }
 
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private void OnClaimSessionConnected(SteamClient.ConnectedCallback callback)
@@ -316,6 +352,8 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
             _logger.Warning("Claim-only logon failed: {Result} / {ExtendedResult}", callback.Result, callback.ExtendedResult);
             return; // DisconnectedCallback follows and ends the session
         }
+
+        _logonWatchdog.Stop();
 
         // Persona and avatar only, for the claim's Discord card: no game, no persona state is sent.
         SteamId64 = _client.SteamID?.ConvertToUInt64();
@@ -430,6 +468,7 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
             return; // DisconnectedCallback follows and decides retry vs exit
         }
 
+        _logonWatchdog.Stop();
         LastError = null;
         _sessionConflict = false;
         _playingElsewhere = false;
@@ -1444,11 +1483,15 @@ internal sealed class SteamPresenceWorker : ICardFarmSession, ILicenseSession, I
     [ExcludeFromCodeCoverage(Justification = LiveSession)]
     private async Task ReconnectAfterDisconnectAsync(SteamClient.DisconnectedCallback callback)
     {
+        _logonWatchdog.Stop();
         CommitSession();
         PersonaState = null; // stale until the next connection reports it
         _statsStore.Increment(_account.Username, PlaytimeStatsStore.CounterDisconnects);
 
-        if (SessionRules.EndsSession(callback.UserInitiated, _stopping, _logOnAgain))
+        bool logonOverdue = _logonOverdue;
+        _logonOverdue = false;
+
+        if (SessionRules.EndsSession(callback.UserInitiated, _stopping, _logOnAgain || logonOverdue))
         {
             _running = false;
             return;

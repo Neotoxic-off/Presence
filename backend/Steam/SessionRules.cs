@@ -90,7 +90,8 @@ internal static class SessionRules
 
     /// <summary>
     /// A disconnect ends the worker when it is stopping, or when the app asked
-    /// for it, unless only to log on again with a renewed refresh token.
+    /// for it, unless only to log on again: a renewed refresh token, or a logon
+    /// Steam left hanging.
     /// </summary>
     public static bool EndsSession(bool userInitiated, bool stopping, bool logOnAgain) =>
         stopping || (userInitiated && !logOnAgain);
