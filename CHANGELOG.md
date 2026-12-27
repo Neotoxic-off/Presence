@@ -13,6 +13,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   behind the dialog, so Copy looked dead.
 - An account that Steam drops during an outage shows "Steam unavailable: ...,
   retrying" instead of a bare "Logged off: ServiceUnavailable".
+- An account no longer stays on Authenticating forever when Steam refuses or
+  ignores a logon without closing the connection: after 60 seconds Presence
+  drops it and tries again.
 
 ## [1.1.0] - 2026-12-18
 
