@@ -25,7 +25,6 @@ async function proxy(
   const target = `${BACKEND_URL}/api/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
 
   const contentType = request.headers.get("content-type");
-  const hasBody = request.method !== "GET" && request.method !== "HEAD";
 
   // Only Content-Type and one credential go through: the backend refuses writes
   // carrying the browser's Origin / Sec-Fetch-Site, and trusts X-Presence-Client-Ip,
@@ -46,14 +45,19 @@ async function proxy(
     headers["X-Session-Token"] = sessionToken;
   }
 
+  // Streamed, never buffered here: the backend's body limits apply (a backup restore
+  // uploads a zip) and a huge upload cannot exhaust this process's memory.
+  // Node's fetch needs duplex for a stream body; the DOM RequestInit type lacks it.
+  const init: RequestInit & { duplex: "half" } = {
+    method: request.method,
+    headers,
+    body: request.body,
+    duplex: "half",
+    cache: "no-store",
+  };
+
   try {
-    const response = await fetch(target, {
-      method: request.method,
-      headers,
-      // Buffered as bytes, not text: backup restore uploads a zip.
-      body: hasBody ? await request.arrayBuffer() : null,
-      cache: "no-store",
-    });
+    const response = await fetch(target, init);
 
     if (response.status === 204 || response.status === 304) {
       return new Response(null, { status: response.status });

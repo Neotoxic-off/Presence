@@ -133,6 +133,7 @@ public sealed class EndpointPolicyTests(RoleMatrixHost fixture) : IClassFixture<
         ["PUT /api/push/subscriptions/{id}"] = nameof(Role.Visitor),
         ["DELETE /api/push/subscriptions/{id}"] = nameof(Role.Visitor),
         ["POST /api/push/test"] = nameof(Role.Visitor),
+        ["POST /api/push/rebind"] = nameof(Role.Visitor),
         ["GET /api/tokens/"] = nameof(Role.Operator),
         ["POST /api/tokens/"] = nameof(Role.Operator),
         ["DELETE /api/tokens/{id}"] = nameof(Role.Operator),

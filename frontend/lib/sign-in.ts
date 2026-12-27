@@ -80,12 +80,27 @@ async function isSetupDone(token: string): Promise<boolean> {
   }
 }
 
-/** The string fields of a JSON body, each within its length bounds; null when any is missing or out of bounds. */
+/** A few short fields: far above any real sign-in, far below what could exhaust memory. */
+export const MAX_SIGN_IN_BODY_BYTES = 8 * 1024;
+
+/** Returned by fieldsOf when the body is over MAX_SIGN_IN_BODY_BYTES. */
+export const BODY_TOO_LARGE = "body too large";
+
+export function bodyTooLarge(): Response {
+  return Response.json({ error: "Request too large" }, { status: 413 });
+}
+
+/**
+ * The string fields of a JSON body, each within its length bounds; null when
+ * any is missing or out of bounds, BODY_TOO_LARGE past MAX_SIGN_IN_BODY_BYTES.
+ */
 export async function fieldsOf(
   request: NextRequest,
   bounds: Readonly<Record<string, readonly [number, number]>>,
-): Promise<Record<string, string> | null> {
-  const body: unknown = await request.json().catch(() => null);
+): Promise<Record<string, string> | typeof BODY_TOO_LARGE | null> {
+  const text = await textUpTo(request, MAX_SIGN_IN_BODY_BYTES);
+  if (text === null) return BODY_TOO_LARGE;
+  const body: unknown = parseJson(text);
   if (!isRecord(body)) return null;
   const fields: Record<string, string> = {};
   for (const [name, [min, max]] of Object.entries(bounds)) {
@@ -94,6 +109,32 @@ export async function fieldsOf(
     fields[name] = value;
   }
   return fields;
+}
+
+/** The body as text, or null once it passes `maxBytes`: never holds more than that in memory. */
+async function textUpTo(request: Request, maxBytes: number): Promise<string | null> {
+  if (request.body === null) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    size += read.value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(read.value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    // JSON.parse has no non-throwing form; only a SyntaxError can land here.
+    return null;
+  }
 }
 
 function userAgentOf(headers: Headers): Record<string, string> {

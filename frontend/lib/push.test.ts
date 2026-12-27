@@ -189,6 +189,39 @@ describe("push API", () => {
     });
   });
 
+  it("ties this browser's device to the current session by its endpoint", async () => {
+    backendReplies(new Response(null, { status: 204 }));
+
+    await push.rebindDevice({ endpoint: "https://fcm.googleapis.com/fcm/send/x" });
+    assert.deepEqual(sent[0], {
+      method: "POST",
+      url: "/api/push/rebind",
+      body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/x" }),
+    });
+  });
+
+  it("rebinds nothing for a browser without a subscription", async () => {
+    backendReplies();
+
+    await push.rebindDevice(null);
+    assert.equal(sent.length, 0);
+  });
+
+  it("takes a device the server does not have as nothing to rebind", async () => {
+    backendReplies(json({}, 404));
+
+    await push.rebindDevice({ endpoint: "https://fcm.googleapis.com/fcm/send/x" });
+    assert.equal(sent.length, 1);
+  });
+
+  it("surfaces a failed rebind", async () => {
+    backendReplies(json({ error: "could not save" }, 500));
+
+    await assert.rejects(push.rebindDevice({ endpoint: "https://fcm.googleapis.com/fcm/send/x" }), {
+      message: "could not save",
+    });
+  });
+
   it("changes a preset", async () => {
     backendReplies(json({ ...DEVICE, preset: "off" }));
 

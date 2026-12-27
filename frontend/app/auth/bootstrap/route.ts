@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 
 import { guardHeadersOf, isRequestAllowed } from "@/lib/request-guard";
-import { fieldsOf, signInThrough } from "@/lib/sign-in";
+import { BODY_TOO_LARGE, bodyTooLarge, fieldsOf, signInThrough } from "@/lib/sign-in";
 import { MAX_PASSWORD_LENGTH } from "@/lib/users";
 
 const BOUNDS = { code: [1, 64], username: [1, 64], password: [1, MAX_PASSWORD_LENGTH] } as const;
@@ -13,6 +13,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const fields = await fieldsOf(request, BOUNDS);
+  if (fields === BODY_TOO_LARGE) {
+    return bodyTooLarge();
+  }
   if (fields === null) {
     return Response.json(
       { error: "Enter the setup code, a username and a password" },

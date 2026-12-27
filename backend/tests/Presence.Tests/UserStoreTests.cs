@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Presence.Security;
 using Presence.Users;
 using Serilog.Core;
@@ -200,6 +201,59 @@ public sealed class UserStoreTests : IDisposable
         Assert.Equal(store.FindById(checkedUser.Id), changed);
         Assert.Equal((newHash, false), (changed?.PasswordHash, changed?.MustChangePassword));
         Assert.NotEqual(checkedUser.SecurityStamp, changed?.SecurityStamp);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public void HasExpiredPassword_FromTheExactEndOfTheLifetime(long ticksFromExpiry, bool expired)
+    {
+        ManualClock clock = new();
+        UserStore store = new(StorePath, clock, Logger.None);
+        UserRecord user = store.Add(
+            "newcomer", ApiHost.PasswordHash, Role.Operator, [], mustChangePassword: true, UserRules.TemporaryPasswordLifetime).User
+            ?? throw new InvalidOperationException("newcomer not added");
+
+        clock.Now += UserRules.TemporaryPasswordLifetime + TimeSpan.FromTicks(ticksFromExpiry);
+
+        Assert.Equal(expired, store.HasExpiredPassword(user));
+    }
+
+    [Fact]
+    public void SetPassword_WithoutALifetime_NeverExpires()
+    {
+        UserStore store = Open();
+        UserRecord admin = Add(store, "boss", Role.Admin);
+
+        store.SetPassword(admin.Id, ApiHost.PasswordHash, mustChangePassword: true, resetFingerprint: "applied");
+
+        Assert.Null(store.FindById(admin.Id)?.TemporaryPasswordExpiresAt);
+    }
+
+    [Fact]
+    public void ChangeOwnPassword_EndsTheTemporaryPasswordDeadline()
+    {
+        UserStore store = Open();
+        UserRecord user = Add(store, "viewer", Role.Visitor);
+        store.SetPassword(user.Id, ApiHost.PasswordHash, mustChangePassword: true, expiresAfter: UserRules.TemporaryPasswordLifetime);
+        string stamp = store.FindById(user.Id)?.SecurityStamp ?? string.Empty;
+
+        (_, UserRecord? changed) = store.ChangeOwnPassword(user.Id, stamp, PasswordHasher.Hash("a-brand-new-password"));
+
+        Assert.Null(changed?.TemporaryPasswordExpiresAt);
+    }
+
+    [Fact]
+    public void Open_AUserListWithoutTheDeadlineField_LoadsItUnchanged()
+    {
+        Add(Open(), "boss", Role.Admin);
+        string legacy = Regex.Replace(File.ReadAllText(StorePath), ",\\s*\"temporaryPasswordExpiresAt\": null", string.Empty);
+        File.WriteAllText(StorePath, legacy);
+
+        UserRecord? loaded = Open().FindByUsername("boss");
+
+        Assert.DoesNotContain("temporaryPasswordExpiresAt", legacy, StringComparison.Ordinal);
+        Assert.True(loaded is { TemporaryPasswordExpiresAt: null, MustChangePassword: false });
     }
 
     private UserStore Open() => new(StorePath, new ManualClock(), Logger.None);

@@ -44,6 +44,7 @@ internal sealed class SessionStore
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private readonly List<StoredSession> _sessions;
+    private readonly Dictionary<string, DateTimeOffset> _lastSignIns;
 
     public SessionStore(string path, UserStore users, TimeProvider time, ILogger logger)
     {
@@ -52,9 +53,18 @@ internal sealed class SessionStore
         _time = time;
         _logger = logger;
 
+        SessionFile? file = Load();
+
         // Sessions of the old admin-key login carry no user: they are dropped.
-        _sessions = [.. (Load()?.Sessions ?? []).OfType<StoredSession>()
+        _sessions = [.. (file?.Sessions ?? []).OfType<StoredSession>()
             .Where(session => session is { TokenHash.Length: > 0, UserId.Length: > 0, Stamp.Length: > 0 })];
+
+        // A file saved before sign-in times were kept gets them from its sessions; a deleted user's time is dropped.
+        _lastSignIns = (file?.LastSignIns ?? new())
+            .Concat(_sessions.Select(session => KeyValuePair.Create(session.UserId, session.CreatedAt)))
+            .Where(pair => users.FindById(pair.Key) is not null)
+            .GroupBy(pair => pair.Key)
+            .ToDictionary(group => group.Key, group => group.Max(pair => pair.Value));
     }
 
     /// <summary>Starts a session for <paramref name="user"/> and returns its token, which is never stored.</summary>
@@ -68,10 +78,20 @@ internal sealed class SessionStore
         {
             _sessions.RemoveAll(session => !IsLive(session, now));
             _sessions.Add(new StoredSession(Hash(token), user.Id, user.SecurityStamp, now, now, label));
+            _lastSignIns[user.Id] = now;
             Save();
         }
 
         return token;
+    }
+
+    /// <summary>When <paramref name="userId"/> last signed in, kept after the session ends; null if they never did.</summary>
+    public DateTimeOffset? LastSignInOf(string userId)
+    {
+        lock (_gate)
+        {
+            return _lastSignIns.TryGetValue(userId, out DateTimeOffset signedInAt) ? signedInAt : null;
+        }
     }
 
     /// <summary>The sessions still signed in: expired, idle or revoked-by-stamp ones do not count.</summary>
@@ -192,20 +212,25 @@ internal sealed class SessionStore
     }
 
     /// <summary>
-    /// Moves this one session onto the user's new stamp after they changed
-    /// their own password: the person typing stays signed in, every other
-    /// session of theirs ends.
+    /// Runs <paramref name="change"/>, the user's own password change, and
+    /// moves this one session onto the new stamp: the person typing stays
+    /// signed in, every other session of theirs ends. Both happen under the
+    /// lock: a request of this session resolved in between would see the new
+    /// stamp on the old session and end it.
     /// </summary>
-    public void Rebind(string token, UserRecord user)
+    public (UserChange Change, UserRecord? User) Rebind(string token, Func<(UserChange Change, UserRecord? User)> change)
     {
         lock (_gate)
         {
+            (UserChange Change, UserRecord? User) result = change();
             int index = IndexOf(token);
-            if (index >= 0 && _sessions[index].UserId == user.Id)
+            if (result is { Change: UserChange.Done, User: { } user } && index >= 0 && _sessions[index].UserId == user.Id)
             {
                 _sessions[index] = _sessions[index] with { Stamp = user.SecurityStamp };
                 Save();
             }
+
+            return result;
         }
     }
 
@@ -213,6 +238,9 @@ internal sealed class SessionStore
 
     /// <summary>The start of the token's hash: names the session, and cannot be turned back into the token.</summary>
     private static string IdOf(StoredSession session) => Convert.ToHexStringLower(session.TokenHash.AsSpan(0, IdBytes));
+
+    /// <summary>The id of <paramref name="token"/>'s session, as <see cref="ListFor"/> names it.</summary>
+    public static string IdOfToken(string token) => Convert.ToHexStringLower(Hash(token).AsSpan(0, IdBytes));
 
     private bool IsLive(StoredSession session, DateTimeOffset now) =>
         now < session.CreatedAt + AbsoluteLifetime
@@ -266,7 +294,7 @@ internal sealed class SessionStore
                 Directory.CreateDirectory(directory);
             }
 
-            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(new SessionFile(_sessions), JsonOptions));
+            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(new SessionFile(_sessions, _lastSignIns), JsonOptions));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -274,7 +302,7 @@ internal sealed class SessionStore
         }
     }
 
-    private sealed record SessionFile(IReadOnlyList<StoredSession?>? Sessions);
+    private sealed record SessionFile(IReadOnlyList<StoredSession?>? Sessions, Dictionary<string, DateTimeOffset>? LastSignIns = null);
 
     private sealed record StoredSession(
         byte[] TokenHash, string UserId, string Stamp, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, string? Device = null);

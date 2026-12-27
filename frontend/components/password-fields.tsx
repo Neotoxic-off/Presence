@@ -2,8 +2,8 @@
 
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordStrength } from "@/lib/users";
 import { cn } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/password-input";
 
 const STRENGTH_TEXT = {
   weak: `At least ${String(MIN_PASSWORD_LENGTH)} characters`,
@@ -39,9 +39,8 @@ export function PasswordFields({
     <>
       <div className="space-y-2">
         <Label htmlFor={`${idPrefix}-password`}>{label}</Label>
-        <Input
+        <PasswordInput
           id={`${idPrefix}-password`}
-          type="password"
           autoComplete="new-password"
           minLength={MIN_PASSWORD_LENGTH}
           maxLength={MAX_PASSWORD_LENGTH}
@@ -73,9 +72,8 @@ export function PasswordFields({
       </div>
       <div className="flex flex-col gap-3">
         <Label htmlFor={`${idPrefix}-confirm`}>Confirm the password</Label>
-        <Input
+        <PasswordInput
           id={`${idPrefix}-confirm`}
-          type="password"
           autoComplete="new-password"
           maxLength={MAX_PASSWORD_LENGTH}
           aria-invalid={mismatch}

@@ -168,6 +168,23 @@ export async function addPushDevice(subscription: PushSubscriptionJSON): Promise
   return readJson(response, isPushDevice);
 }
 
+/**
+ * Ties this browser's device to the session it now runs in, so "sign out other
+ * sessions" or a password change here keeps its pushes. Adds no device: one
+ * removed from another browser stays removed (the server answers 404).
+ */
+export async function rebindDevice(
+  subscription: Pick<PushSubscription, "endpoint"> | null,
+): Promise<void> {
+  if (subscription === null) return;
+  const response = await fetch(`${BASE}/rebind`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint: subscription.endpoint }),
+  });
+  if (response.status !== 404) await ensureOk(response);
+}
+
 export async function setPushPreset(id: string, preset: PushPreset): Promise<PushDevice> {
   const response = await ensureOk(
     await fetch(`${BASE}/subscriptions/${encodeURIComponent(id)}`, {

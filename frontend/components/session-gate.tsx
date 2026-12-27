@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 
 import { getMe } from "@/lib/api";
-import { currentSubscription, forgetDevice } from "@/lib/push";
+import { currentSubscription, forgetDevice, rebindDevice } from "@/lib/push";
 import { toast } from "@/lib/toast";
 import { can, type Capability, canOpen, type Me } from "@/lib/users";
 import { Button } from "@/components/ui/button";
@@ -58,7 +58,7 @@ export function ForcedPasswordChange({
         </div>
         <Card className="rounded-tile">
           <CardContent className="p-7">
-            <ChangePasswordForm onChanged={onChanged} />
+            <ChangePasswordForm username={me.username} forced onChanged={onChanged} />
           </CardContent>
         </Card>
         <Button variant="ghost" className="mx-auto flex" onClick={() => void signOut()}>
@@ -102,6 +102,16 @@ export function SessionGate({ children }: { children: React.ReactNode }): React.
   useEffect(() => {
     if (!allowed) router.replace("/");
   }, [allowed, router]);
+
+  // Not before a pending password change: the push routes refuse until then.
+  const signedIn = current !== null && !current.mustChangePassword;
+  useEffect(() => {
+    if (!signedIn) return;
+    // Best effort: a failure only means this browser could lose its pushes on the next "sign out other sessions".
+    currentSubscription()
+      .then(rebindDevice)
+      .catch(() => undefined);
+  }, [signedIn]);
 
   if (current?.mustChangePassword) {
     return (

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
+using Presence.Notifications;
 using Presence.Security;
 using Presence.Users;
 
@@ -68,7 +69,23 @@ internal static class AuthEndpoints
                 SessionStore sessions,
                 LoginThrottle throttle) =>
                 ChangePassword(request, principal, http, users, sessions, throttle))
-            .RequireSignedIn();
+            .RequireSignedIn()
+            .AddEndpointFilter(KeepOnlyThisBrowserPushesAsync);
+    }
+
+    /// <summary>A changed password signs the user's other browsers out: they stop getting pushes too.</summary>
+    private static async ValueTask<object?> KeepOnlyThisBrowserPushesAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        object? result = await next(context).ConfigureAwait(false);
+
+        if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status204NoContent })
+        {
+            HttpContext http = context.HttpContext;
+            http.RequestServices.GetRequiredService<PushSubscriptionStore>()
+                .KeepOnlySession(UserIdOf(http.User), SessionEndpoints.SessionIdOf(http.Request));
+        }
+
+        return result;
     }
 
     /// <summary>The browser's User-Agent, forwarded by the frontend's sign-in route: the label of the new session.</summary>
@@ -100,7 +117,8 @@ internal static class AuthEndpoints
             ? PasswordHasher.VerifyDecoy(password)
             : PasswordHasher.Verify(password, user.PasswordHash);
 
-        if (!verified || user is null)
+        // An expired temporary password answers like a wrong one, after the same hashing work.
+        if (!verified || user is null || users.HasExpiredPassword(user))
         {
             throttle.RecordFailure(username, client);
             return Results.Json(new { error = WrongCredentials }, statusCode: StatusCodes.Status401Unauthorized);
@@ -161,21 +179,17 @@ internal static class AuthEndpoints
             return Results.BadRequest(new { error = "the new password must differ from the current one" });
         }
 
-        (UserChange change, UserRecord? changed) =
-            users.ChangeOwnPassword(user.Id, sessionStamp, PasswordHasher.Hash(request.NewPassword));
+        string newHash = PasswordHasher.Hash(request.NewPassword);
+        (UserChange change, UserRecord? changed) = sessions.Rebind(
+            http.Headers[SessionAuthenticationHandler.SessionHeader].ToString(),
+            () => users.ChangeOwnPassword(user.Id, sessionStamp, newHash));
 
         if (change == UserChange.NotFound)
         {
             return AccountChanged();
         }
 
-        if (change != UserChange.Done || changed is null)
-        {
-            return UserEndpoints.NotSaved();
-        }
-
-        sessions.Rebind(http.Headers[SessionAuthenticationHandler.SessionHeader].ToString(), changed);
-        return Results.NoContent();
+        return change == UserChange.Done && changed is not null ? Results.NoContent() : UserEndpoints.NotSaved();
     }
 
     private static IResult AccountChanged() =>

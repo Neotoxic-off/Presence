@@ -203,7 +203,9 @@ To build from source instead: clone the repository, copy `.env.example` to
 | **Visitor** | Read-only view of the Steam accounts linked to them (status, games, hours, achievements), without devices, wallet, tokens or security. |
 
 An admin creates users from **Settings → Users**; each gets a temporary
-password, shown once, and picks their own at the first sign-in. Admins read
+password, shown once, and picks their own at the first sign-in. A temporary
+password (new user or reset) signs in for 72 hours only; after that Settings →
+Users shows it expired, and a reset issues a new one. Admins read
 the audit log on **Settings → Audit**, filtered by user or account; each
 account page also lists its own entries.
 
@@ -226,8 +228,9 @@ hours and achievements; the header stays on one line and every control is a
 
 **Lost the admin password?** Set `RESET_ADMIN_PASSWORD` (15+ characters, and
 `RESET_ADMIN_USER` to pick an admin other than the oldest), restart, sign in
-with it and choose a new one, then remove the variable. A value is applied
-once: restarting with the same one does not reset again.
+with it within 72 hours and choose a new one, then remove the variable. A value
+is applied once: restarting with the same one does not reset again; once it
+has expired, restart with a new value.
 
 **Upgrading from a version with `ADMIN_KEY`:** the variable is now ignored. On
 the first start no user exists, so the wizard asks for the setup code from the
@@ -375,7 +378,9 @@ All data lives in the `presence-data` volume.
   a restore revokes every token.
 - **Push.** Push subscriptions and the push signing key are encrypted at rest.
   Pushes go only to the browser push services (Google, Mozilla, Microsoft,
-  Apple) and carry the title and account name only.
+  Apple) and carry the title and account name only. Changing your password or
+  signing out other sessions also stops the pushes to the browsers signed
+  out; the browser you did it from keeps them.
 - **No root.** The container runs as the unprivileged `app` user (uid 1654);
   it starts as root only to hand `/data` and `BACKUP_DIR` to that user.
 - **QR only.** Accounts are added only by QR code, approved in the owner's
